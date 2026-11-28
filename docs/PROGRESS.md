@@ -1,7 +1,7 @@
 # Cleanlytics — Progress Log
 
 Last updated: 2026-11-29  
-Current milestone: **M0 Complete → Next: M1 (Local Storage, DuckDB-Wasm, Projects & Multi-Format Import)**
+Current milestone: **Local import and Data Preview complete. M1 project management remains open.**
 
 ---
 
@@ -27,53 +27,19 @@ Current milestone: **M0 Complete → Next: M1 (Local Storage, DuckDB-Wasm, Proje
 
 ---
 
-## 2. Known Bugs, Stubs & Technical Gaps
+## 2. Local Data Import and Preview (verified 2026-11-29)
 
-No build or lint failures exist in the current codebase. The following intentional baseline stubs/gaps remain to be implemented in upcoming milestones:
+- `src/app/workspace/import-data.tsx` validates dropped or selected files, supports worksheet selection and displays up to 100 rows before import. The bundled retail CSV sample uses the same flow.
+- `src/lib/data/engine.ts` uses a dedicated DuckDB-Wasm worker for CSV, JSON and Parquet, and imports locally decoded XLSX sheets. DuckDB infers the schema and counts rows. Worker, WASM and extensions are served from the app origin.
+- `src/lib/data/catalog.ts` preserves the original source in OPFS or IndexedDB. The dataset catalog and active selection persist across reloads. `DatasetProvider` shares selection across workspace routes.
+- `DataGrid` in `src/app/workspace/data-preview.tsx` displays column types and nulls and issues DuckDB queries for global search, column filters, native-type sorting and 25-row pages.
+- `npm run lint` and `npm run build` passed. The build generated all 13 static pages.
+- `npm run test:import` passed in headless Edge against the production build. Coverage includes all four formats, alternate worksheet selection, six invalid inputs, drag-and-drop, quoted values and headers, filtering, sorting, pagination, switching and reloading datasets, and preservation of original CSV bytes with OPFS disabled. External requests were blocked during the tests.
+- Tool disclosure for this slice includes OpenAI Codex, DuckDB-Wasm, TanStack Table, read-excel-file, idb and Playwright Core. Test fixtures were created with openpyxl and PyArrow.
 
-1. **Dataset Selector Stub** (`src/app/workspace/workspace-shell.tsx:55`): Toolbar `<select>` is hardcoded `disabled` with a single `"No dataset"` option; not yet connected to a global project/dataset store.
-2. **Placeholder Workspace Views** (`src/app/workspace/views.tsx`, `src/app/workspace/[module]/page.tsx`):
-   - `projects`, `import-data`, `data-preview`, `cleaning-studio`, `analytics`, `smart-assistant`, `reports`, and `settings` currently render `ModulePlaceholder`.
-   - `DashboardBuilder` is a static visual shell without Gridstack.js, Apache ECharts, or live filter/drill behavior.
-   - `Overview` displays static empty state for Recent Projects.
-3. **Engine Dependencies Not Yet Installed** (`package.json`): `@duckdb/duckdb-wasm`, `echarts`, `gridstack`, `@tanstack/react-table`, `@mlc-ai/web-llm`, Excel/PDF export packages, and a test runner (e.g., `vitest`) are deferred until their respective milestones.
-4. **No `next.config.*` Yet**: Needs configuration in M1 when bundling/serving DuckDB-Wasm worker and `.wasm` assets for Next.js webpack builds on Vercel.
-5. **Landing Page Theme**: `src/app/globals.css` implements a light-only palette on `/`, whereas `/workspace` supports full light/dark toggling (`data-dark="true"`).
-6. **Remote Git State**: `origin` is configured (`https://github.com/satyearth/cleanlytics.git`) and reachable (`git ls-remote origin` succeeded with empty refs prior to first push).
+## 3. Remaining work
 
----
-
-## 3. Pending Tasks & Milestone Roadmap
-
-- [ ] **M1 (Next)**: Local storage adapters (OPFS + IndexedDB fallback), DuckDB-Wasm Web Worker, global `WorkspaceProvider` + active dataset switcher, `projects` CRUD, and `import-data` (CSV, Excel, JSON, Parquet + clearly badged sample dataset) + unit tests.
-- [ ] **M2**: `data-preview` with TanStack Table (DuckDB-backed pagination, sort, filter, column inspector) and `cleaning-studio` (live profiling, undoable non-destructive SQL transform pipeline, OPFS Parquet persistence).
-- [ ] **M3**: `analytics` with Apache ECharts (distributions, correlations, time trends, IQR/Z-score/rolling anomaly detection, custom chart builder).
-- [ ] **M4**: `dashboard-builder` with Gridstack.js + ECharts + KPI/table widgets, multi-page tabs, global filters, cross-filtering, drill-down hierarchies, plus live `overview` project/dataset cards.
-- [ ] **M5**: `smart-assistant` with deterministic rule-based NL-to-SQL & insight generator + optional WebGPU WebLLM integration and pin-to-dashboard flow.
-- [ ] **M6**: `reports` (CSV, Excel `.xlsx`, and PDF exports) and `settings` (storage diagnostics, WebLLM cache management, privacy audit, formatting/theme controls).
-- [ ] **M7**: End-to-end automated tests, responsive + light/dark visual audit across all modules, Vercel production build/deploy verification, and hackathon tool-disclosure `README.md`.
-
----
-
-## 4. Next Pending Implementation Milestone: M1
-
-### Milestone 1 — Local Storage, DuckDB-Wasm Engine, Projects & Multi-Format Import
-**Goal**: Establish real browser-local data storage and SQL execution so users can create/switch projects, import CSV/Excel/JSON/Parquet datasets (or load a sample dataset), persist them across page reloads, and select the active dataset in the workspace toolbar.
-
-#### Scope & Deliverables
-1. **Dependencies & Config**:
-   - Install `@duckdb/duckdb-wasm` and a client-side Excel reader (e.g., `xlsx` or `exceljs`) plus `vitest` (devDependency) for unit testing.
-   - Add `next.config.ts` configured cleanly for DuckDB-Wasm worker/WASM bundling on Vercel.
-2. **Storage Layer (`src/lib/storage/`)**:
-   - IndexedDB store for `Project` and `DatasetMetadata` records.
-   - OPFS adapter for storing raw/Parquet dataset binaries with automatic IndexedDB blob fallback if OPFS is unavailable.
-3. **DuckDB-Wasm Worker (`src/lib/duckdb/`)**:
-   - Client-only singleton worker adapter supporting table registration from CSV, JSON/NDJSON, Parquet, and parsed Excel sheets, schema introspection (`DESCRIBE`), and safe query execution.
-4. **Global Workspace State (`WorkspaceProvider`)**:
-   - Wire `src/app/workspace/layout.tsx` and `workspace-shell.tsx` so the toolbar dataset `<select>` shows real datasets for the active project and switching datasets updates all views.
-5. **Module Implementations**:
-   - `/workspace/projects`: Create, rename, select, duplicate, and delete local projects; view per-project datasets and local storage footprint.
-   - `/workspace/import-data`: Drag-and-drop & file picker for CSV, Excel (sheet picker), JSON/NDJSON, and Parquet; import options + 100-row schema preview; one-click sample dataset option; persists to OPFS/IDB and registers in DuckDB-Wasm.
-6. **Verification**:
-   - Unit tests for storage fallback logic, SQL identifier escaping, and multi-format import normalization.
-   - `npm run lint` and `npm run build` pass cleanly; update `docs/PROGRESS.md` upon completion and commit atomically.
+- M1 project CRUD and project-scoped catalogs. Imports currently share one local workspace. CSV uses a comma delimiter and header row. Additional CSV settings and legacy formats remain roadmap items.
+- M2 column inspector, pinning and visibility controls, profiling, and Cleaning Studio.
+- M3 analytics and anomaly detection, M4 dashboard editing and live overview, M5 local assistant, M6 exports and settings, and M7 broader compatibility, visual and deployment verification.
+- The landing page uses its original light palette. Dashboard Builder and Recent Projects retain the M0 shell.

@@ -21,9 +21,9 @@ Cleanlytics is a privacy-first, browser-native analytics and business intelligen
 |---|---|---|---|
 | App Framework | Next.js 16 (App Router, webpack), React 19, TypeScript (`strict`) | Installed | Static/SSG workspace routes; client-heavy data runtime |
 | Styling & Icons | Tailwind CSS v4 + CSS Custom Properties + Inline SVG (`Icon`, `Glyph`) | Installed | Light/dark theme tokens in `src/app/workspace/workspace.css` |
-| Analytical SQL Engine | DuckDB-Wasm (`@duckdb/duckdb-wasm`) in Web Worker | Planned (M1) | Powers import, profiling, cleaning SQL, aggregations, anomalies |
-| Local Persistence | OPFS + IndexedDB (`idb` or native wrapper) + `localStorage` (theme/UI prefs) | Planned (M1) | Raw/Parquet files in OPFS; metadata/layouts/pipelines in IDB |
-| Data Grid | TanStack Table (`@tanstack/react-table`) | Planned (M2) | Virtualized/paginated DuckDB-backed data preview |
+| Analytical SQL Engine | DuckDB-Wasm (`@duckdb/duckdb-wasm`) in Web Worker | Installed | Powers import, profiling, cleaning SQL, aggregations, anomalies |
+| Local Persistence | OPFS + IndexedDB (`idb` or native wrapper) + `localStorage` (theme/UI prefs) | Dataset catalog and originals implemented | Raw/Parquet files in OPFS; metadata/layouts/pipelines in IDB |
+| Data Grid | TanStack Table (`@tanstack/react-table`) | Installed | Paginated DuckDB-backed data preview |
 | Visualizations | Apache ECharts (`echarts`) | Planned (M3) | Bar, line, area, scatter, pie/donut, heatmap, KPI sparklines |
 | Dashboard Layout | Gridstack.js (`gridstack`) | Planned (M4) | 12-column draggable/resizable widget grid per page |
 | Local AI | WebLLM (`@mlc-ai/web-llm`) + Rule-Based Fallback | Planned (M5) | Opt-in WebGPU model; instant zero-download SQL/insight fallback |
@@ -66,6 +66,12 @@ Cleanlytics is a privacy-first, browser-native analytics and business intelligen
 - Configure `next.config.ts` when adding DuckDB-Wasm in M1 so worker/WASM assets bundle or serve cleanly from self-hosted/public assets without relying on external runtime endpoints for user data.
 
 ---
+
+### Current import runtime
+
+The import slice uses a single local dataset catalog. `src/lib/data/catalog.ts` stores dataset IDs, filenames, format, selected worksheet, inferred columns, row count, storage backend and active selection in IndexedDB. Immutable originals use OPFS with an IndexedDB blob fallback. Project associations and profiling fields in the target contracts below are pending.
+
+`src/lib/data/engine.ts` materializes each source into a session-local DuckDB table and restores it on demand after reload. XLSX worksheets are decoded with read-excel-file. Preview queries sort on native column types and transfer one page of formatted values to TanStack Table. The npm predev/prebuild script stages the worker and WASM locally and caches checksum-verified JSON and Parquet extensions for the pinned engine version. A fresh build needs network access to acquire those static assets.
 
 ## 3. Baseline vs. Planned Source Layout
 

@@ -1,0 +1,108 @@
+import { spawn } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { chromium } from "playwright-core";
+
+const base = process.env.TEST_URL || "http://127.0.0.1:3175";
+const server = process.env.TEST_URL ? undefined : spawn(process.execPath,
+  ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", "3175"], { stdio: "inherit", windowsHide: true });
+process.on("exit", () => server?.kill());
+for (let i = 0; i < 60; i++) {
+  if (await fetch(base).then(r => r.ok).catch(() => false)) break;
+  await delay(250);
+}
+const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "msedge", headless: true });
+try {
+  const context = await browser.newContext({ serviceWorkers: "block" });
+  const external = [];
+  await context.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.origin === new URL(base).origin) return route.continue();
+    external.push(url.origin);
+    return route.abort();
+  });
+  const page = await context.newPage();
+  page.on("pageerror", error => console.error(error.message));
+  page.on("console", message => { if (message.type() === "error") console.error(message.text()); });
+  page.setDefaultTimeout(15000);
+  const open = () => page.goto(base + "/workspace/import-data");
+  async function commit() {
+    await page.getByRole("button", { name: "Import dataset", exact: true }).or(page.locator("main [role=alert]")).first().waitFor();
+    if (await page.locator("main [role=alert]").count()) throw new Error(await page.locator("main [role=alert]").textContent());
+    await page.getByRole("button", { name: "Import dataset", exact: true }).click();
+    await page.waitForURL("**/data-preview");
+    await page.locator("tbody td").first().waitFor();
+  }
+  await open();
+  await page.getByRole("button", {name:"Load sample dataset"}).click();
+  await commit();
+  assert.equal(await page.locator("tbody tr").count(), 25);
+  await page.getByRole("button", {name:"Next",exact:true}).click();
+  await page.waitForFunction(() => document.querySelectorAll("tbody tr").length === 7);
+  await page.getByRole("searchbox").fill("West");
+  await page.getByLabel("Filter Product").fill("Planner");
+  await page.waitForFunction(() => document.querySelectorAll("tbody tr").length === 3);
+  await page.getByRole("button", {name:/Units/}).click();
+  await page.locator("tbody td").first().waitFor();
+  assert.deepEqual(await page.locator("tbody tr td:nth-child(4)").allTextContents(), ["2","14","26"]);
+  await page.getByRole("button", {name:/Units/}).click();
+  await page.waitForFunction(() => document.querySelector("tbody tr td:nth-child(4)")?.textContent === "26");
+  console.log("CSV sample, search, column filtering, numeric sorting and pagination passed");
+
+  for (const format of ["json", "xlsx", "parquet"]) {
+    await open();
+    const buffer = format === "json" ? Buffer.from('[{"region":"South","sales":7}]') :
+      await readFile(new URL("./fixtures/sales." + format, import.meta.url));
+    await page.locator('input[type=file]').setInputFiles({ name:"sales."+format, mimeType:"application/octet-stream", buffer });
+    if (format === "xlsx") {
+      await page.getByLabel("Worksheet").selectOption("Returns");
+    }
+    await commit();
+    assert.deepEqual(await page.locator("tbody td").allTextContents(), format === "parquet" ? ["North","42"] : ["South","7"]);
+    await page.reload();
+    await page.locator("tbody td").first().waitFor();
+    assert.equal(await page.getByLabel("Current dataset").locator("option:checked").textContent(),"sales."+format);
+    console.log(format + " import and reload passed");
+  }
+  await page.getByLabel("Current dataset").selectOption({ label:"Sample retail sales.csv" });
+  await page.waitForFunction(() => document.querySelectorAll("tbody tr").length === 25);
+  await open();
+  for (const [name, text] of [["bad.csv",'a,b\n"unclosed,2'], ["bad.json","[{"], ["bad.parquet","broken"], ["bad.xlsx","broken"], ["empty.csv",""], ["bad.txt","x"]]) {
+    await page.locator('input[type=file]').setInputFiles({ name, mimeType:"application/octet-stream", buffer:Buffer.from(text) });
+    await page.locator("main [role=alert]").waitFor();
+    assert.equal(await page.getByRole("button", {name:"Import dataset",exact:true}).count(),0);
+    assert.equal(await page.getByLabel("Current dataset").locator("option").count(),4);
+    console.log(name + " rejected");
+  }
+  // Force the IndexedDB blob fallback and import through the dropzone.
+  await page.addInitScript(() => Object.defineProperty(navigator.storage, "getDirectory", { value: undefined }));
+  await open();
+  const csv = '"Store ""name""",c0\r\n"O\'Brien, West",12\r\nEast,2\r\n';
+  await page.locator(".ws-drop").evaluate((zone, content) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([content], "quoted.csv"));
+    zone.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+  }, csv);
+  await commit();
+  await page.reload();
+  await page.getByLabel('Filter Store "name"').fill("O'Brien");
+  await page.waitForFunction(() => document.querySelectorAll("tbody tr").length === 1);
+  assert.equal(await page.locator("tbody td").first().textContent(), "O'Brien, West");
+  const stored = await page.evaluate(async () => {
+    const db = await new Promise(resolve => {
+      const request = indexedDB.open("cleanlytics-data");
+      request.onsuccess = () => resolve(request.result);
+    });
+    const id = document.querySelector('[aria-label="Current dataset"]').value;
+    const blob = await new Promise(resolve => {
+      const request = db.transaction("originals").objectStore("originals").get(id);
+      request.onsuccess = () => resolve(request.result);
+    });
+    db.close();
+    return blob.text();
+  });
+  assert.equal(stored, csv);
+  console.log("Drag-and-drop, quoted names, IndexedDB fallback and original bytes passed");
+  assert.deepEqual(external, []);
+} finally { await browser.close(); server?.kill(); }
