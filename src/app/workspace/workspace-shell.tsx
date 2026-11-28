@@ -33,7 +33,7 @@ function saveTheme(theme: string) {
 }
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
-  const { datasets, active: dataset, select, error } = useDatasets();
+  const { project, datasets, active: dataset, select, error } = useDatasets();
   const pathname = usePathname();
   const active = modules.find(m => moduleUrl(m.id) === pathname) ?? modules[0];
   const dark = useSyncExternalStore(subscribeTheme, readTheme, () => "light") === "dark";
@@ -63,7 +63,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           <span className="ws-local"><Glyph name="shield" /> Local only</span>
         </div>
       </header>
-      <main id="workspace-content" className="ws-content">{error && <p role="alert">{error}</p>}{children}</main>
+      <main id="workspace-content" className="ws-content">{error && <p role="alert">{error}</p>}<div key={project?.id}>{children}</div></main>
     </div>
   </div>;
 }

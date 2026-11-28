@@ -4,20 +4,36 @@ export interface Dataset {
   id: string;
   name: string;
   format: string;
+  projectId?: string;
+  storageKey?: string;
+  backend?: "opfs" | "idb";
+  bytes?: number;
+  parentId?: string;
   sheet?: string;
   columns: { name: string; type: string }[];
   rowCount: number;
 }
+export interface Project { id: string; name: string; opened: number; active?: string }
+const home = "local-workspace";
 interface Catalog extends DBSchema {
   datasets: { key: string; value: Dataset & { backend: "opfs" | "idb" } };
+  projects: { key: string; value: Project };
+  garbage: { key: string; value: string };
   originals: { key: string; value: Blob };
   preferences: { key: string; value: string };
 }
 function openCatalog() {
-  return openDB<Catalog>("cleanlytics-data", 1, { upgrade(db) {
+  return openDB<Catalog>("cleanlytics-data", 2, { async upgrade(db, old, _version, tx) {
+    if (!old) {
     db.createObjectStore("datasets", { keyPath: "id" });
     db.createObjectStore("originals");
     db.createObjectStore("preferences");
+    }
+    const projects = db.createObjectStore("projects", { keyPath: "id" });
+    db.createObjectStore("garbage");
+    const active = await tx.objectStore("preferences").get("active");
+    await projects.add({ id: home, name: "My workspace", opened: Date.now(), active });
+    await tx.objectStore("preferences").put(home, "project");
   } });
 }
 let connection: ReturnType<typeof openCatalog> | undefined;
@@ -29,14 +45,78 @@ async function directory() {
 }
 export async function loadCatalog() {
   const db = await catalog();
-  const tx = db.transaction(["datasets", "preferences"]);
-  const [datasets, active] = await Promise.all([tx.objectStore("datasets").getAll(), tx.objectStore("preferences").get("active")]);
-  return { datasets, active };
+  const tx = db.transaction(["datasets", "projects", "preferences"]);
+  const projects = (await tx.objectStore("projects").getAll()).sort((a,b) => b.opened - a.opened);
+  const current = await tx.objectStore("preferences").get("project");
+  const project = projects.find(p => p.id === current) ?? projects[0];
+  const datasets = (await tx.objectStore("datasets").getAll()).filter(d => (d.projectId ?? home) === project.id);
+  return { projects, project, datasets, active: datasets.find(d => d.id === project.active) ?? datasets[0] };
 }
-export async function selectDataset(id: string) {
-  await (await catalog()).put("preferences", id, "active");
+export async function selectDataset(projectId: string, id: string) {
+  const db = await catalog();
+  const tx = db.transaction(["datasets","projects"], "readwrite");
+  const project = await tx.objectStore("projects").get(projectId);
+  const data = await tx.objectStore("datasets").get(id);
+  if (!project || !data || (data.projectId ?? home) !== projectId) throw new Error("Dataset is unavailable.");
+  await tx.objectStore("projects").put({ ...project, active: id });
+  await tx.done;
 }
-export async function saveDataset(data: Dataset, source: Blob) {
+export type ProjectAction = "create" | "open" | "rename" | "duplicate" | "delete";
+export async function changeProject(action: ProjectAction, id: string, name = "") {
+  const db = await catalog();
+  const tx = db.transaction(["projects","datasets","originals","preferences","garbage"], "readwrite");
+  const projects = tx.objectStore("projects");
+  const datasets = tx.objectStore("datasets");
+  const prefs = tx.objectStore("preferences");
+  const source = await projects.get(id);
+  if (!source) throw new Error("Project is no longer available.");
+  if ((action === "create" || action === "rename") && !name.trim()) throw new Error("Enter a project name.");
+  const now = Date.now();
+  if (action === "delete") {
+    const all = await datasets.getAll();
+    const retained = new Set(all.filter(d => (d.projectId ?? home) !== id).map(d => d.storageKey ?? d.id));
+    for (const d of all.filter(d => (d.projectId ?? home) === id)) {
+      const key = d.storageKey ?? d.id;
+      await datasets.delete(d.id);
+      if (retained.has(key)) continue;
+      if (d.backend === "idb") await tx.objectStore("originals").delete(key);
+      else await tx.objectStore("garbage").put(key,key);
+    }
+    await projects.delete(id);
+    let next = (await projects.getAll()).sort((a,b) => b.opened-a.opened)[0];
+    if (!next) {
+      next = { id: crypto.randomUUID(), name: "My workspace", opened: now };
+      await projects.add(next);
+    }
+    if (await prefs.get("project") === id) await prefs.put(next.id, "project");
+  } else {
+    let project = { ...source, opened: now };
+    if (action === "rename") project.name = name.trim();
+    if (action === "create" || action === "duplicate") {
+      project = { id: crypto.randomUUID(), opened: now, name: action === "create" ? name.trim() : source.name + " (copy)" };
+      if (action === "duplicate") {
+        const records = (await datasets.getAll()).filter(d => (d.projectId ?? home) === id);
+        const ids = new Map(records.map(d => [d.id,crypto.randomUUID()]));
+        for (const d of records) await datasets.add({ ...d, id: ids.get(d.id)!, projectId: project.id,
+          parentId: d.parentId && ids.get(d.parentId), storageKey: d.storageKey ?? d.id });
+        project.active = ids.get(source.active ?? "");
+      }
+    }
+    await projects.put(project);
+    await prefs.put(project.id, "project");
+  }
+  await tx.done;
+  if (action === "delete") await collectGarbage();
+}
+export async function collectGarbage() {
+  const db = await catalog();
+  for (const key of await db.getAll("garbage")) {
+    try { await (await directory()).removeEntry(key); }
+    catch (e) { if (!(e instanceof DOMException && e.name === "NotFoundError")) continue; }
+    await db.delete("garbage",key);
+  }
+}
+export async function saveDataset(projectId: string, data: Dataset, source: Blob) {
   const db = await catalog();
   let dir: FileSystemDirectoryHandle | undefined;
   let backend: "opfs" | "idb" = "idb";
@@ -50,9 +130,11 @@ export async function saveDataset(data: Dataset, source: Blob) {
     await dir?.removeEntry(data.id).catch(() => {});
   }
   try {
-    const tx = db.transaction(["datasets", "originals", "preferences"], "readwrite");
-    await Promise.all([tx.done, tx.objectStore("datasets").add({ ...data, backend }),
-      tx.objectStore("preferences").put(data.id, "active"),
+    const tx = db.transaction(["datasets", "originals", "projects"], "readwrite");
+    const project = await tx.objectStore("projects").get(projectId);
+    if (!project) throw new Error("Project has been deleted.");
+    await Promise.all([tx.done, tx.objectStore("datasets").add({ ...data, projectId, bytes: source.size, backend }),
+      tx.objectStore("projects").put({ ...project, active: data.id, opened: Date.now() }),
       backend === "idb" && tx.objectStore("originals").add(source, data.id)]);
   } catch (error) {
     if (backend === "opfs") await dir?.removeEntry(data.id);
@@ -62,8 +144,9 @@ export async function saveDataset(data: Dataset, source: Blob) {
 export async function original(data: Dataset) {
   const db = await catalog();
   const entry = await db.get("datasets", data.id);
-  if (entry?.backend === "opfs") return (await (await directory()).getFileHandle(data.id)).getFile();
-  const blob = await db.get("originals", data.id);
+  const key = entry?.storageKey ?? data.id;
+  if (entry?.backend === "opfs") return (await (await directory()).getFileHandle(key)).getFile();
+  const blob = await db.get("originals", key);
   if (!blob) throw new Error("The original file is missing from browser storage.");
   return blob;
 }

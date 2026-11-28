@@ -1,0 +1,37 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useDatasets } from "./datasets";
+import type { ProjectAction } from "@/lib/data/catalog";
+
+export function Projects({ recent = false }: { recent?: boolean }) {
+  const { projects, project, datasets, active, manage } = useDatasets();
+  const [name,setName] = useState("");
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState("");
+  if (!project) return <p role="status">Opening local projects…</p>;
+  async function run(action: ProjectAction, id: string) {
+    setBusy(true); setError("");
+    try { await manage(action,id,name); setName(""); }
+    catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
+  const bytes = datasets.reduce((sum,d) => sum + (d.bytes ?? 0),0);
+  return <>{!recent && <h1>Projects</h1>}<section className="ws-panel ws-data ws-controls">
+    <h2>{project.name}</h2>
+    <p>{datasets.length} datasets · {bytes.toLocaleString()} recorded bytes{active && " · " + active.name + " · " + active.rowCount + " rows × " + active.columns.length + " columns"}</p>
+    <fieldset disabled={busy}><legend>{recent ? "Recently opened" : "Open project"}</legend>
+      {(recent ? projects.slice(0,5) : projects).map(p => <button className="ws-tool" key={p.id} aria-pressed={p.id === project.id}
+        onClick={() => void run("open",p.id)}>{p.name}</button>)}</fieldset>
+    {!recent && <><fieldset disabled={busy}><legend>Manage current project</legend>
+      <input aria-label="Project name" placeholder="Project name" value={name} onChange={e => setName(e.target.value)} />
+      <button disabled={!name.trim()} onClick={() => void run("create",project.id)}>Create project</button>
+      <button disabled={!name.trim()} onClick={() => void run("rename",project.id)}>Rename</button>
+      <button onClick={() => void run("duplicate",project.id)}>Duplicate</button>
+      <button onClick={() => { if (confirm("Delete " + project.name + " and its " + datasets.length + " datasets?")) void run("delete",project.id); }}>Delete project</button>
+    </fieldset><h2>Datasets</h2>{datasets.map(d => <p key={d.id}><strong>{d.name}</strong> · {d.format.toUpperCase()} · {d.rowCount} rows · {d.columns.length} columns · {d.backend} · {d.bytes?.toLocaleString() ?? "Unknown"} bytes</p>)}
+    {!datasets.length && <p>This project is empty. <Link href="/workspace/import-data">Import a dataset</Link></p>}</>}
+    {busy && <p role="status">Updating project…</p>}{error && <p role="alert">{error}</p>}
+  </section></>;
+}

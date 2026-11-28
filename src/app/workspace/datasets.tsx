@@ -1,40 +1,46 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { loadCatalog, saveDataset, selectDataset, type Dataset } from "@/lib/data/catalog";
+import { changeProject, collectGarbage, type Project, type ProjectAction, loadCatalog, saveDataset, selectDataset, type Dataset } from "@/lib/data/catalog";
 
 const Context = createContext<{
+  projects: Project[]; project?: Project; manage: (action: ProjectAction, id: string, name?: string) => Promise<void>;
   datasets: Dataset[]; active?: Dataset; ready: boolean; error: string;
   select: (id: string) => Promise<void>;
   save: (data: Dataset, file: File) => Promise<void>;
 } | null>(null);
 
 export function DatasetProvider({ children }: { children: ReactNode }) {
-  const [datasets, setDatasets] = useState<Dataset[]>([]);
-  const [id, setId] = useState("");
-  const [ready, setReady] = useState(false);
+  const [state, setState] = useState<Awaited<ReturnType<typeof loadCatalog>>>();
   const [error, setError] = useState("");
+  async function refresh() { setState(await loadCatalog()); }
   useEffect(() => {
-    let live = true;
-    loadCatalog().then(result => {
-      if (live) {
-        setDatasets(result.datasets);
-        setId(result.active ?? result.datasets[0]?.id ?? "");
-        setReady(true);
-      }
-    }).catch(e => { if (live) setError("Could not open local storage. " + e.message); });
-    return () => { live = false; };
+    void loadCatalog().then(setState).catch(e => setError(String(e)));
+    void collectGarbage().catch(() => {});
+    const channel = new BroadcastChannel("cleanlytics-catalog");
+    channel.onmessage = () => { void refresh().catch(e => setError(String(e))); };
+    return () => channel.close();
   }, []);
+  async function changed() {
+    await refresh();
+    const channel = new BroadcastChannel("cleanlytics-catalog");
+    channel.postMessage("refresh");
+    channel.close();
+  }
   async function select(id: string) {
-    try { await selectDataset(id); setId(id); setError(""); }
-    catch { setError("Could not save the dataset selection."); }
+    try { await selectDataset(state!.project.id,id); await changed(); setError(""); }
+    catch (e) { setError(String(e)); }
   }
   async function save(data: Dataset, file: File) {
-    await saveDataset(data, file);
-    setDatasets(list => [...list, data]);
-    setId(data.id);
+    await saveDataset(state!.project.id,data,file);
+    await changed();
   }
-  return <Context.Provider value={{ datasets, active: datasets.find(d => d.id === id), ready, error, select, save }}>
+  async function manage(action: ProjectAction, id: string, name?: string) {
+    await changeProject(action,id,name);
+    await changed();
+  }
+  return <Context.Provider value={{ datasets: state?.datasets ?? [], projects: state?.projects ?? [],
+    project: state?.project, active: state?.active, ready: !!state, error, select, save, manage }}>
     {children}
   </Context.Provider>;
 }

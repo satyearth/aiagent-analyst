@@ -1,7 +1,7 @@
 # Cleanlytics — Progress Log
 
 Last updated: 2026-11-29  
-Current milestone: **Local import and Data Preview complete. M1 project management remains open.**
+Current milestone: **Local import and Data Preview complete. Project management complete.**
 
 ---
 
@@ -37,9 +37,15 @@ Current milestone: **Local import and Data Preview complete. M1 project manageme
 - `npm run test:import` passed in headless Edge against the production build. Coverage includes all four formats, alternate worksheet selection, six invalid inputs, drag-and-drop, quoted values and headers, filtering, sorting, pagination, switching and reloading datasets, and preservation of original CSV bytes with OPFS disabled. External requests were blocked during the tests.
 - Tool disclosure for this slice includes OpenAI Codex, DuckDB-Wasm, TanStack Table, read-excel-file, idb and Playwright Core. Test fixtures were created with openpyxl and PyArrow.
 
+## Project management checkpoint
+
+IndexedDB v2 in `catalog.ts` groups existing imports into My workspace. The Projects route supports create, open, rename, duplicate and confirmed deletion. Overview lists recently opened projects and active dataset dimensions. Dataset selection persists per project. Copies share immutable file bytes, and OPFS cleanup retries after interruptions. New imports record source sizes; legacy imports display unknown size.
+
 ## 3. Remaining work
 
-- M1 project CRUD and project-scoped catalogs. Imports currently share one local workspace. CSV uses a comma delimiter and header row. Additional CSV settings and legacy formats remain roadmap items.
+- CSV uses a comma delimiter and header row. Additional CSV settings and legacy formats remain roadmap items.
 - M2 column inspector, pinning and visibility controls, profiling, and Cleaning Studio.
 - M3 analytics and anomaly detection, M4 dashboard editing and live overview, M5 local assistant, M6 exports and settings, and M7 broader compatibility, visual and deployment verification.
-- The landing page uses its original light palette. Dashboard Builder and Recent Projects retain the M0 shell.
+- The landing page uses its original light palette. Dashboard Builder retains the M0 shell.
+
+Project checkpoint verification passed production build, lint and headless Edge import and project CRUD tests, including selection restore and access to originals after deleting a duplicate.

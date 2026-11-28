@@ -104,5 +104,24 @@ try {
   });
   assert.equal(stored, csv);
   console.log("Drag-and-drop, quoted names, IndexedDB fallback and original bytes passed");
+  await page.goto(base + "/workspace/projects");
+  const action = name => page.getByRole("button",{name,exact:true}).click();
+  await page.getByLabel("Project name").fill("Empty");
+  await action("Create project");
+  await page.getByText("This project is empty.",{exact:false}).waitFor();
+  await action("My workspace");
+  await action("Duplicate");
+  await page.getByRole("heading",{name:"My workspace (copy)"}).waitFor();
+  await page.getByLabel("Project name").fill("Copy");
+  await action("Rename");
+  await page.getByRole("heading",{name:"Copy",exact:true}).waitFor();
+  await page.reload();
+  await page.getByRole("heading",{name:"Copy",exact:true}).waitFor();
+  page.once("dialog", dialog => dialog.accept());
+  await action("Delete project");
+  await action("My workspace");
+  await page.goto(base+"/workspace/data-preview");
+  await page.getByRole("cell",{name:"O'Brien, West"}).waitFor();
+  console.log("Project CRUD, duplication, isolation and restore passed");
   assert.deepEqual(external, []);
 } finally { await browser.close(); server?.kill(); }

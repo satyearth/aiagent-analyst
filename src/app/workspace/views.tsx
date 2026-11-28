@@ -1,3 +1,4 @@
+import { Projects } from "./projects";
 import Link from "next/link";
 import { Glyph } from "./glyph";
 import { modules, moduleUrl, type ModuleId } from "./modules";
@@ -30,7 +31,7 @@ export function Overview() {
       </Link>)}</div>
     </section>
     <section className="ws-section"><div className="ws-section-head"><h2>Recent projects</h2><Link href={moduleUrl("projects")}>View projects</Link></div>
-      <div className="ws-empty"><span className="ws-empty-icon"><Glyph name="projects" /></span><h3>No recent projects</h3><p>Your recent projects will appear here.</p></div>
+      <Projects recent />
     </section>
   </>;
 }

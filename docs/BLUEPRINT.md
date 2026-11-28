@@ -69,7 +69,7 @@ Cleanlytics is a privacy-first, browser-native analytics and business intelligen
 
 ### Current import runtime
 
-The import slice uses a single local dataset catalog. `src/lib/data/catalog.ts` stores dataset IDs, filenames, format, selected worksheet, inferred columns, row count, storage backend and active selection in IndexedDB. Immutable originals use OPFS with an IndexedDB blob fallback. Project associations and profiling fields in the target contracts below are pending.
+IndexedDB v2 stores projects and their active datasets. Existing imports appear in My workspace on upgrade. Duplicates have independent dataset IDs referencing immutable source blobs; deletion removes bytes only after the final catalog reference disappears. OPFS deletions are queued in IndexedDB for retry. Browser tabs refresh their catalog through BroadcastChannel.
 
 `src/lib/data/engine.ts` materializes each source into a session-local DuckDB table and restores it on demand after reload. XLSX worksheets are decoded with read-excel-file. Preview queries sort on native column types and transfer one page of formatted values to TanStack Table. The npm predev/prebuild script stages the worker and WASM locally and caches checksum-verified JSON and Parquet extensions for the pinned engine version. A fresh build needs network access to acquire those static assets.
 

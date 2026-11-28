@@ -133,3 +133,8 @@
 .ws-grid-scroll input { width: 100%; margin-top: 4px; font-weight: normal; }
 .ws-data footer { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; padding: 12px; min-height: 0; }
 .ws-data-error { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.ws-controls fieldset { margin: 1rem; padding: .75rem; display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; border: 1px solid var(--line); border-radius: 6px; }
+.ws-controls legend { padding: 0 .3rem; font-weight: 600; }
+.ws-controls fieldset :is(button,select,input) { background: var(--surface); border: 1px solid var(--line); padding: .4rem .65rem; border-radius: 5px; max-width: 100%; }
+.ws-controls [aria-pressed="true"] { color: var(--accent); }
