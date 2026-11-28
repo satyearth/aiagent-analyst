@@ -142,3 +142,11 @@
 .ws-controls details { margin: 1rem; overflow-wrap: anywhere; }
 .ws-controls summary { cursor: pointer; color: var(--accent); }
 .ws-controls .ws-primary { margin: 1rem; }
+
+.ws-tools { flex-wrap: wrap; }
+.ws-controls :is(h2, p, button) { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .ws-select { min-width: 0; }
+  .ws-controls fieldset { min-width: 0; }
+  .ws-controls label { min-width: 0; max-width: 100%; }
+}

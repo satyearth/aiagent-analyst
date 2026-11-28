@@ -129,5 +129,17 @@ try {
   await page.goto(base+"/workspace/data-preview");
   await page.getByRole("cell",{name:"O'Brien, West"}).waitFor();
   console.log("Project CRUD, duplication, isolation and restore passed");
+  await page.setViewportSize({width:375,height:780});
+  await page.getByLabel("Current project").selectOption({label:"Empty"});
+  await page.getByRole("link",{name:"Import dataset",exact:true}).waitFor();
+  assert.equal(await page.getByLabel("Current dataset").isDisabled(),true);
+  await page.getByRole("button",{name:"Dark theme"}).click();
+  await page.getByLabel("Current project").selectOption({label:"My workspace"});
+  await page.getByRole("cell",{name:"O'Brien, West"}).waitFor();
+  await page.goto(base+"/workspace/cleaning-studio");
+  await page.getByText(/Quality score/).first().waitFor();
+  assert.equal(await page.locator(".ws").getAttribute("data-dark"),"true");
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
+  console.log("Mobile project switching, empty state and dark Cleaning Studio passed");
   assert.deepEqual(external, []);
 } finally { await browser.close(); server?.kill(); }

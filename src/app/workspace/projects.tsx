@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useDatasets } from "./datasets";
 import type { ProjectAction } from "@/lib/data/catalog";
@@ -10,6 +10,12 @@ export function Projects({ recent = false }: { recent?: boolean }) {
   const [name,setName] = useState("");
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
+  const [usage,setUsage] = useState<number>();
+  useEffect(() => {
+    let live = true;
+    void navigator.storage?.estimate?.().then(estimate => { if (live) setUsage(estimate.usage); }).catch(() => {});
+    return () => { live = false; };
+  }, [datasets]);
   if (!project) return <p role="status">Opening local projects…</p>;
   async function run(action: ProjectAction, id: string) {
     setBusy(true); setError("");
@@ -21,6 +27,7 @@ export function Projects({ recent = false }: { recent?: boolean }) {
   return <>{!recent && <h1>Projects</h1>}<section className="ws-panel ws-data ws-controls">
     <h2>{project.name}</h2>
     <p>{datasets.length} datasets · {bytes.toLocaleString()} recorded bytes{active && " · " + active.name + " · " + active.rowCount + " rows × " + active.columns.length + " columns"}</p>
+    {!recent && usage !== undefined && <p>Browser storage used across projects · {usage.toLocaleString()} bytes</p>}
     <fieldset disabled={busy}><legend>{recent ? "Recently opened" : "Open project"}</legend>
       {(recent ? projects.slice(0,5) : projects).map(p => <button className="ws-tool" key={p.id} aria-pressed={p.id === project.id}
         onClick={() => void run("open",p.id)}>{p.name}</button>)}</fieldset>

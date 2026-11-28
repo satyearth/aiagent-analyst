@@ -33,7 +33,8 @@ function saveTheme(theme: string) {
 }
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
-  const { project, datasets, active: dataset, select, error } = useDatasets();
+  const { project, projects, manage, datasets, active: dataset, select, error } = useDatasets();
+  const [switchError, setSwitchError] = useState("");
   const pathname = usePathname();
   const active = modules.find(m => moduleUrl(m.id) === pathname) ?? modules[0];
   const dark = useSyncExternalStore(subscribeTheme, readTheme, () => "light") === "dark";
@@ -55,6 +56,10 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         <button aria-controls="workspace-navigation" aria-expanded={mobileOpen} aria-label="Toggle workspace navigation" className="ws-mobile ws-tool" onClick={() => setMobileOpen(!mobileOpen)}><Glyph name="menu" /></button>
         <nav className="ws-crumb" aria-label="Breadcrumb"><Link href="/workspace">Workspace</Link><Glyph name="chevron" /><strong>{active.title}</strong></nav>
         <div className="ws-tools">
+          <label className="ws-select"><Glyph name="projects" /><select aria-label="Current project" disabled={!project} value={project?.id ?? ""}
+            onChange={e => { setSwitchError(""); void manage("open",e.target.value).catch(e => setSwitchError(String(e))); }}>
+            {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select></label>
           <label className="ws-select"><Glyph name="database" /><select disabled={!datasets.length} aria-label="Current dataset" value={dataset?.id ?? ""} onChange={e => void select(e.target.value)}>
             {!datasets.length && <option value="">No dataset</option>}
             {datasets.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -63,7 +68,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           <span className="ws-local"><Glyph name="shield" /> Local only</span>
         </div>
       </header>
-      <main id="workspace-content" className="ws-content">{error && <p role="alert">{error}</p>}{project ? <div key={project.id}>{children}</div> : !error && <p role="status">Opening local workspace…</p>}</main>
+      <main id="workspace-content" className="ws-content">{(switchError || error) && <p role="alert">{switchError || error}</p>}{project ? <div key={project.id}>{children}</div> : !error && <p role="status">Opening local workspace…</p>}</main>
     </div>
   </div>;
 }

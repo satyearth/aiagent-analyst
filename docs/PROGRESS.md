@@ -51,6 +51,10 @@ Project checkpoint verification passed production build, lint and headless Edge 
 - Lint and production build passed. The Edge suite verified profiling, reviewed transformations, conversion failure, persisted snapshots, undo/redo, original preservation, v1 migration, actual browser restart and final OPFS cleanup, alongside existing import regressions.
 - OpenAI Codex implemented these checkpoints using the existing local runtime and Playwright dependencies.
 
+## Workspace integration checkpoint
+
+The toolbar switches projects and scopes its dataset selector to the current project. Projects displays both logical dataset sizes and the browser-reported origin storage estimate when available. The final production build generated 13 static pages, lint passed, and the full Edge suite passed with external requests blocked during the import and cleaning flows. The mobile check exercised project switching, empty state and dark Cleaning Studio at 375 CSS pixels.
+
 ## 3. Remaining work
 
 - CSV uses a comma delimiter and header row. Additional CSV settings and legacy formats remain roadmap items.
