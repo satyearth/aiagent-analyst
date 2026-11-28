@@ -7,6 +7,8 @@ import { Brand } from "@/components/brand";
 import { Glyph } from "./glyph";
 import { modules, moduleUrl } from "./modules";
 
+import { useDatasets } from "./datasets";
+
 const themeKey = "cleanlytics.workspace.theme";
 let temporaryTheme = "light";
 
@@ -31,6 +33,7 @@ function saveTheme(theme: string) {
 }
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
+  const { datasets, active: dataset, select, error } = useDatasets();
   const pathname = usePathname();
   const active = modules.find(m => moduleUrl(m.id) === pathname) ?? modules[0];
   const dark = useSyncExternalStore(subscribeTheme, readTheme, () => "light") === "dark";
@@ -52,12 +55,15 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         <button aria-controls="workspace-navigation" aria-expanded={mobileOpen} aria-label="Toggle workspace navigation" className="ws-mobile ws-tool" onClick={() => setMobileOpen(!mobileOpen)}><Glyph name="menu" /></button>
         <nav className="ws-crumb" aria-label="Breadcrumb"><Link href="/workspace">Workspace</Link><Glyph name="chevron" /><strong>{active.title}</strong></nav>
         <div className="ws-tools">
-          <label className="ws-select"><Glyph name="database" /><select disabled aria-label="Current dataset"><option>No dataset</option></select></label>
+          <label className="ws-select"><Glyph name="database" /><select disabled={!datasets.length} aria-label="Current dataset" value={dataset?.id ?? ""} onChange={e => void select(e.target.value)}>
+            {!datasets.length && <option value="">No dataset</option>}
+            {datasets.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select></label>
           <button className="ws-tool" aria-label="Dark theme" aria-pressed={dark} title={dark ? "Switch to light theme" : "Switch to dark theme"} onClick={() => saveTheme(dark ? "light" : "dark")}><Glyph name={dark ? "sun" : "moon"} /></button>
           <span className="ws-local"><Glyph name="shield" /> Local only</span>
         </div>
       </header>
-      <main id="workspace-content" className="ws-content">{children}</main>
+      <main id="workspace-content" className="ws-content">{error && <p role="alert">{error}</p>}{children}</main>
     </div>
   </div>;
 }

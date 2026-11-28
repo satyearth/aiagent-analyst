@@ -114,3 +114,22 @@
   .ws-local { margin-left: auto; }
   .ws-art { display: none; }
 }
+
+.ws-select select { max-width: min(30vw, 17rem); cursor: pointer; }
+.ws-drop { margin-block: 20px; border-style: dashed; }
+.ws-drop[data-drag="true"] { background: var(--tint); border-color: var(--accent); }
+.ws-drop h2 { margin-top: 12px; }
+.ws-drop button { margin: 16px 4px 0; }
+.ws button:disabled { cursor: default; opacity: .55; }
+.ws-data { margin: 20px 0; overflow: hidden; }
+.ws-data h2 { overflow-wrap: anywhere; }
+.ws-data label, .ws-sheet-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 16px; }
+.ws-data input, .ws-sheet-picker select { border: 1px solid var(--line); background: var(--bg); border-radius: 5px; padding: 5px 8px; }
+.ws-grid-scroll { max-height: 58vh; overflow: auto; }
+.ws-grid-scroll table { border-collapse: separate; border-spacing: 0; width: 100%; text-align: left; }
+.ws-grid-scroll thead { position: sticky; top: 0; background: var(--bg); }
+.ws-grid-scroll :is(th, td) { border-bottom: 1px solid var(--line); padding: 8px 14px; min-width: 8rem; max-width: 32rem; overflow-wrap: anywhere; }
+.ws-grid-scroll small, .ws-grid-scroll em { display: block; font-weight: normal; color: var(--soft); }
+.ws-grid-scroll input { width: 100%; margin-top: 4px; font-weight: normal; }
+.ws-data footer { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; padding: 12px; min-height: 0; }
+.ws-data-error { white-space: pre-wrap; overflow-wrap: anywhere; }
