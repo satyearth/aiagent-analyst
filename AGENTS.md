@@ -1,0 +1,53 @@
+# Cleanlytics
+
+Cleanlytics is a privacy-first, browser-based analytics and BI platform with a premium, Power BI-inspired interface.
+
+## Core Privacy & Product Invariants
+
+- **100% browser-local execution**: All dataset parsing, SQL querying, profiling, cleaning, anomaly detection, charting, AI inference, and exports run exclusively inside the user's browser.
+- **Zero data exfiltration**: User datasets, schemas, queries, prompts, and derived outputs must never leave the browser or be sent to remote APIs, logs, or telemetry.
+- **Zero mandatory external dependencies**: The application must operate completely without API keys, backend servers, cloud databases, or paid services.
+- **No fake functionality**: Never ship hardcoded analytics numbers, mock query results, or fake AI answers inside workspace modules (the landing page hero preview in `src/components/dashboard-preview.tsx` is static marketing illustration only).
+
+## Architecture & Tech Stack
+
+- **Framework**: Next.js App Router (`src/app/`), strict TypeScript (`strict: true`), Tailwind CSS v4 + CSS custom properties, targeting Vercel deployment.
+- **In-browser data engine**: DuckDB-Wasm (running in a dedicated Web Worker) for CSV, Excel, JSON, and Parquet ingestion, profiling, cleaning pipelines, anomaly queries, and analytics aggregations.
+- **Local storage**: OPFS (Origin Private File System) for large dataset files/snapshots with IndexedDB fallback, plus IndexedDB for projects, dataset metadata, cleaning history, dashboard layouts, and assistant state. Use `localStorage` only for lightweight UI preferences (such as theme).
+- **Visualization & UI libraries** *(install only when implementing the milestone that needs each)*:
+  - Apache ECharts for interactive charts and visual exports.
+  - Gridstack.js for draggable and resizable multi-widget dashboards.
+  - TanStack Table for performant paginated/virtualized data preview.
+  - WebLLM for optional WebGPU local AI with an always-available deterministic rule-based fallback.
+  - Client-side export libraries for CSV, Excel (`.xlsx`), and PDF reports.
+
+## Repository Layout
+
+- `src/app/page.tsx`, `src/components/*`, `src/app/globals.css`: Public marketing landing page and shared SVG icons/branding.
+- `src/app/workspace/`: Authenticated-free local BI workspace shell (`workspace-shell.tsx`), module registry (`modules.ts`), dynamic module route (`[module]/page.tsx`), theme styles (`workspace.css`), and module views (`views.tsx`).
+- `docs/BLUEPRINT.md`: Complete target architecture, data contracts, and module specifications.
+- `docs/PROGRESS.md`: Verified completed work, pending backlog, known gaps/bugs, and next milestone.
+
+## Development Rules
+
+- **Session startup**: Read `AGENTS.md`, `docs/BLUEPRINT.md`, and `docs/PROGRESS.md` before planning or editing code.
+- **Preserve working code**: Inspect existing files before editing; reuse existing components, styles, and conventions (`Brand`, `Glyph`, `modules.ts`, `workspace.css` theme tokens); do not rebuild completed features.
+- **Code quality**: Keep TypeScript strict, modular, and cohesive; implement related features together; avoid duplicate logic and speculative abstractions; install dependencies only when a feature actively uses them.
+- **UI quality**: Maintain responsive layouts across desktop, tablet, and mobile breakpoints, plus consistent light and dark theme support (`.ws[data-dark="true"]`).
+- **Scope & hygiene**: Limit edits to the requested task; preserve existing files and Git configuration; do not write temporary files outside the repo or commit artifacts/caches.
+- **Verification**: Run relevant unit/integration tests plus `npm run lint` and `npm run build` after changes, and fix all errors before committing.
+- **Progress tracking**: Update `docs/PROGRESS.md` after every completed milestone (and `docs/BLUEPRINT.md` if architecture or data models evolve).
+
+## Git & Commit Rules
+
+- Inspect `git status` and `git remote` before making commits.
+- Make frequent, meaningful, atomic commits for completed sub-features or documentation updates.
+- Use Conventional Commits: `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `style:`, `chore:`.
+- Never fabricate commits, rewrite existing history, or force-push.
+- Never commit secrets, `.env*` files, `node_modules/`, `.next/`, `out/`, `.vercel/`, or build artifacts.
+- Push verified commits to the configured remote (`origin`) when authenticated.
+
+## Agent Handoff & Hackathon Tool Disclosure
+
+- Multiple coding assistants may work sequentially on this repository; keep `docs/BLUEPRINT.md` and `docs/PROGRESS.md` notes exact (cite verified files, symbols, test/lint/build results, and observed gaps—never guess unverified state).
+- **Hackathon tool disclosure**: Follow all applicable hackathon tool-disclosure requirements. Accurately disclose AI coding assistants, local AI models (WebLLM), open-source libraries, and developer tools used in project documentation and submission metadata; never obscure AI assistance or claim third-party/generated output as unassisted work.

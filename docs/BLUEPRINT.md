@@ -1,0 +1,189 @@
+# Cleanlytics — Architecture & Feature Blueprint
+
+## 1. Product Vision & Non-Negotiable Constraints
+
+Cleanlytics is a privacy-first, browser-native analytics and business intelligence platform inspired by Power BI. Users drop local data files into the browser, profile and clean columns, explore statistical summaries and anomalies, build interactive drag-and-drop dashboards, query data with optional local AI, and export reports—all without data ever leaving their machine.
+
+### Core Constraints
+- **Strict Local Privacy**: Zero network transmission of datasets, schemas, SQL queries, filter values, or insights. Zero analytics/telemetry SDKs.
+- **Zero Infrastructure Cost**: No backend servers, cloud databases, authentication servers, API keys, or paid services. Deploys cleanly to Vercel as static/client-rendered Next.js routes.
+- **Graceful Hardware Fallbacks**:
+  - If OPFS is unavailable (e.g., restricted private-browsing contexts), fall back to IndexedDB chunk/blob storage.
+  - If WebGPU / WebLLM is unsupported or not loaded, the Smart Assistant runs cleanly via the deterministic rule-based query & insight engine.
+- **Real Computation Only**: Workspace modules must compute metrics from actual user-loaded datasets via DuckDB-Wasm (plus an optional clearly labeled local sample dataset for instant demo onboarding).
+
+---
+
+## 2. System Architecture
+
+### 2.1 Technology Stack
+| Layer | Technology | Status | Notes |
+|---|---|---|---|
+| App Framework | Next.js 16 (App Router, webpack), React 19, TypeScript (`strict`) | Installed | Static/SSG workspace routes; client-heavy data runtime |
+| Styling & Icons | Tailwind CSS v4 + CSS Custom Properties + Inline SVG (`Icon`, `Glyph`) | Installed | Light/dark theme tokens in `src/app/workspace/workspace.css` |
+| Analytical SQL Engine | DuckDB-Wasm (`@duckdb/duckdb-wasm`) in Web Worker | Planned (M1) | Powers import, profiling, cleaning SQL, aggregations, anomalies |
+| Local Persistence | OPFS + IndexedDB (`idb` or native wrapper) + `localStorage` (theme/UI prefs) | Planned (M1) | Raw/Parquet files in OPFS; metadata/layouts/pipelines in IDB |
+| Data Grid | TanStack Table (`@tanstack/react-table`) | Planned (M2) | Virtualized/paginated DuckDB-backed data preview |
+| Visualizations | Apache ECharts (`echarts`) | Planned (M3) | Bar, line, area, scatter, pie/donut, heatmap, KPI sparklines |
+| Dashboard Layout | Gridstack.js (`gridstack`) | Planned (M4) | 12-column draggable/resizable widget grid per page |
+| Local AI | WebLLM (`@mlc-ai/web-llm`) + Rule-Based Fallback | Planned (M5) | Opt-in WebGPU model; instant zero-download SQL/insight fallback |
+| File Import / Export | DuckDB-Wasm + SheetJS/ExcelJS (`xlsx`/`exceljs`) + `jspdf` | Planned (M1/M6) | Import CSV/Excel/JSON/Parquet; export CSV/Excel/PDF |
+| Testing | Vitest + Testing Library / Playwright (as needed) | Planned (M1/M7) | Unit tests for SQL builders, profiling math, fallback AI, storage |
+
+### 2.2 Browser Runtime Topology
+
+```text
++-------------------------------------------------------------------+
+| Next.js Client Workspace Shell (src/app/workspace/*)              |
+|  - WorkspaceContext (active project, active dataset, theme,       |
+|    global filters, cross-filters, drill-down state)               |
++---------------+------------------------+--------------------------+
+                |                        |
+                v                        v
++-------------------------------+  +--------------------------------+
+| DuckDB-Wasm Web Worker        |  | Local Persistence Layer        |
+| - File ingestion (CSV/JSON/   |  | - OPFS: raw & cleaned Parquet/ |
+|   Parquet/Arrow buffers)      |  |   source blobs                 |
+| - Safe parameterized SQL      |  | - IndexedDB: projects, dataset |
+| - Profiling & anomaly queries |  |   catalog, cleaning steps,     |
+| - Dashboard widget queries    |  |   dashboards, report configs   |
++---------------+---------------+  +--------------------------------+
+                |
+                v
++-------------------------------------------------------------------+
+| Presentation & Intelligence Modules                               |
+| - TanStack Table (Data Preview)                                   |
+| - Cleaning Studio (non-destructive SQL step pipeline)             |
+| - Apache ECharts (Analytics & Dashboard widgets)                  |
+| - Gridstack.js (Draggable/resizable canvas + cross-filtering)     |
+| - Smart Assistant (Rule-based NLP->SQL + optional WebLLM)         |
+| - Export Center (CSV, Excel, PDF)                                 |
++-------------------------------------------------------------------+
+```
+
+### 2.3 Next.js & Vercel Compatibility Notes
+- DuckDB-Wasm and WebLLM use Web Workers and WebAssembly binaries. Keep heavy WASM/browser-only modules dynamically imported on the client (`"use client"` + `typeof window !== "undefined"` guards) so Next.js SSR/SSG pre-rendering in `npm run build` succeeds without browser-global errors.
+- Configure `next.config.ts` when adding DuckDB-Wasm in M1 so worker/WASM assets bundle or serve cleanly from self-hosted/public assets without relying on external runtime endpoints for user data.
+
+---
+
+## 3. Baseline vs. Planned Source Layout
+
+### Existing Files (Preserve)
+- `src/app/layout.tsx`, `src/app/page.tsx`, `src/app/globals.css`: Root layout and marketing landing page.
+- `src/components/brand.tsx`, `src/components/icon.tsx`, `src/components/landing.tsx`, `src/components/dashboard-preview.tsx`: Landing UI and shared brand mark.
+- `src/app/workspace/layout.tsx`, `src/app/workspace/workspace-shell.tsx`, `src/app/workspace/workspace.css`: Responsive shell, collapsible sidebar, mobile drawer, breadcrumb, light/dark theme toggle (`cleanlytics.workspace.theme`), dataset toolbar slot, `"Local only"` privacy pill.
+- `src/app/workspace/modules.ts`, `src/app/workspace/glyph.tsx`: Canonical 10-module navigation registry and icons.
+- `src/app/workspace/page.tsx`, `src/app/workspace/[module]/page.tsx`, `src/app/workspace/views.tsx`: Static routes for `/workspace` and `/workspace/[module]`.
+
+### Target Modular Additions (`src/lib/` & `src/components/workspace/`)
+- `src/lib/types/`: Core domain interfaces (`project.ts`, `dataset.ts`, `cleaning.ts`, `dashboard.ts`, `analytics.ts`, `assistant.ts`).
+- `src/lib/storage/`: `indexeddb.ts`, `opfs.ts`, `workspace-store.ts` (storage adapter with OPFS + IDB fallback + quota check).
+- `src/lib/duckdb/`: `client.ts`, `worker.ts`, `sql-helpers.ts` (identifier escaping, read-only query guard, Arrow/JS row conversion).
+- `src/lib/import/`: `importers.ts` (CSV, Excel sheet parsing to Arrow/JSON/CSV, JSON/NDJSON normalization, Parquet ingestion, local sample dataset).
+- `src/lib/profiling/`: `profiler.ts` (column stats, distributions, null/duplicate counts) and `anomaly.ts` (IQR, Z-score, rolling time-series spikes/drops).
+- `src/lib/cleaning/`: `pipeline.ts` (pure SQL step compiler for non-destructive undo/redo transforms).
+- `src/lib/analytics/`: `query-builder.ts` (chart query generation, filter/cross-filter/drill-down `WHERE` + `GROUP BY` composition).
+- `src/lib/ai/`: `rule-engine.ts` (deterministic schema-aware NL-to-SQL & insight heuristics) and `webllm-engine.ts` (optional WebGPU client).
+- `src/lib/export/`: `csv-export.ts`, `excel-export.ts`, `pdf-export.ts`, `project-bundle.ts`.
+- `src/components/workspace/`: Reusable `WorkspaceProvider`, `ChartCard` (ECharts wrapper), `DataGrid` (TanStack Table), `FilterBar`, `GridCanvas` (Gridstack.js wrapper), and per-module feature components wired into `src/app/workspace/[module]/page.tsx` and `src/app/workspace/page.tsx`.
+
+---
+
+## 4. Core Domain Data Contracts
+
+- **`Project`**: `{ id, name, description, activeDatasetId, createdAt, updatedAt }`
+- **`DatasetMetadata`**: `{ id, projectId, name, originalFileName, format: "csv" | "xlsx" | "xls" | "json" | "parquet", storageKey, storageBackend: "opfs" | "idb", fileSizeBytes, rowCount, columnCount, columns: ColumnSchema[], cleaningSteps: CleaningStep[], activeStepCursor, createdAt, updatedAt }`
+- **`ColumnSchema`**: `{ name, originalName, duckdbType, logicalType: "number" | "string" | "date" | "boolean", nullable, nullCount, distinctCount, min?, max?, mean?, median?, stdDev? }`
+- **`CleaningStep`**: `{ id, kind: "trim" | "case" | "fill_null" | "drop_null" | "deduplicate" | "cast_type" | "rename" | "drop_column" | "replace" | "filter_rows" | "cap_outliers", label, params, createdAt }`
+- **`DashboardConfig`**: `{ id, projectId, datasetId, name, pages: DashboardPage[], globalFilters: FilterRule[], updatedAt }`
+- **`DashboardPage`**: `{ id, title, widgets: DashboardWidget[] }`
+- **`DashboardWidget`**: `{ id, type: "kpi" | "bar" | "line" | "area" | "pie" | "scatter" | "heatmap" | "table", title, layout: { x, y, w, h }, query: WidgetQueryConfig, drillHierarchy?: string[], crossFilterSource?: boolean }`
+- **`FilterRule`**: `{ id, column, operator: "eq" | "in" | "between" | "contains" | "gte" | "lte", values: unknown[], source: "global" | "cross_filter" | "drill", sourceWidgetId?: string }`
+
+---
+
+## 5. Feature Specifications by Workspace Module
+
+### 5.1 Global Toolbar & Project Scope (`WorkspaceShell`)
+- Replace disabled `"No dataset"` `<select>` with live project & dataset switcher synced to `WorkspaceProvider` (updates immediately on import/delete/switch).
+- Preserve `"Local only"` privacy indicator and theme toggle (`light` / `dark`), propagating theme updates to ECharts and TanStack Table surfaces.
+
+### 5.2 Overview (`/workspace`)
+- Display active project summary, dataset count, active dataset dimensions (rows, columns, missingness %, storage footprint), recent projects list from IndexedDB, quick launch actions, and one-click sample dataset onboarding when empty.
+
+### 5.3 Projects (`/workspace/projects`)
+- Create, rename, open, duplicate, and delete local projects.
+- View datasets, cleaning pipeline count, and dashboards associated with each project.
+- Export/import local project metadata bundles (`.cleanlytics.json`) and view IndexedDB/OPFS storage usage.
+
+### 5.4 Import Data (`/workspace/import-data`)
+- Drag-and-drop dropzone and file picker accepting `.csv`, `.tsv`, `.xlsx`, `.xls`, `.json`, `.ndjson`, `.parquet`.
+- Format-specific import options: CSV delimiter/header/encoding preview; Excel sheet picker; JSON root array/nested flattening preview.
+- Automatic schema inference via DuckDB-Wasm, preview of first 100 rows before commit, raw storage into OPFS (or IDB fallback), and registration as active dataset.
+- Built-in local sample dataset loader (e.g., Retail Sales / SaaS Metrics) clearly badged as sample data for zero-friction evaluation.
+
+### 5.5 Data Preview (`/workspace/data-preview`)
+- **TanStack Table** grid backed by DuckDB-Wasm cursor/offset queries (handles large tables smoothly without rendering 100k+ DOM rows).
+- Multi-column sorting, global search & column-level filter inputs, column type icons (`#`, `Aa`, `Cal`, `T/F`), null cell styling, column pinning/visibility toggles, and slide-over column profile inspector.
+
+### 5.6 Cleaning Studio (`/workspace/cleaning-studio`)
+- **Live Data Profiling**: Column completeness bars, missing counts, unique counts, duplicate row summary, numeric quartiles/histogram mini-bars, and IQR/Z-score outlier counts.
+- **Non-Destructive Transform Pipeline**:
+  - Missing values: drop rows with nulls, fill with constant, mean, median, mode, or forward-fill.
+  - Text hygiene: trim whitespace, normalize casing (lower/upper/title), regex/string find & replace.
+  - Structure & types: rename/drop columns, cast types (string → number/date/boolean with safe `TRY_CAST`), split column by delimiter.
+  - Quality & outliers: remove exact or key-based duplicate rows, cap/filter outliers (IQR / percentile bounds).
+- **Pipeline Controls**: Undo, redo, toggle/remove step, inspect generated DuckDB SQL, inspect before/after row & null delta, and persist cleaned table as Parquet in OPFS.
+
+### 5.7 Analytics (`/workspace/analytics`)
+- **Automated Dataset Overview**: Key distributions, numeric summary table, categorical top-N frequency charts, correlation matrix (Pearson heatmap via ECharts).
+- **Anomaly Detection**:
+  - Distribution outliers via Z-score (`|z| > threshold`) and Tukey IQR fences (`Q1 - 1.5*IQR`, `Q3 + 1.5*IQR`).
+  - Time-series anomaly detection (rolling mean ± k·stddev spikes/drops when a date/time column exists).
+  - Interactive drill-down into flagged anomalous rows.
+- **Custom Chart Workbench**: Pick chart type (Bar, Grouped/Stacked Bar, Line, Area, Scatter, Pie/Donut, Heatmap), X/Y/Series dimensions, aggregation (`SUM`, `AVG`, `COUNT`, `COUNT DISTINCT`, `MIN`, `MAX`), top-N limit, and save chart directly to Dashboard Builder.
+
+### 5.8 Dashboard Builder (`/workspace/dashboard-builder`)
+- Power BI-inspired 3-zone workspace preserving `.ws-builder` layout (main canvas + right inspector panels: **Fields**, **Visualizations**, **Filters**):
+  - **Gridstack.js Canvas**: Drag, resize, snap-to-grid 12-column widgets, multi-page tabs, edit/presentation view toggle, widget duplicate/delete/configure actions.
+  - **Widget Types**: KPI Card (metric + comparison/sparkline), Bar/Column, Line/Area, Pie/Donut, Scatter, Data Table (TanStack), Text/Notes card.
+  - **Global Filters**: Page/report-level filter bar (categorical multi-select, numeric min/max, date range) compiled into DuckDB `WHERE` clauses.
+  - **Cross-Filtering**: Clicking a data point/category on a chart highlights that selection and filters all sibling widgets on the page; clicking again or clicking "Clear cross-filters" resets.
+  - **Drill-Down**: Configure ordered field hierarchies on a chart (e.g., `Region -> Country -> City` or `Year -> Quarter -> Month`); click/double-click to drill down, breadcrumb pill to drill up.
+
+### 5.9 Smart Assistant (`/workspace/smart-assistant`)
+- **Dual-Engine Architecture**:
+  1. **Rule-Based Engine (Default, Always Available)**: Instant local analysis using active DuckDB schema + column profiling + deterministic intent/NL-to-SQL templates (supports aggregations, groupings, trends, top/bottom N, null/outlier diagnostics, correlations, and chart recommendations).
+  2. **Optional WebLLM Engine (Local WebGPU)**: Detects `navigator.gpu`, lets user opt into downloading/caching a compact open-weights model locally in browser cache with live download progress, cancel/unload controls, and strict local execution.
+- **Safety & UX**: Generated SQL is validated as read-only `SELECT`/`WITH`, shown transparently in an expandable SQL disclosure badge, executed locally in DuckDB-Wasm, and rendered with inline KPIs, ECharts preview, and one-click **"Pin to Dashboard"**.
+
+### 5.10 Reports (`/workspace/reports`)
+- **CSV Export**: Export raw, cleaned, or filtered active dataset via DuckDB-Wasm stream/Blob download.
+- **Excel Export (`.xlsx`)**: Export workbook containing cleaned/filtered data sheet plus a Data Profile & Summary Metrics sheet.
+- **PDF Export**: Generate clean multi-section local PDF report with title, timestamp, active filters, dataset KPIs, embedded high-DPI ECharts dashboard/chart images, and summary tables.
+
+### 5.11 Settings (`/workspace/settings`)
+- Theme switcher (Light / Dark), privacy audit panel (verifies zero external data endpoints), OPFS/IndexedDB storage inspector and cleanup tools, WebGPU/WebLLM cache management, and default number/date formatting options.
+
+---
+
+## 6. Hackathon Tool-Disclosure Compliance
+
+Every milestone and final submission must adhere to applicable hackathon tool-disclosure requirements:
+- Maintain accurate attribution of all AI coding assistants, WebLLM open-source model weights, and third-party open-source packages (`@duckdb/duckdb-wasm`, `echarts`, `gridstack`, `@tanstack/react-table`, `@mlc-ai/web-llm`, etc.).
+- Never conceal AI-assisted code generation or present generated assets/code as unassisted work when disclosure is requested.
+- Include a clear tool/stack disclosure section in submission documentation (`README.md` when added prior to submission).
+
+---
+
+## 7. Milestone Delivery Plan
+
+1. **M0 — Foundation & Workspace Shell** *(Completed)*: Next.js landing page, workspace shell, theme system, 10 module routes, dashboard canvas skeleton.
+2. **M1 — Local Storage, DuckDB-Wasm Worker, Projects & Data Import**: Install DuckDB-Wasm + Excel parser + Vitest; configure `next.config.ts`; implement OPFS/IndexedDB persistence, global `WorkspaceProvider`, toolbar dataset switcher, `projects`, and `import-data` (CSV/Excel/JSON/Parquet + sample dataset).
+3. **M2 — Data Preview & Cleaning Studio**: Install TanStack Table; build virtualized/paginated DuckDB data grid, live column profiling, undoable SQL cleaning pipeline, and OPFS Parquet save.
+4. **M3 — Exploratory Analytics & Anomaly Detection**: Install Apache ECharts; build distribution/correlation explorers, IQR/Z-score/rolling anomaly detection, and custom chart workbench.
+5. **M4 — Power BI-Style Dashboard Builder & Live Overview**: Install Gridstack.js; build multi-page drag/resize dashboard canvas, KPI/chart/table widgets, global filter bar, cross-filtering, drill-down hierarchies, and live `overview` metrics.
+6. **M5 — Smart Assistant (Rule-Based + WebLLM)**: Build deterministic NL-to-SQL & insight engine + optional WebGPU WebLLM integration with pin-to-dashboard actions.
+7. **M6 — Export Center & Settings**: Build CSV, Excel, and PDF report exports plus storage/WebLLM/theme diagnostics in `reports` and `settings`.
+8. **M7 — Hardening, Tests & Vercel Verification**: Full test suite, responsive/dark-mode QA across all 10 modules, bundle & Vercel production verification.
