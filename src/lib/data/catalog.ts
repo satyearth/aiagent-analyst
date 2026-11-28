@@ -9,6 +9,7 @@ export interface Dataset {
   backend?: "opfs" | "idb";
   bytes?: number;
   parentId?: string;
+  step?: { label: string; affected: number; at: number };
   sheet?: string;
   columns: { name: string; type: string }[];
   rowCount: number;
@@ -50,6 +51,11 @@ export async function loadCatalog() {
   const current = await tx.objectStore("preferences").get("project");
   const project = projects.find(p => p.id === current) ?? projects[0];
   const datasets = (await tx.objectStore("datasets").getAll()).filter(d => (d.projectId ?? home) === project.id);
+  // Version-one records did not store the file size. Read metadata without
+  // loading file contents and leave unavailable originals visible for recovery.
+  await Promise.all(datasets.filter(d => d.bytes === undefined).map(async d => {
+    try { d.bytes = (await original(d)).size; } catch { /* Size remains unknown. */ }
+  }));
   return { projects, project, datasets, active: datasets.find(d => d.id === project.active) ?? datasets[0] };
 }
 export async function selectDataset(projectId: string, id: string) {
@@ -118,26 +124,27 @@ export async function collectGarbage() {
 }
 export async function saveDataset(projectId: string, data: Dataset, source: Blob) {
   const db = await catalog();
+  const opfsKey = crypto.randomUUID();
   let dir: FileSystemDirectoryHandle | undefined;
   let backend: "opfs" | "idb" = "idb";
   try {
     dir = await directory();
-    const writer = await (await dir.getFileHandle(data.id, { create: true })).createWritable();
+    const writer = await (await dir.getFileHandle(opfsKey, { create: true })).createWritable();
     await writer.write(source);
     await writer.close();
     backend = "opfs";
   } catch {
-    await dir?.removeEntry(data.id).catch(() => {});
+    await dir?.removeEntry(opfsKey).catch(() => {});
   }
   try {
     const tx = db.transaction(["datasets", "originals", "projects"], "readwrite");
     const project = await tx.objectStore("projects").get(projectId);
     if (!project) throw new Error("Project has been deleted.");
-    await Promise.all([tx.done, tx.objectStore("datasets").add({ ...data, projectId, bytes: source.size, backend }),
+    await Promise.all([tx.done, tx.objectStore("datasets").add({ ...data, projectId, storageKey: backend === "opfs" ? opfsKey : data.id, bytes: source.size, backend }),
       tx.objectStore("projects").put({ ...project, active: data.id, opened: Date.now() }),
       backend === "idb" && tx.objectStore("originals").add(source, data.id)]);
   } catch (error) {
-    if (backend === "opfs") await dir?.removeEntry(data.id);
+    if (backend === "opfs") await dir?.removeEntry(opfsKey);
     throw error;
   }
 }

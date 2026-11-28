@@ -1,3 +1,5 @@
+import { verifyRestart } from "./restart.mjs";
+import { verifyCleaning } from "./cleaning.mjs";
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
@@ -34,6 +36,8 @@ try {
     await page.waitForURL("**/data-preview");
     await page.locator("tbody td").first().waitFor();
   }
+  await verifyCleaning(page,base).catch(async error => { console.error(await page.locator("main").innerText()); throw error; });
+  await verifyRestart(chromium,base);
   await open();
   await page.getByRole("button", {name:"Load sample dataset"}).click();
   await commit();
@@ -68,11 +72,13 @@ try {
   await page.getByLabel("Current dataset").selectOption({ label:"Sample retail sales.csv" });
   await page.waitForFunction(() => document.querySelectorAll("tbody tr").length === 25);
   await open();
+  await page.getByRole("button",{name:"Choose file",exact:true}).waitFor();
+  const datasetCount = await page.getByLabel("Current dataset").locator("option").count();
   for (const [name, text] of [["bad.csv",'a,b\n"unclosed,2'], ["bad.json","[{"], ["bad.parquet","broken"], ["bad.xlsx","broken"], ["empty.csv",""], ["bad.txt","x"]]) {
     await page.locator('input[type=file]').setInputFiles({ name, mimeType:"application/octet-stream", buffer:Buffer.from(text) });
     await page.locator("main [role=alert]").waitFor();
     assert.equal(await page.getByRole("button", {name:"Import dataset",exact:true}).count(),0);
-    assert.equal(await page.getByLabel("Current dataset").locator("option").count(),4);
+    assert.equal(await page.getByLabel("Current dataset").locator("option").count(),datasetCount);
     console.log(name + " rejected");
   }
   // Force the IndexedDB blob fallback and import through the dropzone.

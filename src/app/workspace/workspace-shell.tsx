@@ -63,7 +63,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           <span className="ws-local"><Glyph name="shield" /> Local only</span>
         </div>
       </header>
-      <main id="workspace-content" className="ws-content">{error && <p role="alert">{error}</p>}<div key={project?.id}>{children}</div></main>
+      <main id="workspace-content" className="ws-content">{error && <p role="alert">{error}</p>}{project ? <div key={project.id}>{children}</div> : !error && <p role="status">Opening local workspace…</p>}</main>
     </div>
   </div>;
 }

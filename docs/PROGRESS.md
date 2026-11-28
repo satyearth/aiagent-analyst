@@ -1,7 +1,7 @@
 # Cleanlytics — Progress Log
 
 Last updated: 2026-11-29  
-Current milestone: **Local import and Data Preview complete. Project management complete.**
+Current milestone: **Projects, local import, Data Preview and Cleaning Studio implemented.**
 
 ---
 
@@ -39,13 +39,21 @@ Current milestone: **Local import and Data Preview complete. Project management 
 
 ## Project management checkpoint
 
-IndexedDB v2 in `catalog.ts` groups existing imports into My workspace. The Projects route supports create, open, rename, duplicate and confirmed deletion. Overview lists recently opened projects and active dataset dimensions. Dataset selection persists per project. Copies share immutable file bytes, and OPFS cleanup retries after interruptions. New imports record source sizes; legacy imports display unknown size.
+IndexedDB v2 in `catalog.ts` groups existing imports into My workspace. The Projects route supports create, open, rename, duplicate and confirmed deletion. Overview lists recently opened projects and active dataset dimensions. Dataset selection persists per project. Copies share immutable file bytes, and OPFS cleanup retries after interruptions. New imports record source sizes; legacy sizes are read from local file metadata when available.
+
+Project checkpoint verification passed production build, lint and headless Edge import and project CRUD tests, including selection restore and access to originals after deleting a duplicate.
+
+## Cleaning Studio checkpoint
+
+- `cleaning.ts` computes duplicate and missing counts, distinct counts, whitespace, majority-type exceptions and Tukey IQR outliers in DuckDB. The UI explains the quality score.
+- `cleaning-studio.tsx` previews suggested and manual operations, changed examples, SQL and affected-row counts. Cast validation checks the entire column before apply.
+- Applied changes persist as independent Parquet datasets. Cleaning history records parentage, affected rows and timestamps. Undo and redo navigate saved versions, including branches. The original file and prior snapshots remain available.
+- Lint and production build passed. The Edge suite verified profiling, reviewed transformations, conversion failure, persisted snapshots, undo/redo, original preservation, v1 migration, actual browser restart and final OPFS cleanup, alongside existing import regressions.
+- OpenAI Codex implemented these checkpoints using the existing local runtime and Playwright dependencies.
 
 ## 3. Remaining work
 
 - CSV uses a comma delimiter and header row. Additional CSV settings and legacy formats remain roadmap items.
-- M2 column inspector, pinning and visibility controls, profiling, and Cleaning Studio.
+- Additional roadmap items include the preview column inspector, pinning and visibility controls, and advanced cleaning transforms such as split-column and outlier capping.
 - M3 analytics and anomaly detection, M4 dashboard editing and live overview, M5 local assistant, M6 exports and settings, and M7 broader compatibility, visual and deployment verification.
 - The landing page uses its original light palette. Dashboard Builder retains the M0 shell.
-
-Project checkpoint verification passed production build, lint and headless Edge import and project CRUD tests, including selection restore and access to originals after deleting a duplicate.

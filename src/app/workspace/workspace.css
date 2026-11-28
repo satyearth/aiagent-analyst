@@ -138,3 +138,7 @@
 .ws-controls legend { padding: 0 .3rem; font-weight: 600; }
 .ws-controls fieldset :is(button,select,input) { background: var(--surface); border: 1px solid var(--line); padding: .4rem .65rem; border-radius: 5px; max-width: 100%; }
 .ws-controls [aria-pressed="true"] { color: var(--accent); }
+
+.ws-controls details { margin: 1rem; overflow-wrap: anywhere; }
+.ws-controls summary { cursor: pointer; color: var(--accent); }
+.ws-controls .ws-primary { margin: 1rem; }

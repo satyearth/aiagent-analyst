@@ -15,12 +15,12 @@ async function start() {
   } catch (error) { worker.terminate(); throw error; }
 }
 let runtime: ReturnType<typeof start> | undefined;
-function database() {
+export function database() {
   return runtime ??= start().catch(error => { runtime = undefined; throw error; });
 }
-const identifier = (s: string) => '"' + s.replaceAll('"', '""') + '"';
-const literal = (s: string) => "'" + s.replaceAll("'", "''") + "'";
-const table = (id: string) => identifier("data_" + id);
+export const identifier = (s: string) => '"' + s.replaceAll('"', '""') + '"';
+export const literal = (s: string) => "'" + s.replaceAll("'", "''") + "'";
+export const table = (id: string) => identifier("data_" + id);
 export async function workbook(file: Blob) {
   const { default: read } = await import("read-excel-file/browser");
   return read(await file.arrayBuffer());
@@ -86,10 +86,13 @@ export interface PageOptions {
   offset: number;
   limit: number;
 }
-export async function page(data: Dataset, options: PageOptions) {
+export async function ensureTable(data: Dataset) {
   if (!loaded.has(data.id)) loaded.set(data.id, original(data).then(file => materialize(data, file))
     .catch(error => { loaded.delete(data.id); throw error; }));
   await loaded.get(data.id);
+}
+export async function page(data: Dataset, options: PageOptions) {
+  await ensureTable(data);
   const fields = data.columns.map(c => "src." + identifier(c.name));
   const field = (id: string) => fields[Number(id)];
   const contains = (column: string, term: string) =>
