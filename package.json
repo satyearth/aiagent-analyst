@@ -6,12 +6,19 @@
     "dev": "next dev --webpack",
     "build": "next build --webpack",
     "start": "next start",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "predev": "node scripts/duckdb-assets.mjs",
+    "prebuild": "node scripts/duckdb-assets.mjs",
+    "test:import": "node tests/import.mjs"
   },
   "dependencies": {
+    "@duckdb/duckdb-wasm": "1.33.1-dev57.0",
+    "@tanstack/react-table": "^8.21.3",
+    "idb": "^8.0.4",
     "next": "^16.4.6",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "read-excel-file": "^9.3.20"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
@@ -20,6 +27,7 @@
     "@types/react-dom": "^19.3.0",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.4.6",
+    "playwright-core": "^1.65.1",
     "postcss": "^8.5.34",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3"
