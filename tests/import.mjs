@@ -36,6 +36,9 @@ try {
     await page.waitForURL("**/data-preview");
     await page.locator("tbody td").first().waitFor();
   }
+  if (process.argv.includes("--bi")) {
+    await (await import("./bi.mjs")).verifyBI(page,base,commit);
+  } else {
   await verifyCleaning(page,base).catch(async error => { console.error(await page.locator("main").innerText()); throw error; });
   await verifyRestart(chromium,base);
   await open();
@@ -141,5 +144,6 @@ try {
   assert.equal(await page.locator(".ws").getAttribute("data-dark"),"true");
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
   console.log("Mobile project switching, empty state and dark Cleaning Studio passed");
+  }
   assert.deepEqual(external, []);
 } finally { await browser.close(); server?.kill(); }

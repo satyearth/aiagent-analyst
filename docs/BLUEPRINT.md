@@ -24,7 +24,7 @@ Cleanlytics is a privacy-first, browser-native analytics and business intelligen
 | Analytical SQL Engine | DuckDB-Wasm (`@duckdb/duckdb-wasm`) in Web Worker | Installed | Powers import, profiling, cleaning SQL, aggregations, anomalies |
 | Local Persistence | OPFS + IndexedDB (`idb` or native wrapper) + `localStorage` (theme/UI prefs) | Dataset catalog and originals implemented | Raw/Parquet files in OPFS; metadata/layouts/pipelines in IDB |
 | Data Grid | TanStack Table (`@tanstack/react-table`) | Installed | Paginated DuckDB-backed data preview |
-| Visualizations | Apache ECharts (`echarts`) | Planned (M3) | Bar, line, area, scatter, pie/donut, heatmap, KPI sparklines |
+| Visualizations | Apache ECharts (`echarts`) | Installed | Bar, line, area, scatter, pie/donut, heatmap, KPI sparklines |
 | Dashboard Layout | Gridstack.js (`gridstack`) | Planned (M4) | 12-column draggable/resizable widget grid per page |
 | Local AI | WebLLM (`@mlc-ai/web-llm`) + Rule-Based Fallback | Planned (M5) | Opt-in WebGPU model; instant zero-download SQL/insight fallback |
 | File Import / Export | DuckDB-Wasm + SheetJS/ExcelJS (`xlsx`/`exceljs`) + `jspdf` | Planned (M1/M6) | Import CSV/Excel/JSON/Parquet; export CSV/Excel/PDF |

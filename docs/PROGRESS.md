@@ -61,3 +61,7 @@ The toolbar switches projects and scopes its dataset selector to the current pro
 - Additional roadmap items include the preview column inspector, pinning and visibility controls, and advanced cleaning transforms such as split-column and outlier capping.
 - M3 analytics and anomaly detection, M4 dashboard editing and live overview, M5 local assistant, M6 exports and settings, and M7 broader compatibility, visual and deployment verification.
 - The landing page uses its original light palette. Dashboard Builder retains the M0 shell.
+
+## Analytics checkpoint
+
+DuckDB computes filtered descriptive statistics, Pearson correlation, quartiles, IQR outlier counts, category aggregates, histograms and date trends. ECharts renders bounded results locally. OpenAI Codex implemented the module. Production build, lint and the Edge BI fixture passed, including numerical accuracy, null handling and combined category/date filters.

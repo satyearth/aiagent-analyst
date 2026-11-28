@@ -4,6 +4,7 @@ import { modules } from "../modules";
 
 import { ImportData } from "../import-data";
 import { CleaningStudio } from "../cleaning-studio";
+import { Analytics } from "../analytics";
 import { Projects } from "../projects";
 import { DataPreview } from "../data-preview";
 
@@ -18,6 +19,7 @@ export default async function ModulePage({ params }: { params: Promise<{ module:
   const current = modules.find(m => m.id === id);
   if (!current) notFound();
   if (current.id === "cleaning-studio") return <CleaningStudio />;
+  if (current.id === "analytics") return <Analytics />;
   if (current.id === "projects") return <Projects />;
   if (current.id === "import-data") return <ImportData />;
   if (current.id === "data-preview") return <DataPreview />;
