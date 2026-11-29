@@ -1,6 +1,19 @@
 import type {Dataset} from "./catalog";
-import {database,ensureTable,literal,table,previewSource,type PageOptions} from "./engine";
+import {database,ensureTable,identifier,literal,table,previewSource,type PageOptions} from "./engine";
 import {compileSelect} from "./select";
+
+async function csvSafeQuery(conn: Awaited<ReturnType<Awaited<ReturnType<typeof database>>["connect"]>>, sql: string) {
+  const desc = await conn.query(`DESCRIBE (${sql})`);
+  const cols = desc.toArray().map(r => ({ name: String(r.column_name), type: String(r.column_type) }));
+  const projection = cols.map(c => {
+    const col = identifier(c.name);
+    if (/VARCHAR|TEXT|STRING/i.test(c.type)) {
+      return `CASE WHEN ${col} IS NOT NULL AND regexp_matches(${col}, '^[=+\\-@\\t\\r]') THEN '''' || ${col} ELSE ${col} END AS ${col}`;
+    }
+    return col;
+  }).join(", ");
+  return `SELECT ${projection} FROM (${sql}) AS csv_safe`;
+}
 
 export async function exportRows(data:Dataset,format:string,signal:AbortSignal,progress:(s:string)=>void,options?:PageOptions,statement?:string){
  await ensureTable(data);signal.throwIfAborted();
@@ -12,7 +25,8 @@ export async function exportRows(data:Dataset,format:string,signal:AbortSignal,p
    if(format==="xlsx")return await (await import("./xlsx")).workbookExport(conn,sql,signal,progress);
    const formats:Record<string,string>={csv:"FORMAT CSV, HEADER true",json:"FORMAT JSON, ARRAY true",parquet:"FORMAT PARQUET"};
    if(!Object.hasOwn(formats,format))throw new Error("Unsupported export format.");
-   const stream=await conn.send(`COPY (${sql}) TO ${literal(path)} (${formats[format]})`,true);
+   const querySql = format === "csv" ? await csvSafeQuery(conn, sql) : sql;
+   const stream=await conn.send(`COPY (${querySql}) TO ${literal(path)} (${formats[format]})`,true);
    for await(const batch of stream){signal.throwIfAborted();if(batch.numRows)progress("Finalizing download…");}
    signal.throwIfAborted();const bytes=await db.copyFileToBuffer(path);
    return new Blob([new Uint8Array(bytes)],{type:format==="json"?"application/json":format==="csv"?"text/csv":"application/octet-stream"});

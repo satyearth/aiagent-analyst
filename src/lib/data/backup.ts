@@ -186,6 +186,9 @@ export async function importProjectBackup(file: File): Promise<Project> {
     const key = dataset.storageKey ?? dataset.id;
     const meta = manifest.files[key];
     if (!meta) throw new Error(`Backup archive is missing file metadata for ${dataset.name}.`);
+    if (!/^files\/[a-zA-Z0-9_-]+\.bin$/.test(meta.path)) {
+      throw new Error(`Invalid archive file path for ${dataset.name}.`);
+    }
     const bytes = entries[meta.path];
     if (!bytes || bytes.byteLength !== meta.bytes) {
       throw new Error(`Backup file data for ${dataset.name} is missing or corrupted.`);

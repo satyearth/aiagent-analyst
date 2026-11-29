@@ -10,6 +10,7 @@ async function start() {
     const conn = await db.connect();
     try {
       await conn.query("SET custom_extension_repository = " + literal(location.origin + "/duckdb"));
+      await conn.query("SET allow_community_extensions = false");
     } finally { await conn.close(); }
     return db;
   } catch (error) { worker.terminate(); throw error; }

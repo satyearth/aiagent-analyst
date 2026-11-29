@@ -35,6 +35,7 @@ export function ImportData() {
     setProgress("Validating file…");
     try {
       if (!file.size) throw new Error("The file is empty.");
+      if (file.size > 250 * 1024 * 1024) throw new Error("Choose a local file under 250 MB for browser processing.");
       if (!/\.(csv|json|xlsx|parquet)$/i.test(file.name)) throw new Error("Choose a CSV, XLSX, JSON or Parquet file.");
       const engine = await import("@/lib/data/engine");
       if (/\.xlsx$/i.test(file.name) && !sheet) {
