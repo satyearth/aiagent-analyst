@@ -26,9 +26,9 @@ Cleanlytics is a privacy-first, browser-native analytics and business intelligen
 | Data Grid | TanStack Table (`@tanstack/react-table`) | Installed | Paginated DuckDB-backed data preview |
 | Visualizations | Apache ECharts (`echarts`) | Installed | Bar, line, area, scatter, pie/donut, heatmap, KPI sparklines |
 | Dashboard Layout | Gridstack.js (`gridstack`) | Installed | 12-column draggable/resizable widget grid per page |
-| Local AI | WebLLM (`@mlc-ai/web-llm`) + Rule-Based Fallback | Planned (M5) | Opt-in WebGPU model; instant zero-download SQL/insight fallback |
-| File Import / Export | DuckDB-Wasm + SheetJS/ExcelJS (`xlsx`/`exceljs`) + `jspdf` | Planned (M1/M6) | Import CSV/Excel/JSON/Parquet; export CSV/Excel/PDF |
-| Testing | Vitest + Testing Library / Playwright (as needed) | Planned (M1/M7) | Unit tests for SQL builders, profiling math, fallback AI, storage |
+| Local AI | WebLLM (`@mlc-ai/web-llm`) + Rule-Based Fallback | Implemented | Opt-in WebGPU model with grammar-constrained SQL; instant rule-based fallback |
+| File Import / Export | DuckDB-Wasm + `read-excel-file` + `fflate` + `jspdf` + `zod` | Implemented | Import CSV/Excel/JSON/Parquet; export CSV/XLSX/JSON/Parquet/PDF & `.cleanlytics.zip` backups |
+| Testing | Playwright Core + Node assertions (`tests/*.mjs`) | Implemented | Headless Edge browser suites (`import`, `--bi`, `--delivery`) with external network blocked |
 
 ### 2.2 Browser Runtime Topology
 

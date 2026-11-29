@@ -1,7 +1,7 @@
 # Cleanlytics — Progress Log
 
 Last updated: 2026-11-29  
-Current milestone: **Projects, import, preview, cleaning, analytics, SQL and dashboards implemented.**
+Current milestone: **Phase 5 complete — Smart AI Assistant, Reports, Local Exports, and Project Backup/Restore verified.**
 
 ---
 
@@ -80,8 +80,12 @@ The SQL Editor compiles a bounded SELECT grammar over the active dataset, allows
 
 ## Smart Assistant checkpoint
 
-OpenAI Codex integrated optional WebLLM SmolLM2 360M quantized variants in a terminable browser worker with explicit model loading and IndexedDB caching. The deterministic assistant uses the restricted SQL engine and local profiling. Edge tests passed for unsupported WebGPU, computed answers, grouped results, rejected unsupported requests, confirmed chart creation, and history persistence. Lint and production build passed. Hardware inference verification is tracked separately.
+OpenAI Codex integrated optional WebLLM SmolLM2 360M quantized variants in a terminable browser worker with explicit model loading and IndexedDB caching, plus grammar-constrained SQL output (`response_format: { type: "grammar" }`) in `src/lib/data/model.worker.ts`. The deterministic fallback in `src/lib/data/assistant.ts` uses the restricted SQL engine and local profiling, supporting row counts, unique/distinct counts, summary stats, top-N/bottom-N rankings, grouped charts/trends, correlations, and cleaning diagnostics; `src/app/workspace/assistant.tsx` renders inline charts alongside tables, supports Enter submission, history persistence, and pin-to-dashboard confirmation. Hardware WebGPU inference verification is tracked separately (`npm run test:import -- --model`).
 
-## Reports checkpoint
+## Reports, Local Exports & Project Backup/Restore checkpoint
 
-The Reports route saves multiple reports per dataset within its project. Editable section snapshots include KPI, summary, analytical findings, version cleaning history, data table, charts, saved SQL and dashboard widgets with filters. Print preview and print CSS render a single- or two-column report. Production build, lint and Edge report persistence, chart and print-media tests passed.
+- **Local Exports** (`src/lib/data/export.ts`, `src/lib/data/xlsx.ts`, `src/lib/data/download.ts`, `src/app/workspace/export-controls.tsx`): DuckDB-Wasm exports filtered/sorted `DataPreview` views and `SqlEditor` query results locally to `CSV`, `JSON`, `Parquet`, and streaming OOXML `XLSX` (`fflate`) with abort/cancel support.
+- **Reports & PDF Export** (`src/app/workspace/reports.tsx`, `src/lib/data/reports.ts`, `src/lib/data/pdf.ts`, `src/lib/data/chart-option.ts`): Multi-report persistence per dataset, editable sections (KPI, summary, analytical findings, cleaning history, data table, charts, saved SQL, dashboard widgets), print preview/CSS, dataset export controls, and direct client-side `.pdf` generation via `jspdf` + offscreen ECharts canvas rendering.
+- **Project Backup & Restore** (`src/lib/data/backup.ts`, `src/lib/data/catalog.ts`, `src/app/workspace/projects.tsx`, `src/app/workspace/datasets.tsx`): Exports self-contained `.cleanlytics.zip` project archives (`manifest.json` + binary dataset originals) via `fflate`, and restores projects with strict `zod` schema validation, 512 MB zip-size guard, fresh UUID remapping, and OPFS/IndexedDB persistence.
+- **Tool disclosure**: OpenAI Codex initiated Phase 5 export controls and WebLLM grammar constraints; Antigravity (Gemini 4 Hydrogen) completed assistant fallback enhancements, shared chart options, `jspdf` PDF report export, `fflate` + `zod` project backup/restore, and expanded delivery verification tests.
+- **Remaining roadmap**: `Settings` route (`src/app/workspace/modules.ts`) remains a placeholder (`ModulePlaceholder`); landing page retains its light palette; cross-browser and Vercel deployment verification (`M7`) pending.
