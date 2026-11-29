@@ -209,3 +209,11 @@ Every milestone and final submission must adhere to applicable hackathon tool-di
 6. **M5 — Smart Assistant (Rule-Based + WebLLM)**: Build deterministic NL-to-SQL & insight engine + optional WebGPU WebLLM integration with pin-to-dashboard actions.
 7. **M6 — Export Center & Settings**: Build CSV, Excel, and PDF report exports plus storage/WebLLM/theme diagnostics in `reports` and `settings`.
 8. **M7 — Hardening, Tests & Vercel Verification**: Full test suite, responsive/dark-mode QA across all 10 modules, bundle & Vercel production verification.
+
+## Phase 1 implementation contracts
+
+- `profiling.ts` calculates version-scoped summary metrics, rule violations and pattern-based sensitive-data hints. Fuzzy screening examines at most 400 eligible records. Profile selections are passed through browser session storage. Cleaning is a separate reviewed action.
+- `cleaningPlan` in `cleaning.ts` compiles structured operations for standalone previews and recipe replay. Ordered fills require an ordering field. Fuzzy resolution reviews an anchor within a bounded sample. Masking and salted pseudonyms preserve the original source in history.
+- `pipeline.ts` validates recipes, compiles local relations into connection-scoped temporary views, checks each intermediate schema and previews the output. Window expressions reuse the analytical expression parser. Join diagnostics use grouped key counts before evaluating the join. Pivot and transpose cap expansion at 100 columns or input rows respectively.
+- Derived records retain their source IDs and structured steps. A refresh previews the recipe against a selected source, then replaces the target file and catalog metadata together, checking input storage keys within the transaction. Independent duplicates have their own bytes. Project duplication and restoration remap dataset IDs in relationships, measures and recipes.
+- `modeling.ts` checks composite keys, cardinality, nulls and unmatched rows in DuckDB. A project model persists positions, roles, active edges, filter direction and measures. The planner checks for cycles and ambiguous paths, traverses many-to-one joins for aggregation and applies directional filters through existence checks.

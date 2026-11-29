@@ -92,3 +92,11 @@ Cleanlytics is configured for zero-backend Vercel deployment (`vercel.json` + `n
 2. Build Command: `npm run build` (runs `scripts/duckdb-assets.mjs` automatically via `prebuild`).
 3. No environment variables, API keys, or external databases are required.
 4. `vercel.json` applies security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) and long-lived caching + `application/wasm` MIME headers for `/duckdb/*.wasm`.
+
+## Phase 1 workspace
+
+Import the multi-table retail sample from **Import Data → Sample Datasets**, then open **Transform Data**. Select January sales as the pipeline source, append February sales, preview the rows and confirm the new dataset. In **Data Model**, inspect and confirm relationships from the appended sales to Products and Customers. A model measure such as `SUM(Units)` can then be grouped by a dimension field.
+
+**Data Profiling** runs a read-only audit. Select recommendations individually and review the affected records in **Cleaning Studio**. Cleaning recipes and transform pipelines save their output locally. Source replacement and derived refresh invalidate the output profile. Exported recipes can contain field names and literal values.
+
+Run `npm run test:import -- --phase1-preview`, `--phase1-profiling`, `--phase1-operations` and `--phase1-workflow` against a production build. The latter two suites exercise DuckDB transformations, retail modeling and employee/finance fixtures. OpenAI Codex implemented and verified these Phase 1 additions.

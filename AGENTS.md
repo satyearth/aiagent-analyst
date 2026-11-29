@@ -51,3 +51,7 @@ Cleanlytics is a privacy-first, browser-based analytics and BI platform with a p
 
 - Multiple coding assistants may work sequentially on this repository; keep `docs/BLUEPRINT.md` and `docs/PROGRESS.md` notes exact (cite verified files, symbols, test/lint/build results, and observed gaps—never guess unverified state).
 - **Hackathon tool disclosure**: Follow all applicable hackathon tool-disclosure requirements. Accurately disclose AI coding assistants, local AI models (WebLLM), open-source libraries, and developer tools used in project documentation and submission metadata; never obscure AI assistance or claim third-party/generated output as unassisted work.
+
+## Phase 1 handoff
+
+Use `docs/PHASE1.md` for the six-module acceptance checklist. Run the relevant `--phase1-preview`, `--phase1-profiling`, `--phase1-operations` and `--phase1-workflow` browser suites through `npm run test:import -- <flag>`. The workflow suite uses synthetic retail, employee and finance data. Keep transform recipe inputs structured and compile user expressions through the local field/function allowlist.

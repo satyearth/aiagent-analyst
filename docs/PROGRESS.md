@@ -1,7 +1,7 @@
 # Cleanlytics — Progress Log
 
 Last updated: 2026-11-29  
-Current milestone: **Production & Hackathon Readiness Complete — All modules, security hardening, benchmarks, cross-browser tests, and docs verified.**
+Current milestone: **Phase 1 — six-module local data preparation and modeling workflow.**
 
 ---
 
@@ -153,3 +153,21 @@ OpenAI Codex integrated optional WebLLM SmolLM2 360M quantized variants in a ter
 OpenAI Codex resumed the existing profiler draft. `computeDeepProfile` runs a local audit and caches the result per source version. The profiler displays column distributions, key candidates, type exceptions, IQR fences and bounded fuzzy candidates. Pattern-based sensitive-data flags are advisory. Quality rules can inspect matching records. Selected recommendations reach Cleaning Studio through browser session storage so field names and example values stay out of navigation URLs.
 
 The Edge `--phase1-profiling` suite passed with external requests blocked, including exact duplicate inspection, rule persistence, opt-in selection and the 375px dark layout.
+
+## Phase 1 Milestones 4–6 — Cleaning, transformation and modeling
+
+- Cleaning Studio adds ordered and statistical fills, conditional replacements, configurable fuzzy resolution, locale-aware normalization, masking, pseudonyms and threshold-based outlier review. Batch recipes replay the cleaning compiler against each preceding step. Each confirmation saves a Parquet version. The source remains available through version history.
+- Transform Data supports structured formulas, multi-step reshaping, multi-source mapped append, composite joins and lookup. `runPipeline` checks the intermediate schemas, reports join diagnostics, previews the result and records source lineage. Refresh checks source versions before writing the output and invalidating its profile.
+- Data Model persists a draggable relationship canvas, composite keys, roles, measures and filter directions. The query planner groups measures through validated lookup paths. The date-table generator includes leap days.
+- Headless Edge covered baseline import/cleaning and restart, advanced imports, BI, delivery, upgrade, security and profiling. Edge and Chromium exercised the retail append/model workflow, ordered employee fills and finance running totals. `tests/phase1-operations.mjs` covers seven join modes, mapped append, window calculations, pivot/unpivot/transpose, masking and fuzzy resolution. The preview regression waits for the new version to become active before reloading.
+- Edge benchmark from this run (milliseconds):
+
+| Rows | Import inspection | Commit and preview | Sort | Analytics | Parquet export |
+|---:|---:|---:|---:|---:|---:|
+| 10,000 | 4,030 | 430 | 343 | 3,832 | 796 |
+| 100,000 | 3,470 | 427 | 237 | 2,996 | 421 |
+| 1,000,000 | 9,553 | 2,031 | 848 | 5,035 | 1,074 |
+
+The benchmarks measure the existing import, grid, analytics and export workflow. Fuzzy comparisons use a bounded 400-record sample. Model aggregates require an unambiguous active path and reject many-to-many multiplication. OpenAI Codex used the repository's existing DuckDB-Wasm, IndexedDB, ECharts and Playwright tooling.
+
+Final checks passed ESLint and the 18-output production build. The final Edge run passed all four Phase 1 suites. The retail workflow also passed in installed Chromium revision 1248, including toggling relationships, filtering a measure, checking persisted card coordinates, rejecting an incompatible replacement source and confirming a compatible refresh.

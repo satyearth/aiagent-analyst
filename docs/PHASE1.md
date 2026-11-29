@@ -53,29 +53,29 @@
 
 ## Milestone 4 — Module 4: Cleaning Studio
 - [x] Exact/key-column dedup, drop missing, fill custom, trim, normalize spaces, upper/lower/title case, replace, split, merge, IQR cap/remove, convert type, rename/remove column, undo/redo, Parquet version history
-- [ ] Missing values: fill with **mean, median, mode, forward-fill (explicit ordering), backward-fill (explicit ordering), conditional replacement** *(P0/P1)*
-- [ ] Duplicate handling: **fuzzy duplicate detection** with configurable similarity threshold, deterministic **keep first / keep last / keep selected / remove selected / merge** *(P1/P2)*
-- [ ] Text & format cleaning: remove unwanted characters, regex pattern replace, **standardize inconsistent categories**, **currency/numeric/percentage normalization**, **date standardization**, locale-aware parsing, empty column handling *(P0/P1)*
-- [ ] Outlier handling: configurable statistical thresholds (IQR multiplier / Z-score), inspect & explain why flagged, keep/cap/replace/remove *(P1)*
-- [ ] Privacy cleaning: **data masking, partial masking, sensitive column removal, local pseudonymization** with explicit anonymization limitations *(P2)*
-- [ ] Saved cleaning recipes/templates, bulk multi-column cleaning, restore any historical version, mandatory Detect -> Recommend -> Select -> Preview -> Confirm -> Apply -> Reprofile summary (modified/deleted/expected counts + warnings) + Continue to Transformation *(P0/P1)*
+- [x] Missing values: fill with **mean, median, mode, forward-fill (explicit ordering), backward-fill (explicit ordering), conditional replacement** *(P0/P1)*
+- [x] Duplicate handling: **fuzzy duplicate detection** with configurable similarity threshold, deterministic **keep first / keep last / keep selected / remove selected / merge** *(P1/P2)*
+- [x] Text & format cleaning: remove unwanted characters, regex pattern replace, **standardize inconsistent categories**, **currency/numeric/percentage normalization**, **date standardization**, locale-aware parsing, empty column handling *(P0/P1)*
+- [x] Outlier handling: configurable statistical thresholds (IQR multiplier / Z-score), inspect & explain why flagged, keep/cap/replace/remove *(P1)*
+- [x] Privacy cleaning: **data masking, partial masking, sensitive column removal, local pseudonymization** with explicit anonymization limitations *(P2)*
+- [x] Saved cleaning recipes/templates, bulk multi-column cleaning, restore any historical version, mandatory Detect -> Recommend -> Select -> Preview -> Confirm -> Apply -> Reprofile summary (modified/deleted/expected counts + warnings) + Continue to Transformation *(P0/P1)*
 
 ---
 
 ## Milestone 5 — Module 5: Transform Data & Reusable Pipelines
-- [ ] Dedicated `/workspace/transform-data` studio with `Transform`, `Combine`, `Relationships` areas & Add Data Anytime *(P0)*
-- [ ] Column/table transforms: add, rename, remove, reorder, duplicate, type cast, calculated, conditional (`IF/ELSE/CASE`), custom expressions, split, merge, extract, text/math, Group By, Pivot, Unpivot, Transpose (with cardinality guard), Generate Index, Binning, Fill down/up *(P0/P1)*
-- [ ] Beginner visual + advanced Expression **Formula Builder** with searchable formula library, safe tokenizer/compiler (no `eval`), arithmetic, ratios, `IF/ELSE/CASE`, text, date, null handling, `ROUND`, `ABS`, `RANK`, `DENSE_RANK`, running totals, moving averages, % change/growth, date diff/age/tenure, window partition & ordering *(P0/P1)*
-- [ ] **Append / Union** (2+ sources, auto/manual mapping, type check, missing column handling, optional source file/sheet cols, preview & confirm) *(P0)*
-- [ ] **Merge / Join** (`INNER`, `LEFT`, `RIGHT`, `FULL`, `LEFT ANTI`, `RIGHT ANTI`, composite keys, key suggestions, VLOOKUP-style lookup, pre-execution matching/unmatched/null/duplicate/multiplication/Cartesian safeguards) *(P0/P1)*
-- [ ] Dataset management: duplicate, reference (cycle guard), rename, replace source, refresh derived, dependency lineage *(P1)*
-- [ ] **Reusable Data Pipelines** (`src/lib/data/pipeline.ts`): record structured steps, inspect/edit/reorder/remove with dependency checks, name/duplicate/save/export/import recipes, Replace Source compatibility check -> preview -> confirm -> atomic refresh & cache invalidation *(P1)*
+- [x] Dedicated `/workspace/transform-data` studio with `Transform`, `Combine`, `Relationships` areas & Add Data Anytime *(P0)*
+- [x] Column/table transforms: add, rename, remove, reorder, duplicate, type cast, calculated, conditional (`IF/ELSE/CASE`), custom expressions, split, merge, extract, text/math, Group By, Pivot, Unpivot, Transpose (with cardinality guard), Generate Index, Binning, Fill down/up *(P0/P1)*
+- [x] Beginner visual + advanced Expression **Formula Builder** with searchable formula library, safe tokenizer/compiler (no `eval`), arithmetic, ratios, `IF/ELSE/CASE`, text, date, null handling, `ROUND`, `ABS`, `RANK`, `DENSE_RANK`, running totals, moving averages, % change/growth, date diff/age/tenure, window partition & ordering *(P0/P1)*
+- [x] **Append / Union** (2+ sources, auto/manual mapping, type check, missing column handling, optional source file/sheet cols, preview & confirm) *(P0)*
+- [x] **Merge / Join** (`INNER`, `LEFT`, `RIGHT`, `FULL`, `LEFT ANTI`, `RIGHT ANTI`, composite keys, key suggestions, VLOOKUP-style lookup, pre-execution matching/unmatched/null/duplicate/multiplication/Cartesian safeguards) *(P0/P1)*
+- [x] Dataset management: duplicate, reference (cycle guard), rename, replace source, refresh derived, dependency lineage *(P1)*
+- [x] **Reusable Data Pipelines** (`src/lib/data/pipeline.ts`): record structured steps, inspect/edit/reorder/remove with dependency checks, name/duplicate/save/export/import recipes, Replace Source compatibility check -> preview -> confirm -> atomic refresh & cache invalidation *(P1)*
 
 ---
 
 ## Milestone 6 — Module 6: Data Modeling & Integration
-- [ ] Dedicated `/workspace/data-model` visual relationship canvas *(P1)*
-- [ ] Draggable table cards (persisted positions), PK/FK badges, zoom & pan, auto-arrange, SVG relationship connectors with cardinality (`1:1`, `1:N`, `N:1`, `N:N`), composite keys *(P1/P2)*
-- [ ] Relationship management: automatic suggestions (unconfirmed by default), cardinality & key compatibility detection, null/duplicate/orphan checks, active/inactive toggle, filter direction (`Single`/`Both`) *(P1/P2)*
-- [ ] Advanced modeling: Fact/Dimension classification, Star/Snowflake support, **Date table generator**, model-level calculated measures, **Validate Model** (ambiguous paths, cycles, many-to-many double-counting checks), validated multi-table query planner *(P2)*
-- [ ] Full end-to-end retail project (`January_Sales.xlsx`, `February_Sales.xlsx`, `Customers.xlsx`, `Products.csv`), employee & finance tests, 10K/100K/1M benchmarks, Edge + Chromium verification, and final documentation updates (`AGENTS.md`, `BLUEPRINT.md`, `PROGRESS.md`, `PHASE1.md`, `README.md`) *(P0)*
+- [x] Dedicated `/workspace/data-model` visual relationship canvas *(P1)*
+- [x] Draggable table cards (persisted positions), PK/FK badges, zoom & pan, auto-arrange, SVG relationship connectors with cardinality (`1:1`, `1:N`, `N:1`, `N:N`), composite keys *(P1/P2)*
+- [x] Relationship management: automatic suggestions (unconfirmed by default), cardinality & key compatibility detection, null/duplicate/orphan checks, active/inactive toggle, filter direction (`Single`/`Both`) *(P1/P2)*
+- [x] Advanced modeling: Fact/Dimension classification, Star/Snowflake support, **Date table generator**, model-level calculated measures, **Validate Model** (ambiguous paths, cycles, many-to-many double-counting checks), validated multi-table query planner *(P2)*
+- [x] Full end-to-end retail project (`January_Sales.xlsx`, `February_Sales.xlsx`, `Customers.xlsx`, `Products.csv`), employee & finance tests, 10K/100K/1M benchmarks, Edge + Chromium verification, and final documentation updates (`AGENTS.md`, `BLUEPRINT.md`, `PROGRESS.md`, `PHASE1.md`, `README.md`) *(P0)*
