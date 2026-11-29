@@ -179,3 +179,23 @@
 
 .ws-answer { margin:1rem; padding:1rem; border-top:1px solid var(--line);overflow-wrap:anywhere; }
 .ws-answer pre { white-space:pre-wrap; }
+
+.ws-report { padding:clamp(16px,4vw,48px);background:var(--surface);border:1px solid var(--line);border-radius:8px; }
+.ws-report header { border-bottom:3px solid var(--accent);padding-bottom:1rem; }
+.ws-report header h2 { font-size:2rem;margin:.4rem 0; }
+.ws-report-sections { display:grid; gap:1.25rem;margin-top:1.25rem; }
+.ws-report-sections[data-layout="columns"] { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.ws-report-sections section { min-width:0; }
+.ws-report p { white-space:pre-line; }
+.ws-report table { width:100%;text-align:left; }
+@media(max-width:660px){.ws-report-sections[data-layout="columns"]{grid-template-columns:1fr}}
+@media print {
+ @page { margin:15mm; }
+ body:has(.ws-report) .ws { display:block;background:white;color:black;--text:#172038;--soft:#384359;--surface:white;--line:#ccd0d8;--accent:#5048c6; }
+ body:has(.ws-report) :is(.ws-side,.ws-toolbar,.ws-no-print,.ws-content>div>h1,.skip) { display:none!important; }
+ .ws:has(.ws-report) .ws-content,.ws-report { max-width:none;border:0;padding:0; }
+ .ws-report .ws-chart { height:55mm; }
+ .ws-report section:has(.ws-chart),.ws-report tr,.ws-report h3 { break-inside:avoid; }
+ .ws-report .ws-grid-scroll { overflow:visible;max-height:none; }
+ .ws-report th,.ws-report td { min-width:0;font-size:9pt; }
+}

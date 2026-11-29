@@ -81,3 +81,7 @@ The SQL Editor compiles a bounded SELECT grammar over the active dataset, allows
 ## Smart Assistant checkpoint
 
 OpenAI Codex integrated optional WebLLM SmolLM2 360M quantized variants in a terminable browser worker with explicit model loading and IndexedDB caching. The deterministic assistant uses the restricted SQL engine and local profiling. Edge tests passed for unsupported WebGPU, computed answers, grouped results, rejected unsupported requests, confirmed chart creation, and history persistence. Lint and production build passed. Hardware inference verification is tracked separately.
+
+## Reports checkpoint
+
+The Reports route saves multiple reports per dataset within its project. Editable section snapshots include KPI, summary, analytical findings, version cleaning history, data table, charts, saved SQL and dashboard widgets with filters. Print preview and print CSS render a single- or two-column report. Production build, lint and Edge report persistence, chart and print-media tests passed.

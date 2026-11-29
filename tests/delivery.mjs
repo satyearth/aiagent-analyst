@@ -13,4 +13,15 @@ export async function verifyDelivery(page,base,commit){
  page.once("dialog",d=>d.accept());await button("Add dashboard chart").first().click();await page.getByText("Chart added to Dashboard Builder.").waitFor();
  await ask("Delete all the data");await page.locator("main [role=alert]").waitFor();
  await page.reload();await page.getByText("Average sales",{exact:true}).waitFor();console.log("Fallback, grounded average and grouped result, SQL refusal, confirmed chart and persistent history passed");
+ await page.goto(base+"/workspace/reports");
+ await page.getByLabel("Report title").fill("Quarterly sales");await page.getByLabel("Description",{exact:true}).fill("Local order analysis");
+ for(const source of ["Dataset summary","KPI","Analytical findings","Cleaning summary","Data table"]){
+   await page.getByLabel("Section source").selectOption(source);await button("Add section").click();
+ }
+ await page.getByLabel("Section source").selectOption({label:"Assistant charts · Chart sales by region"});await button("Add section").click();
+ await page.locator(".ws-report svg").waitFor();await button("Save report").click();await button("Print preview").click();
+ await page.reload();await page.getByRole("heading",{name:"Quarterly sales"}).waitFor();
+ assert.equal(await page.locator(".ws-report-sections > section").count(),6);
+ await page.emulateMedia({media:"print"});assert.equal(await page.locator(".ws-toolbar").isVisible(),false);await page.emulateMedia({media:"screen"});
+ console.log("Saved report sections, real chart, query data and print stylesheet passed");
 }

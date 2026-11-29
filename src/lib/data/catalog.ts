@@ -1,3 +1,4 @@
+import type { Report } from "./reports";
 import type { Message } from "./assistant";
 import { noBoards, type Boards } from "./board-types";
 import { openDB, type DBSchema } from "idb";
@@ -11,6 +12,7 @@ export interface Dataset {
   backend?: "opfs" | "idb";
   bytes?: number;
   queries?: QueryBook;
+  reports?: Report[];
   conversation?: Message[];
   boards?: Boards;
   retailDemo?: boolean;
