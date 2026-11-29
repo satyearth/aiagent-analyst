@@ -58,6 +58,7 @@ npm run test:import                 # Import, preview, cleaning, projects, mobil
 npm run test:import -- --bi         # Analytics, SQL editor & Gridstack/ECharts dashboards
 npm run test:import -- --delivery   # Exports, fallback AI, jsPDF reports & backup/restore
 npm run test:import -- --security   # XSS, SQL/CSV injection, path traversal, guided demo & Settings
+npm run test:import -- --upgrade    # Multi-sheet import, Excel preview, cleaning ops, templates & measures
 npm run test:import -- --bench      # 10K, 100K & 1M row performance benchmark
 npm run test:import -- --model      # Hardware WebGPU WebLLM inference test
 ```

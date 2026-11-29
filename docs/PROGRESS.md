@@ -110,6 +110,12 @@ OpenAI Codex integrated optional WebLLM SmolLM2 360M quantized variants in a ter
 - **Smart AI Assistant** (`src/app/workspace/assistant.tsx`): Added schema-aware suggested prompt chips and clear capability badges for `WebGPU` vs `Deterministic SQL Fallback`.
 - **Verification**: `npm run lint`, `npm run build` (15 static outputs), `test:import`, `--bi`, `--delivery`, and `--security` passed.
 
+## Batch 4 — Projects Cards, Messy Retail Hackathon Demo & Final E2E Verification *(Verified)*
+
+- **Projects Cards** (`src/app/workspace/projects.tsx`, `src/lib/data/catalog.ts`, `src/app/workspace/datasets.tsx`): Upgraded `Projects` to display per-project cards with live dataset counts, recorded storage bytes, last-opened timestamps, active status badge, and integrated backup/restore controls.
+- **Messy Retail Hackathon Demo** (`public/samples/retail-messy-demo.csv`, `src/lib/data/sample-project.ts`, `src/app/workspace/import-data.tsx`): Added `Raw retail transactions (messy).csv` containing intentional whitespace, mixed casing, missing values, duplicates, and an extreme outlier alongside `Sample retail sales.csv` in `Retail Sales Demo`, plus a one-click `Load messy demo dataset` button in Import Data.
+- **Upgrade Verification Suite** (`tests/upgrade.mjs`, `tests/import.mjs`): Added `--upgrade` browser verification covering multi-worksheet Excel import, Data Preview density/reorder/pin/visibility/stats, advanced Cleaning Studio transforms, Analytics Treemap/insights/correlation/pin, Dashboard Builder templates/pages/custom measures/legend/JSON export, SQL schema chips/pin, Smart Assistant prompt chips, and Projects cards.
+
 ## Production & Hackathon Readiness checkpoint
 
 - **Settings & Shared Theme** (`src/app/workspace/settings.tsx`, `src/app/workspace/theme.ts`, `src/app/workspace/workspace-shell.tsx`, `src/lib/data/catalog.ts`): Implemented theme switching synced with `WorkspaceShell`, local storage inventory (`storageInventory`), orphaned OPFS cleanup (`collectGarbage`), WebGPU & WebLLM cache inspection/clearing, privacy disclosure, and confirmed full data reset (`clearAllWorkspaceData` + DuckDB table discard).
