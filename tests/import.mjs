@@ -51,6 +51,8 @@ try {
     await page.locator(".ws-answer,main [role=alert]").first().waitFor({timeout:90000});
     if(await page.locator("main [role=alert]").count())throw new Error(await page.locator("main [role=alert]").innerText());
     assert.match(await page.locator(".ws-answer").innerText(),/32/);console.log("Real local WebLLM returned the correct sample row count");
+  } else if (process.argv.includes("--import-all")) {
+    await (await import("./import-full.mjs")).verifyAllImports(page,base,commit);
   } else if (process.argv.includes("--upgrade")) {
     await (await import("./upgrade.mjs")).verifyUpgrade(page,base,commit);
   } else if (process.argv.includes("--delivery")) {

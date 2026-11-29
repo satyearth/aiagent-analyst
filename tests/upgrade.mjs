@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-export async function verifyUpgrade(page, base, commit) {
+export async function verifyUpgrade(page, base) {
   const button = (name) => page.getByRole("button", { name, exact: true });
 
   // 1. Multi-worksheet Excel import into separate datasets
@@ -9,6 +9,7 @@ export async function verifyUpgrade(page, base, commit) {
   const xlsxBuf = await readFile(new URL("./fixtures/sales.xlsx", import.meta.url));
   await page.locator("input[type=file]").setInputFiles({ name: "sales.xlsx", mimeType: "application/octet-stream", buffer: xlsxBuf });
   await page.getByLabel("Worksheet").waitFor();
+  await page.getByText(/Advanced import options/).click();
   const checkboxes = page.locator("fieldset input[type=checkbox]");
   const boxCount = await checkboxes.count();
   assert.ok(boxCount >= 2, "Expected multi-worksheet checkboxes");
@@ -21,10 +22,12 @@ export async function verifyUpgrade(page, base, commit) {
   assert.ok((await page.getByLabel("Current dataset").locator("option").count()) >= boxCount);
   console.log("Multi-worksheet Excel batch import passed");
 
-  // 2. Messy retail demo + Cleaning Studio advanced transforms + Data Preview Excel controls
+  // 2. Messy retail demo (from Sample Datasets tab) + Cleaning Studio advanced transforms + Data Preview Excel controls
   await page.goto(base + "/workspace/import-data");
-  await button("Load messy demo dataset").click();
-  await commit();
+  await page.getByRole("tab", { name: /Sample Datasets/ }).click();
+  await page.locator("article", { hasText: "Raw Retail Transactions" }).getByRole("button", { name: "Import sample", exact: true }).click();
+  await page.waitForURL("**/data-preview");
+  await page.locator("tbody td").first().waitFor();
 
   // Excel-style Data Preview controls
   await button("Density: comfortable").click();
