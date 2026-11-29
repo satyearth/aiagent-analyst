@@ -8,7 +8,7 @@ import { useDatasets } from "./datasets";
 
 export function DataPreview() {
   const { active, ready } = useDatasets();
-  return <><h1>Data Preview</h1>{active ? <DataGrid key={active.id} data={active} /> :
+  return <><h1>Data Preview</h1>{active && <p><Link href="/workspace/analytics">Explore analytics</Link> · <Link href="/workspace/sql-editor">Open SQL Editor</Link></p>}{active ? <DataGrid key={active.id} data={active} /> :
     <section className="ws-empty ws-placeholder"><p>{ready ? "Select a dataset to explore its rows." : "Opening local workspace…"}</p>
       <Link href="/workspace/import-data">Import dataset</Link></section>}</>;
 }

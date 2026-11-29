@@ -4,6 +4,7 @@ export const modules = [
   { id: "import-data", title: "Import Data", path: "M12 15V3m-5 5 5-5 5 5M4 15v5h16v-5" },
   { id: "data-preview", title: "Data Preview", path: "M3 4h18v16H3zM3 9h18M9 9v11m-6-6h18" },
   { id: "cleaning-studio", title: "Cleaning Studio", path: "M3 6h7m4 0h7M3 12h12m4 0h2M3 18h3m4 0h11M10 3v6m5 0v6m-9 0v6" },
+  { id: "sql-editor", title: "SQL Editor", path: "M3 6l5 5-5 5m8 1h9" },
   { id: "analytics", title: "Analytics", path: "M3 3v17h18M7 15v-4m5 4V6m5 9V9" },
   { id: "dashboard-builder", title: "Dashboard Builder", path: "M3 3h18v18H3zM3 9h18m-7 0v12" },
   { id: "smart-assistant", title: "Smart Assistant", path: "m11 4 2.3 6.7L20 13l-6.7 2.3L11 22l-2.3-6.7L2 13l6.7-2.3zM19 2v5m-2.5-2.5h5" },

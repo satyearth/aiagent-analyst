@@ -13,4 +13,21 @@ export async function verifyBI(page,base,commit){
   await page.getByLabel("from",{exact:true}).fill("2026-01-02");
   await page.waitForFunction(()=>[...document.querySelectorAll("dt")].find(n=>n.textContent==="Rows")?.nextElementSibling.textContent==="1");
   console.log("Analytical statistics, correlation, date and category filters passed");
+  await page.goto(base+"/workspace/sql-editor");
+  const sql=page.getByLabel("SQL query"),run=()=>page.getByRole("button",{name:"Run query",exact:true}).click();
+  const statement='SELECT region, SUM(sales) AS total FROM dataset GROUP BY region ORDER BY total DESC';
+  await sql.fill(statement);await run();await page.getByRole("cell",{name:"East",exact:true}).waitFor();
+  assert.equal(Number(await page.locator("tbody tr").first().locator("td").nth(1).textContent()),8);
+  await page.getByLabel("Query name").fill("Regional sales");await page.getByRole("button",{name:"Save query"}).click();
+  await page.getByText("Saved queries (1)").waitFor();
+  await page.getByLabel("Result view").selectOption("bar");await page.locator(".ws-chart svg").waitFor();
+  for(const invalid of ["DELETE FROM dataset","SELECT * FROM other_table","SELECT * FROM read_csv('local.csv')","SELECT * FROM dataset; SELECT 1","SELECT * FROM dataset LIMIT 501"]){
+    await sql.fill(invalid);await run();await page.locator("main [role=alert]").waitFor();
+  }
+  await page.reload();await page.getByText("Saved queries (1)").click();await page.getByRole("button",{name:"Regional sales"}).click();
+  assert.equal(await sql.inputValue(),statement);
+  await page.getByRole("button",{name:"Run query",exact:true}).evaluate(b=>{
+    b.click();queueMicrotask(()=>[...document.querySelectorAll("button")].find(el=>el.textContent==="Cancel query").click());
+  });
+  await page.getByText("Query cancelled.",{exact:true}).waitFor();console.log("SQL aggregates, limits, restrictions, history, saved queries and chart passed");
 }

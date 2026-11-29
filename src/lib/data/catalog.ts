@@ -8,12 +8,16 @@ export interface Dataset {
   storageKey?: string;
   backend?: "opfs" | "idb";
   bytes?: number;
+  queries?: QueryBook;
   parentId?: string;
   step?: { label: string; affected: number; at: number };
   sheet?: string;
   columns: { name: string; type: string }[];
   rowCount: number;
 }
+export interface SavedQuery { id:string; name:string; sql:string }
+export interface QueryBook { saved:SavedQuery[]; history:string[] }
+export const emptyBook:QueryBook={saved:[],history:[]};
 export interface Project { id: string; name: string; opened: number; active?: string }
 const home = "local-workspace";
 interface Catalog extends DBSchema {
@@ -157,3 +161,15 @@ export async function original(data: Dataset) {
   if (!blob) throw new Error("The original file is missing from browser storage.");
   return blob;
 }
+
+export async function updateQueries(data:Dataset,update:(book:QueryBook)=>QueryBook) {
+  const db=await catalog();
+  const tx=db.transaction("datasets","readwrite");
+  const record=await tx.store.get(data.id);
+  if(!record)throw new Error("Dataset has been deleted.");
+  const queries=update(record.queries??emptyBook);
+  await tx.store.put({...record,queries});await tx.done;
+  return queries;
+}
+
+export async function readQueries(id:string){return (await (await catalog()).get("datasets",id))?.queries ?? emptyBook;}

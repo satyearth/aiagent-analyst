@@ -65,3 +65,7 @@ The toolbar switches projects and scopes its dataset selector to the current pro
 ## Analytics checkpoint
 
 DuckDB computes filtered descriptive statistics, Pearson correlation, quartiles, IQR outlier counts, category aggregates, histograms and date trends. ECharts renders bounded results locally. OpenAI Codex implemented the module. Production build, lint and the Edge BI fixture passed, including numerical accuracy, null handling and combined category/date filters.
+
+## SQL Editor checkpoint
+
+The SQL Editor compiles a bounded SELECT grammar over the active dataset, allows analytical functions and grouping, and streams results through a cancellable DuckDB connection. Saved SQL and the most recent 30 successful queries persist per dataset. Lint, production build and Edge tests passed for real grouped results, visualization, saved-query restore, cancellation and rejection of mutations, external readers, alternate tables, multiple statements and excessive row limits.

@@ -37,7 +37,7 @@ try {
     await page.locator("tbody td").first().waitFor();
   }
   if (process.argv.includes("--bi")) {
-    await (await import("./bi.mjs")).verifyBI(page,base,commit);
+    await (await import("./bi.mjs")).verifyBI(page,base,commit).catch(async e=>{ console.error(await page.locator("main").innerText()); throw e; });
   } else {
   await verifyCleaning(page,base).catch(async error => { console.error(await page.locator("main").innerText()); throw error; });
   await verifyRestart(chromium,base);

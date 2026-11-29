@@ -73,6 +73,10 @@ IndexedDB v2 stores projects and their active datasets. Existing imports appear 
 
 `src/lib/data/engine.ts` materializes each source into a session-local DuckDB table and restores it on demand after reload. XLSX worksheets are decoded with read-excel-file. Preview queries sort on native column types and transfer one page of formatted values to TanStack Table. The npm predev/prebuild script stages the worker and WASM locally and caches checksum-verified JSON and Parquet extensions for the pinned engine version. A fresh build needs network access to acquire those static assets.
 
+### Analytical SQL
+
+The editor compiles SELECT expressions using a field and function allowlist and a fixed local relation. Per-dataset IndexedDB metadata stores saved queries and history. Limits cover result dimensions, expression depth, query length and execution time.
+
 ### Cleaning versions
 
 Cleaning Studio profiles the selected immutable table with DuckDB. Version history is a tree within each project. Each applied operation creates a Parquet dataset with a parent dataset ID, operation label, timestamp and affected-row count. Undo selects the parent and redo selects a child. Retaining sibling versions allows users to revisit earlier branches through the selector. Duplicating a project remaps the parent links. The quality score and mixed-type heuristic are explained in the studio.
