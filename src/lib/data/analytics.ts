@@ -66,3 +66,67 @@ export async function aggregate(data:Dataset,m:Mapping,filters:Filter[],relation
   }
   return query(data,sql);
 }
+
+export interface Insight { title: string; detail: string; tone: "neutral" | "warn" | "ok" }
+
+export async function correlationMatrix(data: Dataset, filters: Filter[]): Promise<Result | null> {
+  const nums = data.columns.filter(c => numeric(c.type)).slice(0, 6);
+  if (nums.length < 2) return null;
+  const pairs: string[] = [];
+  for (let i = 0; i < nums.length; i++) {
+    for (let j = 0; j < nums.length; j++) {
+      const a = finite(identifier(nums[i].name));
+      const b = finite(identifier(nums[j].name));
+      pairs.push(`SELECT ${literal(nums[i].name)} AS x, ${literal(nums[j].name)} AS y, round(coalesce(corr(${a}, ${b}), 0), 3) AS r FROM base`);
+    }
+  }
+  return query(data, `WITH base AS (SELECT * FROM ${table(data.id)}${where(data, filters)}) ${pairs.join(" UNION ALL ")}`);
+}
+
+export async function deriveInsights(data: Dataset, m: Mapping, stats: Result, chart: Result, filters: Filter[]): Promise<Insight[]> {
+  const insights: Insight[] = [];
+  const cells = Object.fromEntries(stats.columns.map((c, i) => [c, stats.rows[0]?.[i] ?? null]));
+  const totalRows = Number(cells.Rows ?? 0);
+  const presentRows = Number(cells.Present ?? 0);
+  const outliers = Number(cells.IQR_outliers ?? 0);
+  const rVal = cells.Pearson_r !== null ? Number(cells.Pearson_r) : NaN;
+
+  if (totalRows > 0 && presentRows < totalRows) {
+    const pct = (((totalRows - presentRows) / totalRows) * 100).toFixed(1);
+    insights.push({ title: "Completeness notice", detail: `${m.measure} is missing in ${totalRows - presentRows} of ${totalRows} rows (${pct}%).`, tone: "warn" });
+  }
+  if (outliers > 0) {
+    insights.push({ title: "Outlier concentration", detail: `${outliers} observation(s) in ${m.measure} fall outside 1.5 × IQR fences (${cells.P25}–${cells.P75}).`, tone: "warn" });
+  }
+  if (!Number.isNaN(rVal) && m.measure !== m.second) {
+    const strength = Math.abs(rVal) >= 0.7 ? "Strong" : Math.abs(rVal) >= 0.4 ? "Moderate" : "Weak";
+    insights.push({ title: `${strength} correlation`, detail: `${m.measure} and ${m.second} show Pearson r = ${rVal.toFixed(3)} under current filters.`, tone: Math.abs(rVal) >= 0.7 ? "ok" : "neutral" });
+  }
+  if (chart.rows.length >= 2 && !["scatter", "box", "heatmap", "kpi", "table"].includes(m.kind)) {
+    const numericRows = chart.rows.map(r => [r[0] ?? "NULL", Number(r[1])] as const).filter(([, v]) => Number.isFinite(v));
+    const total = numericRows.reduce((s, [, v]) => s + v, 0);
+    if (total > 0) {
+      const top = numericRows.slice().sort((a, b) => b[1] - a[1])[0];
+      const share = ((top[1] / total) * 100).toFixed(1);
+      insights.push({ title: "Top contributor", detail: `"${top[0]}" accounts for ${share}% of ${m.aggregation}(${m.measure}) across ${numericRows.length} groups.`, tone: "ok" });
+    }
+  }
+  const dateCol = data.columns.find(c => temporal(c.type));
+  if (dateCol && numeric(data.columns.find(c => c.name === m.measure)?.type ?? "")) {
+    try {
+      const dCol = identifier(dateCol.name);
+      const yCol = finite(identifier(m.measure));
+      const trend = await query(data, `WITH ordered AS (SELECT try_cast(${dCol} AS DATE) d, ${yCol} v FROM ${table(data.id)}${where(data, filters)} ORDER BY 1),
+        split AS (SELECT v, ntile(2) OVER (ORDER BY d) half FROM ordered WHERE d IS NOT NULL AND v IS NOT NULL)
+        SELECT half, avg(v) FROM split GROUP BY 1 ORDER BY 1`);
+      if (trend.rows.length === 2) {
+        const firstHalf = Number(trend.rows[0][1]), secondHalf = Number(trend.rows[1][1]);
+        if (firstHalf !== 0 && Number.isFinite(firstHalf) && Number.isFinite(secondHalf)) {
+          const delta = (((secondHalf - firstHalf) / Math.abs(firstHalf)) * 100).toFixed(1);
+          insights.push({ title: "Period momentum", detail: `Mean ${m.measure} changed ${Number(delta) >= 0 ? "+" : ""}${delta}% between the first and second half of ${dateCol.name}.`, tone: Number(delta) >= 0 ? "ok" : "warn" });
+        }
+      }
+    } catch { /* Ignore if date casting is mixed. */ }
+  }
+  return insights;
+}

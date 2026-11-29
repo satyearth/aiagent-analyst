@@ -96,6 +96,13 @@ OpenAI Codex integrated optional WebLLM SmolLM2 360M quantized variants in a ter
 - **Advanced Import Wizard** (`src/lib/data/engine.ts`, `src/app/workspace/import-data.tsx`): Added 3-step import workflow with CSV delimiter/header/range selection, Excel sheet/range selection, multi-worksheet batch import into separate datasets, column include/rename/type configuration (`materializeConfigured`), file-size & dimension display, and replacement confirmation when edits exist.
 - **Verification**: `npm run lint`, `npm run build` (15 static outputs), and `npm run test:import` passed.
 
+## Batch 2 — Excel-Style Data Preview, Advanced Cleaning Studio & Analytics *(Verified)*
+
+- **Excel-Style Data Preview** (`src/app/workspace/data-preview.tsx`, `src/app/workspace/workspace.css`): Upgraded TanStack Table integration with drag column resizing, column reordering (`←`/`→`), column visibility toggles, sticky pinned column support, CSS row-number counters, compact/comfortable density toggle, configurable page size (25/50/100/250) with windowed rendering above 50 rows, type badges (`#`, `Aa`, `Cal`, `T/F`), and inline DuckDB column statistics.
+- **Advanced Cleaning Studio** (`src/lib/data/cleaning.ts`, `src/lib/data/cleaning-options.ts`, `src/app/workspace/cleaning-studio.tsx`): Added visual quality score meter and issue-breakdown KPI cards, configurable key-column deduplication (`Deduplicate by columns`), `Normalize spaces`, `Title case`, `Split column`, `Merge columns`, `Cap outliers (IQR)`, and `Remove outliers (IQR)` while preserving Parquet version history and undo/redo.
+- **Advanced Analytics** (`src/lib/data/analytics.ts`, `src/lib/data/chart-option.ts`, `src/app/workspace/analytics.tsx`): Added `treemap` chart support, automated explainable insights computed via DuckDB (`deriveInsights`), lazy-loaded multi-column Pearson correlation matrix (`correlationMatrix`), and one-click `Add to dashboard`.
+- **Verification**: `npm run lint`, `npm run build` (15 static outputs), `npm run test:import`, and `npm run test:import -- --bi` passed.
+
 ## Production & Hackathon Readiness checkpoint
 
 - **Settings & Shared Theme** (`src/app/workspace/settings.tsx`, `src/app/workspace/theme.ts`, `src/app/workspace/workspace-shell.tsx`, `src/lib/data/catalog.ts`): Implemented theme switching synced with `WorkspaceShell`, local storage inventory (`storageInventory`), orphaned OPFS cleanup (`collectGarbage`), WebGPU & WebLLM cache inspection/clearing, privacy disclosure, and confirmed full data reset (`clearAllWorkspaceData` + DuckDB table discard).

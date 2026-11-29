@@ -229,6 +229,9 @@
 .ws-meter { height:6px; border-radius:999px; background:var(--line); overflow:hidden; width:100%; }
 .ws-meter > i { display:block; height:100%; background:var(--accent); border-radius:inherit; }
 .ws-grid-scroll[data-density="compact"] :is(th,td) { padding:4px 10px; font-size:.82rem; }
+.ws-grid-scroll[data-row-numbers="true"] tbody { counter-reset:row var(--row-start, 0); }
+.ws-grid-scroll[data-row-numbers="true"] tbody tr { counter-increment:row; }
+.ws-grid-scroll[data-row-numbers="true"] tbody tr td:first-child::before { content:counter(row); display:inline-block; min-width:2rem; margin-right:8px; color:var(--soft); font-variant-numeric:tabular-nums; font-size:.75rem; }
 .ws-sticky-col { position:sticky; left:0; background:var(--surface); z-index:2; border-right:1px solid var(--line); }
 .ws-grid-scroll thead .ws-sticky-col { background:var(--bg); z-index:3; }
 .ws-row-num { color:var(--soft); font-variant-numeric:tabular-nums; width:3.2rem; min-width:3.2rem !important; text-align:right; }
