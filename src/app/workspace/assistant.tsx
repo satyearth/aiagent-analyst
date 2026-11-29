@@ -6,7 +6,7 @@ import {editDataset,readDataset,emptyBook,type Dataset} from "@/lib/data/catalog
 import {answer,type Message} from "@/lib/data/assistant";
 import {newWidget,querySchema} from "@/lib/data/boards";
 import {recommend} from "@/lib/data/analytics";
-import {ResultTable} from "./chart";
+import {Chart,ResultTable} from "./chart";
 
 export function Assistant(){const {active}=useDatasets();return <><h1>Smart Assistant</h1>{active?<Conversation key={active.id} data={active}/>:<Link href="/workspace/import-data">Import a dataset to ask a question</Link>}</>;}
 function Conversation({data}:{data:Dataset}){
@@ -30,7 +30,7 @@ function Conversation({data}:{data:Dataset}){
     const c=new AbortController();controller.current=c;setBusy("Answering locally…");setError("");setNotice("");
     const timer=setTimeout(()=>{c.abort();pending.current?.reject(new Error("Question timed out."));if(pending.current)stop();},60000);
     try{
-      const sql=ready?await new Promise<string>((resolve,reject)=>{pending.current={resolve,reject};worker.current!.postMessage({question,columns:data.columns});}):undefined;
+      const sql=ready&&!/clean|quality|missing|anomal|outlier/i.test(question)?await new Promise<string>((resolve,reject)=>{pending.current={resolve,reject};worker.current!.postMessage({question,columns:data.columns});}):undefined;
       const m=await answer(data,question,c.signal,sql);c.signal.throwIfAborted();
       const record=await editDataset(data.id,d=>({conversation:[...(d.conversation??[]),m].slice(-50)}));
       setMessages(record.conversation!);setQuestion("");
@@ -59,12 +59,13 @@ function Conversation({data}:{data:Dataset}){
     <details><summary>Optional WebGPU model</summary><p>{gpu?"WebGPU adapter available.":"WebGPU unavailable. Rule-based questions run locally."} Model weights require hundreds of MB of storage and GPU memory. The first load downloads public model assets and caches them locally.</p>
     <fieldset><label>Model<select disabled={!!busy||ready} value={model} onChange={e=>setModel(e.target.value)}>{["SmolLM2-360M-Instruct-q4f32_1-MLC","SmolLM2-360M-Instruct-q4f16_1-MLC"].map(m=><option key={m}>{m}</option>)}</select></label>
     <button disabled={!gpu||!!busy||ready} onClick={load}>Download or load cached model</button>{ready&&<button onClick={stop}>Unload model</button>}</fieldset></details>
-    <fieldset><label>Dataset question<input maxLength={2000} value={question} onChange={e=>setQuestion(e.target.value)} placeholder="Average revenue by region"/></label>
+    <fieldset><label>Dataset question<input maxLength={2000} value={question} onChange={e=>setQuestion(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!busy&&question.trim())void ask();}} placeholder="Average revenue by region"/></label>
     <button disabled={!!busy||!question.trim()} onClick={ask}>Ask</button>{busy&&<button onClick={stop}>Cancel</button>}
     {!!messages.length&&<button onClick={()=>{if(confirm("Clear this dataset’s conversation?"))void remove();}}>Clear history</button>}</fieldset>
     {busy&&<p role="status">{busy}</p>}{error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
     {[...messages].reverse().map(m=><section key={m.id} className="ws-answer"><h3>{m.question}</h3><small>{m.mode}</small><p>{m.answer}</p>
     {m.sql&&<details><summary>Executed SQL</summary><pre>{m.sql}</pre></details>}{m.result&&<ResultTable result={m.result}/>}
+    {m.mapping&&m.result&&<Chart kind={m.mapping.kind} result={m.result}/>}
     {m.mapping&&<p>Recommended chart · {m.mapping.kind} by {m.mapping.dimension}</p>}
     {m.cleaning&&<Link href="/workspace/cleaning-studio">Review suggested changes in Cleaning Studio</Link>}
     <fieldset>{m.sql&&<button onClick={()=>pin(m)}>Add dashboard chart</button>}<button onClick={()=>remove(m.id)}>Delete message</button></fieldset></section>)}

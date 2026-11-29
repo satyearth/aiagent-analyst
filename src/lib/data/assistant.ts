@@ -23,19 +23,26 @@ export async function answer(data:Dataset,question:string,signal:AbortSignal,mod
   if(sql===undefined){
     const dim=mentioned.find(c=>!numeric(c.type))??data.columns.find(c=>temporal(c.type)&&/trend|time/.test(q))??data.columns.find(c=>c.type==="VARCHAR");
     const fn=/average|mean/.test(q)?"avg":/median/.test(q)?"median":/minimum|lowest/.test(q)?"min":/maximum|highest/.test(q)?"max":"sum";
+    const topMatch=q.match(/\b(?:top|bottom|highest|lowest)\s+(\d+)\b/);
+    const limit=topMatch?Math.min(100,Math.max(1,Number(topMatch[1]))):100;
+    const desc=/\b(?:top|highest|largest|most)\b/.test(q);
     if(/correlat/.test(q)){
       const other=measures[1]??nums.find(c=>c!==first);
       if(!other||!first)throw new Error("Correlation needs two numeric columns.");
       sql=`SELECT corr(${col}, ${identifier(other.name)}) AS correlation FROM dataset`;
-    }else if(/chart|widget|trend|group|\bby\b|over time/.test(q)&&dim){
+    }else if(/(?:unique|distinct)/.test(q)&&(mentioned[0]??dim??first)){
+      const target=mentioned[0]??dim??first!;
+      sql=`SELECT count(DISTINCT ${identifier(target.name)}) AS distinct_count FROM dataset`;
+    }else if((/chart|widget|trend|group|\bby\b|over time/.test(q)||topMatch)&&dim){
       const d=identifier(dim.name),agg=col?fn+"("+col+")":"count(*)";
-      sql=`SELECT ${d}, ${agg} AS metric FROM dataset GROUP BY ${d} ORDER BY ${d} LIMIT 100`;
-      message.mapping={...mapping,kind:temporal(dim.type)?"line":"bar",dimension:dim.name,measure:first?.name??dim.name,aggregation:col?fn:"count",sort:"dimension"};
+      const orderBy=topMatch?`metric ${desc?"DESC":"ASC"}`:d;
+      sql=`SELECT ${d}, ${agg} AS metric FROM dataset GROUP BY ${d} ORDER BY ${orderBy} LIMIT ${limit}`;
+      message.mapping={...mapping,kind:temporal(dim.type)?"line":"bar",dimension:dim.name,measure:first?.name??dim.name,aggregation:col?fn:"count",sort:topMatch?(desc?"descending":"ascending"):"dimension"};
     }else if(/summary|summari|overview/.test(q)){
       sql="SELECT count(*) AS rows"+(col?`, min(${col}) AS minimum, avg(${col}) AS mean, max(${col}) AS maximum`:"")+" FROM dataset";
     }else if(/how many rows|row count|count rows/.test(q))sql="SELECT count(*) AS rows FROM dataset";
     else if(col && /total|sum|average|mean|median|minimum|maximum|highest|lowest/.test(q))sql=`SELECT ${fn}(${col}) AS metric FROM dataset`;
-    else throw new Error("Try a row count, average, grouped chart, trend, correlation or cleaning question. Use SQL Editor for custom conditions.");
+    else throw new Error("Try a row count, unique count, average, top N, grouped chart, trend, correlation or cleaning question. Use SQL Editor for custom conditions.");
   }
   message.sql=sql;
   message.result=await execute(data,sql,signal);
