@@ -47,10 +47,49 @@ export async function statistics(data:Dataset,measure:string,second:string,filte
     CASE WHEN isfinite(corr(x,y)) THEN corr(x,y) END AS Pearson_r,
     count(*) FILTER (WHERE x<lo-1.5*(hi-lo) OR x>hi+1.5*(hi-lo)) AS IQR_outliers FROM valueset CROSS JOIN bounds`);
 }
-export async function aggregate(data:Dataset,m:Mapping,filters:Filter[],relation=table(data.id)) {
+const measureToken = /\s+|"(?:""|[^"])*"|[A-Za-z_][A-Za-z_0-9]*|\d+(?:\.\d+)?|[+*/(),-]/gy;
+const measureFns = new Set(["sum", "avg", "count", "min", "max", "median", "stddev_samp", "abs", "round", "coalesce", "nullif"]);
+
+export function compileMeasureExpr(data: Dataset, source: string): string {
+  const trimmed = source.trim();
+  if (!trimmed || trimmed.length > 512) throw new Error("Enter a measure expression up to 512 characters.");
+  const tokens: string[] = [];
+  measureToken.lastIndex = 0;
+  while (measureToken.lastIndex < trimmed.length) {
+    const t = measureToken.exec(trimmed)?.[0];
+    if (!t) throw new Error("Unsupported token in custom measure expression.");
+    if (t.trim()) tokens.push(t);
+  }
+  if (!tokens.length || tokens.length > 64) throw new Error("Simplify the custom measure expression.");
+  let depth = 0;
+  const out: string[] = [];
+  for (let idx = 0; idx < tokens.length; idx++) {
+    const t = tokens[idx];
+    const lower = t.toLowerCase();
+    if (t === "(") { depth++; out.push(t); }
+    else if (t === ")") { if (--depth < 0) throw new Error("Unbalanced parentheses in measure."); out.push(t); }
+    else if (/^[+\-*/,]$/.test(t) || /^\d+(?:\.\d+)?$/.test(t)) { out.push(t); }
+    else if (lower === "distinct" && idx > 0 && tokens[idx - 1] === "(") { out.push("DISTINCT"); }
+    else if (measureFns.has(lower) && tokens[idx + 1] === "(") { out.push(lower); }
+    else if (t.startsWith('"')) {
+      const colName = t.slice(1, -1).replaceAll('""', '"');
+      const match = data.columns.find(c => c.name.toLowerCase() === colName.toLowerCase());
+      if (!match) throw new Error("Unknown field in measure: " + colName);
+      out.push(identifier(match.name));
+    } else {
+      const match = data.columns.find(c => c.name.toLowerCase() === lower);
+      if (!match) throw new Error("Unknown field or function in measure: " + t);
+      out.push(identifier(match.name));
+    }
+  }
+  if (depth !== 0) throw new Error("Unbalanced parentheses in measure.");
+  return out.join(" ");
+}
+
+export async function aggregate(data:Dataset,m:Mapping,filters:Filter[],relation=table(data.id),customExpr?:string) {
   const x=field(data,m.dimension), y=finite(field(data,m.measure)), z=field(data,m.second);
   if(!(aggregates as readonly string[]).includes(m.aggregation)) throw new Error("Choose a supported aggregation.");
-  const metric=m.aggregation==="count"?"count(*)":`${m.aggregation}(${y})`;
+  const metric=customExpr?.trim()?compileMeasureExpr(data,customExpr):(m.aggregation==="count"?"count(*)":`${m.aggregation}(${y})`);
   const from=` FROM ${relation}${where(data,filters)}`;
   const order=m.sort==="dimension"?"1 ASC":m.sort==="ascending"?"2 ASC NULLS LAST":"2 DESC NULLS LAST";
   let sql:string;

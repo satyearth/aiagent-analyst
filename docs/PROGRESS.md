@@ -103,6 +103,13 @@ OpenAI Codex integrated optional WebLLM SmolLM2 360M quantized variants in a ter
 - **Advanced Analytics** (`src/lib/data/analytics.ts`, `src/lib/data/chart-option.ts`, `src/app/workspace/analytics.tsx`): Added `treemap` chart support, automated explainable insights computed via DuckDB (`deriveInsights`), lazy-loaded multi-column Pearson correlation matrix (`correlationMatrix`), and one-click `Add to dashboard`.
 - **Verification**: `npm run lint`, `npm run build` (15 static outputs), `npm run test:import`, and `npm run test:import -- --bi` passed.
 
+## Batch 3 — Power BI Dashboard Builder, SQL Editor & Smart Assistant *(Verified)*
+
+- **Power BI Dashboard Builder** (`src/app/workspace/dashboard-builder.tsx`, `src/lib/data/board-types.ts`, `src/lib/data/boards.ts`, `src/lib/data/analytics.ts`, `src/app/workspace/chart.tsx`, `src/lib/data/backup.ts`): Added three-panel layout with draggable field pills & drop zones for Dimension/Measure, custom calculated measure expressions (`compileMeasureExpr` validated against strict allowlist), multi-page dashboard tabs, 3 auto-mapped dashboard templates (`Executive Summary`, `Distribution & Spread`, `Correlation & Matrix`), legend toggle, and JSON layout export.
+- **Professional SQL Editor** (`src/app/workspace/sql-editor.tsx`): Added clickable schema explorer chips and SQL clause snippet insertion, plus one-click `Add to dashboard` for executed queries.
+- **Smart AI Assistant** (`src/app/workspace/assistant.tsx`): Added schema-aware suggested prompt chips and clear capability badges for `WebGPU` vs `Deterministic SQL Fallback`.
+- **Verification**: `npm run lint`, `npm run build` (15 static outputs), `test:import`, `--bi`, `--delivery`, and `--security` passed.
+
 ## Production & Hackathon Readiness checkpoint
 
 - **Settings & Shared Theme** (`src/app/workspace/settings.tsx`, `src/app/workspace/theme.ts`, `src/app/workspace/workspace-shell.tsx`, `src/lib/data/catalog.ts`): Implemented theme switching synced with `WorkspaceShell`, local storage inventory (`storageInventory`), orphaned OPFS cleanup (`collectGarbage`), WebGPU & WebLLM cache inspection/clearing, privacy disclosure, and confirmed full data reset (`clearAllWorkspaceData` + DuckDB table discard).
