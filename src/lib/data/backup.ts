@@ -100,6 +100,7 @@ const DatasetSchema = z.object({
     at: z.number(),
   }).optional(),
   sheet: z.string().optional(),
+  description: z.string().optional(),
   columns: z.array(ColumnSchema).min(1),
   rowCount: z.number().int().nonnegative(),
 });

@@ -1,0 +1,27 @@
+Employee_ID,Department,Role,Location,Tenure_Years,Salary_USD,Performance_Score
+EMP-01,Engineering,Senior Engineer,Remote,4.5,148000,4.6
+EMP-02,Engineering,Staff Engineer,New York,6.2,175000,4.8
+EMP-03,Product,Product Manager,Austin,3.1,132000,4.3
+EMP-04,Sales,Account Executive,Chicago,2.4,112000,4.1
+EMP-05,Sales,Sales Director,New York,5.8,162000,4.7
+EMP-06,Marketing,Growth Lead,Remote,3.6,118000,4.4
+EMP-07,Finance,Financial Analyst,Chicago,2.0,94000,4.0
+EMP-08,HR,People Partner,Austin,4.1,98000,4.5
+EMP-09,Engineering,Data Engineer,Remote,3.4,136000,4.4
+EMP-10,Operations,Ops Manager,Seattle,5.0,121000,4.2
+EMP-11,Engineering,Frontend Engineer,Austin,1.8,119000,4.1
+EMP-12,Product,UX Designer,Remote,3.9,124000,4.6
+EMP-13,Sales,SDR,Chicago,1.2,72000,3.9
+EMP-14,Marketing,Content Strategist,Remote,2.7,89000,4.2
+EMP-15,Finance,Controller,New York,7.1,168000,4.8
+EMP-16,Engineering,Security Engineer,Seattle,4.0,154000,4.7
+EMP-17,Operations,Supply Analyst,Chicago,2.9,92000,4.0
+EMP-18,HR,Recruiter,Remote,1.5,84000,3.8
+EMP-19,Sales,Account Executive,Austin,3.3,118000,4.5
+EMP-20,Product,Product Analyst,Remote,2.2,108000,4.3
+EMP-21,Engineering,Backend Engineer,New York,4.8,149000,4.5
+EMP-22,Marketing,Demand Manager,Seattle,3.0,114000,4.1
+EMP-23,Finance,Tax Specialist,Chicago,4.4,109000,4.4
+EMP-24,Operations,Facilities Lead,Austin,6.0,96000,4.3
+EMP-25,Engineering,ML Engineer,Remote,2.5,158000,4.7
+EMP-26,Sales,Solutions Architect,New York,4.9,144000,4.6

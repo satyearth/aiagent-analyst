@@ -1,0 +1,27 @@
+Shipment_ID,Ship_Date,Supplier,Mode,Transit_Days,Delay_Hours,Freight_USD
+SHP-801,2026-10-01,Apex Freight,Air,2,0,920
+SHP-801,2026-10-01,Apex Freight,Air,2,0,920
+SHP-802,2026-10-02, Pacific Line ,Sea,14,12,1850
+SHP-803,2026-10-03,Metro Rail,Rail,5,2,640
+SHP-804,2026-10-04,Atlas Road,Truck,3,0,510
+SHP-805,2026-10-05,Pacific Line,Sea,16,36,
+SHP-806,2026-10-06,Apex Freight,Air,2,1,960
+SHP-807,2026-10-07,Atlas Road,Truck,4,4,540
+SHP-808,2026-10-08,Metro Rail,Rail,6,0,670
+SHP-809,2026-10-09,Pacific Line,Sea,15,6,1920
+SHP-810,2026-10-10,Apex Freight,,2,0,890
+SHP-811,2026-10-11,Atlas Road,Truck,3,0,495
+SHP-812,2026-10-12,Metro Rail,Rail,5,1,655
+SHP-813,2026-10-13,Pacific Line,Sea,28,72,2400
+SHP-814,2026-10-14,Apex Freight,Air,2,0,910
+SHP-815,2026-10-15,Atlas Road,Truck,4,2,530
+SHP-816,2026-10-16,Metro Rail,Rail,5,0,645
+SHP-817,2026-10-17,Pacific Line,Sea,14,4,1880
+SHP-818,2026-10-18,Apex Freight,Air,3,3,980
+SHP-819,2026-10-19,Atlas Road,Truck,3,0,505
+SHP-820,2026-10-20,Metro Rail,Rail,6,2,690
+SHP-821,2026-10-21,Pacific Line,Sea,15,8,1950
+SHP-822,2026-10-22,Apex Freight,Air,2,0,905
+SHP-823,2026-10-23,Atlas Road,Truck,4,1,525
+SHP-824,2026-10-24,Metro Rail,Rail,5,0,660
+SHP-825,2026-10-25,Pacific Line,Sea,14,2,1860

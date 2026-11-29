@@ -19,6 +19,7 @@ export interface Dataset {
   parentId?: string;
   step?: { label: string; affected: number; at: number };
   sheet?: string;
+  description?: string;
   columns: { name: string; type: string }[];
   rowCount: number;
 }
