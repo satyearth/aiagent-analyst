@@ -1,9 +1,9 @@
 import type { Dataset } from "./catalog";
 import { identifier,literal,table } from "./engine";
 
-const functions = new Set("count sum avg min max median stddev_samp quantile_cont corr abs round lower upper length date_trunc coalesce".split(" "));
+const functions = new Set("count sum avg min max median stddev_samp quantile_cont corr abs round lower upper length date_trunc coalesce if nullif date_diff year month day concat substr trim floor ceil sqrt rank dense_rank row_number lag lead".split(" "));
 const tokenPattern = /\s+|'(?:''|[^'])*'|"(?:""|[^"])*"|[A-Za-z_][A-Za-z_0-9]*|\d+(?:\.\d+)?|<=|>=|<>|!=|[=<>+*/(),;%-]/gy;
-export function compileSelect(data:Dataset,source:string,relation=table(data.id)) {
+export function compileSelect(data:Dataset,source:string,relation=table(data.id),expressionOnly=false) {
   if(source.length>8192)throw new Error("Use at most 8192 SQL characters.");
   const tokens:string[]=[];tokenPattern.lastIndex=0;
   while(tokenPattern.lastIndex<source.length){
@@ -32,12 +32,33 @@ export function compileSelect(data:Dataset,source:string,relation=table(data.id)
     else if(take("-"))left="(-"+expr(6,depth+1)+")";
     else if(t?.startsWith("'")){i++;left=literal(t.slice(1,-1).replaceAll("''","'"));}
     else if(t && /^\d/.test(t)){i++;left=t;}
+    else if(take("case")) {
+      need("when"); left="CASE";
+      do { left+=" WHEN "+expr(0,depth+1); need("then"); left+=" THEN "+expr(0,depth+1); } while(take("when"));
+      if(take("else")) left+=" ELSE "+expr(0,depth+1);
+      need("end"); left+=" END";
+    }
     else if(take("null"))left="NULL";
     else if(t && functions.has(peek()) && tokens[i+1]==="("){
       i+=2;
       const distinct=take("distinct");
-      const args=t.toLowerCase()==="count" && take("*")?"*":list(()=>expr(0,depth+1));
+      const args=t.toLowerCase()==="count" && take("*")?"*":peek()===")"?"":list(()=>expr(0,depth+1));
       need(")");left=t.toLowerCase()+"("+(distinct?"DISTINCT ":"")+args+")";
+      if (take("over")) {
+        need("(");
+        let frame = "";
+        if (take("partition")) { need("by"); frame = "PARTITION BY " + list(() => expr(0,depth+1)); }
+        need("order"); need("by");
+        frame += " ORDER BY " + list(() => expr(0,depth+1) + (take("desc") ? " DESC" : take("asc") ? " ASC" : ""));
+        if (take("rows")) {
+          need("between");
+          const preceding = take("unbounded") ? "UNBOUNDED" : tokens[i++];
+          if (preceding !== "UNBOUNDED" && !/^\d{1,6}$/.test(preceding ?? "")) throw new Error("Invalid window size.");
+          need("preceding"); need("and"); need("current"); need("row");
+          frame += " ROWS BETWEEN " + preceding + " PRECEDING AND CURRENT ROW";
+        }
+        need(")"); left += " OVER (" + frame + ")";
+      }
     }else{
       const n=name();const known=[...data.columns.map(c=>c.name),...aliases].find(c=>c.toLowerCase()===n.toLowerCase());
       if(known===undefined)throw new Error("Unknown field or unsupported function: "+n);
@@ -50,6 +71,7 @@ export function compileSelect(data:Dataset,source:string,relation=table(data.id)
     }
     return left;
   }
+  if(expressionOnly){ const formula=expr(); if(i!==tokens.length)throw new Error("Unexpected tokens after formula."); return formula; }
   need("select");const distinct=take("distinct");
   let columns=0;
   const projection=list(()=>{

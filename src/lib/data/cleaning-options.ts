@@ -15,8 +15,27 @@ export const operations = [
   "Remove outliers (IQR)",
   "Rename column",
   "Remove column",
+  "Fill missing (mean)",
+  "Fill missing (median)",
+  "Fill missing (mode)",
+  "Forward fill",
+  "Backward fill",
+  "Conditional replacement",
+  "Remove unwanted characters",
+  "Regex replace",
+  "Standardize categories",
+  "Normalize number",
+  "Normalize currency",
+  "Normalize percentage",
+  "Standardize date",
+  "Mask column",
+  "Partial mask",
+  "Pseudonymize",
+  "Replace outliers",
+  "Inspect outliers",
+  "Fuzzy duplicate merge",
   "Convert type",
 ] as const;
 export type Operation = typeof operations[number];
-export interface Step { op: Operation; column: string; value: string; replacement: string; keys?: string[] }
+export interface Step { op: Operation; column: string; value: string; replacement: string; keys?: string[]; orderBy?: string; selectedRow?: number; duplicateAction?: 'keep first' | 'keep last' | 'keep selected' | 'remove selected' | 'merge'; threshold?: number; method?: 'iqr' | 'zscore'; locale?: 'decimal-dot' | 'decimal-comma' }
 export const castTypes = ["DOUBLE", "BIGINT", "DATE", "BOOLEAN", "VARCHAR"];

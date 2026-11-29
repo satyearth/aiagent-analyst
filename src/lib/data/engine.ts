@@ -187,9 +187,10 @@ async function materialize(data: Pick<Dataset, "id" | "format" | "sheet">, file:
   return detected;
 }
 
+const loadedVersion = new Map<string,string>();
 const loaded = new Map<string, Promise<void>>();
 export async function discard(id: string) {
-  loaded.delete(id);
+  loaded.delete(id); loadedVersion.delete(id);
   const conn = await (await database()).connect();
   try { await conn.query("DROP TABLE IF EXISTS " + table(id)); } finally { await conn.close(); }
 }
@@ -284,9 +285,21 @@ export interface PageOptions {
   rangeFilters?: RangeFilter[];
 }
 export async function ensureTable(data: Dataset) {
-  if (!loaded.has(data.id)) loaded.set(data.id, original(data).then(file => materialize(data, file).then(() => undefined))
-    .catch(error => { loaded.delete(data.id); throw error; }));
-  await loaded.get(data.id);
+  const key=data.storageKey??data.id;
+  const prior=loaded.get(data.id);
+  if(prior && (!loadedVersion.has(data.id) || loadedVersion.get(data.id)===key)){
+    loadedVersion.set(data.id,key);await prior;return;
+  }
+  const job=(async()=>{
+    if(prior){
+      await prior.catch(()=>{});
+      const conn=await (await database()).connect();
+      try{await conn.query("DROP TABLE IF EXISTS "+table(data.id));}finally{await conn.close();}
+    }
+    await materialize(data,await original(data));
+  })();
+  loaded.set(data.id,job);loadedVersion.set(data.id,key);
+  try{await job;}catch(e){if(loaded.get(data.id)===job){loaded.delete(data.id);loadedVersion.delete(data.id);}throw e;}
 }
 function isNumericType(t?: string) {
   return Boolean(t && /INT|DOUBLE|FLOAT|DECIMAL|REAL/i.test(t));

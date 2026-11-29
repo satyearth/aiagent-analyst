@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useCallback, useState, type ReactNode } from "react";
 import {
   changeProject,
   collectGarbage,
@@ -33,15 +33,20 @@ const Context = createContext<{
 export function DatasetProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<Awaited<ReturnType<typeof loadCatalog>>>();
   const [error, setError] = useState("");
-  async function refresh() { setState(await loadCatalog()); }
+  const generation=useRef(0);
+  const refresh=useCallback(async()=>{
+    const current=++generation.current;
+    const snapshot=await loadCatalog();
+    if(current===generation.current)setState(snapshot);
+  },[]);
 
   useEffect(() => {
-    void loadCatalog().then(setState).catch(e => setError(String(e)));
+    void refresh().catch(e => setError(String(e)));
     void collectGarbage().catch(() => {});
     const channel = new BroadcastChannel("cleanlytics-catalog");
     channel.onmessage = () => { void refresh().catch(e => setError(String(e))); };
-    return () => channel.close();
-  }, []);
+    return () => { generation.current++; channel.close(); };
+  }, [refresh]);
 
   async function changed() {
     await refresh();

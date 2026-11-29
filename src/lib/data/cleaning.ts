@@ -42,8 +42,25 @@ export async function profile(data: Dataset) {
   } finally { await conn.close(); }
 }
 
-function plan(data: Dataset, step: Step) {
-  const source = table(data.id);
+function fuzzyRows(data:Dataset,source=table(data.id)){
+  let key="__cleanlytics_record";
+  while(data.columns.some(c=>c.name.toLowerCase()===key))key+="_";
+  return {key,sql:`SELECT *,row_number() OVER () AS ${identifier(key)} FROM ${source}`};
+}
+export async function fuzzyCandidates(data:Dataset, field:string, threshold:number){
+  if(!Number.isFinite(threshold)||threshold<=0||threshold>1)throw new Error("Choose a similarity above 0 and at most 1.");
+  const c=data.columns.find(c=>c.name===field&&c.type==="VARCHAR");if(!c)throw new Error("Choose a text field.");
+  await ensureTable(data);const conn=await (await database()).connect();
+  const {key,sql}=fuzzyRows(data),k=identifier(key),col=identifier(c.name);
+  try{
+    const result=await conn.query(`WITH s AS (SELECT ${k} n,lower(trim(${col})) v FROM (${sql}) WHERE ${k}<=400 AND trim(${col})<>'')
+      SELECT a.n,a.v,b.n,b.v,jaro_winkler_similarity(a.v,b.v) FROM s a JOIN s b ON a.n<b.n WHERE jaro_winkler_similarity(a.v,b.v)>=${threshold} ORDER BY 5 DESC,1,3 LIMIT 100`);
+    return Array.from({length:result.numRows},(_,i)=>({a:Number(result.getChildAt(0)!.get(i)),left:String(result.getChildAt(1)!.get(i)),b:Number(result.getChildAt(2)!.get(i)),right:String(result.getChildAt(3)!.get(i)),score:Number(result.getChildAt(4)!.get(i))}));
+  }finally{await conn.close();}
+}
+
+export function cleaningPlan(data: Dataset, step: Step, relation = table(data.id)) {
+  let source = relation;
   const column = data.columns.find(c => c.name === step.column);
   if (!column) throw new Error("Choose a column.");
   const col = identifier(column.name);
@@ -75,6 +92,88 @@ function plan(data: Dataset, step: Step) {
     case "Fill missing values":
       condition = absent;
       expression = `CASE WHEN ${absent} THEN CAST(${value} AS ${column.type}) ELSE ${col} END`;
+      break;
+    case "Fuzzy duplicate merge": {
+      if(column.type !== "VARCHAR") throw new Error("Choose a text field for fuzzy matching.");
+      const threshold = step.threshold ?? 0.9;
+      if(!Number.isFinite(threshold) || threshold <= 0 || threshold > 1) throw new Error("Similarity must be between 0 and 1.");
+      const anchor = Number(step.selectedRow);
+      if(!Number.isSafeInteger(anchor) || anchor < 1 || anchor > 400) throw new Error("Select a record in the 400-row candidate sample.");
+      const numbered = fuzzyRows(data,source);
+      const rid = identifier(numbered.key), target = literal(String(anchor));
+      const candidates = `SELECT * FROM numbered WHERE ${rid} <= 400 AND trim(${col}) <> '' AND jaro_winkler_similarity(lower(trim(${col})), (SELECT lower(trim(${col})) FROM numbered WHERE ${rid}=${target}::INT)) >= ${threshold}`;
+      const method=step.duplicateAction??"keep first";
+      const winner=method==="keep first"?`min(${rid})`:method==="keep last"?`max(${rid})`:target+"::INT";
+      const chosen=method==="keep first"||method==="keep last" ? `(SELECT ${winner} FROM candidates)` : target+"::INT";
+      const remove=method==="remove selected"?`${rid}=${target}::INT`:`${rid} <> ${chosen}`;
+      const withRows=`WITH numbered AS (${numbered.sql}), candidates AS (${candidates})`;
+      const marked=`${rid} IN (SELECT ${rid} FROM candidates) AND (SELECT count(*) FROM candidates)>1`;
+      const exprs=data.columns.map(c=>{
+        const n=identifier(c.name);
+        return method==="merge" ? `CASE WHEN ${rid}=${chosen} THEN coalesce(${n},(SELECT first(${n} ORDER BY ${rid}) FROM candidates WHERE ${n} IS NOT NULL)) ELSE ${n} END AS ${n}` : n;
+      });
+      const sql=`${withRows} SELECT ${exprs.join(", ")} FROM numbered WHERE NOT (${marked} AND ${remove}) ORDER BY ${rid}`;
+      return {sql,source,col,expression,colName:column.name,condition:"true",dedup:true,
+        examples:`${withRows} SELECT CAST(${rid} AS VARCHAR)||': '||CAST(${col} AS VARCHAR), CASE WHEN ${remove} THEN 'Remove' ELSE 'Retain' END FROM candidates ORDER BY ${rid}`};
+    }
+    case "Fill missing (mean)":
+    case "Fill missing (median)":
+    case "Fill missing (mode)": {
+      const agg = step.op === "Fill missing (mean)" ? "avg" : step.op === "Fill missing (median)" ? "median" : "mode";
+      if (agg !== "mode" && !numeric.test(column.type)) throw new Error("Choose a numeric column.");
+      expression = `CASE WHEN ${absent} THEN (SELECT ${agg}(${col} ORDER BY ${col}) FROM ${source} WHERE NOT (${absent})) ELSE ${col} END`;
+      break;
+    }
+    case "Forward fill":
+    case "Backward fill": {
+      const order = data.columns.find(c => c.name === step.orderBy);
+      if (!order) throw new Error("Choose an explicit ordering column.");
+      const forward = step.op === "Forward fill";
+      let filled = "__cleanlytics_fill";
+      while (data.columns.some(c => c.name.toLowerCase() === filled)) filled += "_";
+      const sort = [order, ...data.columns.filter(c => c !== order)].map(c => identifier(c.name)).join(", ");
+      const frame = forward ? "UNBOUNDED PRECEDING AND CURRENT ROW" : "CURRENT ROW AND UNBOUNDED FOLLOWING";
+      source = `(SELECT *, ${forward ? "last_value" : "first_value"}(CASE WHEN ${absent} THEN NULL ELSE ${col} END IGNORE NULLS) OVER (ORDER BY ${sort} ROWS BETWEEN ${frame}) AS ${identifier(filled)} FROM ${source}) filled_rows`;
+      expression = identifier(filled);
+      break;
+    }
+    case "Conditional replacement": {
+      const when = data.columns.find(c => c.name === step.orderBy);
+      if (!when) throw new Error("Choose the condition column.");
+      expression = `CASE WHEN CAST(${identifier(when.name)} AS VARCHAR) = ${value} THEN CAST(${literal(step.replacement)} AS ${column.type}) ELSE ${col} END`;
+      break;
+    }
+    case "Remove unwanted characters":
+    case "Regex replace":
+      if (!step.value) throw new Error("Enter a pattern or characters to remove.");
+      expression = step.op === "Regex replace" ? `regexp_replace(${col}, ${value}, ${literal(step.replacement)}, 'g')` : `translate(${col}, ${value}, '')`;
+      break;
+    case "Standardize categories":
+      expression = `lower(regexp_replace(trim(${col}), '\\s+', ' ', 'g'))`;
+      break;
+    case "Normalize number":
+    case "Normalize percentage":
+    case "Normalize currency": {
+      const decimalComma = step.locale === "decimal-comma";
+      const stripped = `regexp_replace(trim(CAST(${col} AS VARCHAR)), '[[:space:]$€£₹%]', '', 'g')`;
+      const cleaned = decimalComma ? `replace(replace(${stripped}, '.', ''), ',', '.')` : `replace(${stripped}, ',', '')`;
+      expression = `CASE WHEN ${absent} THEN NULL ELSE CAST(${cleaned} AS DOUBLE)${step.op === "Normalize percentage" ? " / 100.0" : ""} END`;
+      break;
+    }
+    case "Standardize date":
+      if (/^(DATE|TIMESTAMP)/.test(column.type)) { expression = `CAST(${col} AS DATE)`; break; }
+      if (!step.value) throw new Error("Enter a date format such as %d/%m/%Y.");
+      expression = `CASE WHEN ${absent} THEN NULL ELSE strptime(CAST(${col} AS VARCHAR), ${value})::DATE END`;
+      break;
+    case "Mask column":
+      expression = `CASE WHEN ${col} IS NOT NULL THEN '***' END`;
+      break;
+    case "Partial mask":
+      expression = `CASE WHEN ${col} IS NOT NULL THEN repeat('*', greatest(1,length(CAST(${col} AS VARCHAR))-4)) || CASE WHEN length(CAST(${col} AS VARCHAR)) > 4 THEN right(CAST(${col} AS VARCHAR),4) ELSE '' END END`;
+      break;
+    case "Pseudonymize":
+      if (!step.value) throw new Error("Enter a private salt.");
+      expression = `sha256(${value} || ':' || CAST(${col} AS VARCHAR))`;
       break;
     case "Trim whitespace":
       expression = trimmed(col);
@@ -111,24 +210,23 @@ function plan(data: Dataset, step: Step) {
       projection = data.columns.map(c => identifier(c.name)).join(", ") + `, ${expr} AS ${mergedName}`;
       return { sql: `SELECT ${projection} FROM ${source}`, condition: "true", col, expression: expr, source, dedup: false };
     }
+    case "Inspect outliers":
+    case "Replace outliers":
+    case "Remove outliers (IQR)":
     case "Cap outliers (IQR)": {
       if (!numeric.test(column.type)) throw new Error("Choose a numeric column.");
-      const q1 = `(SELECT quantile_cont(${col}::DOUBLE, 0.25) FROM ${source})`;
-      const q3 = `(SELECT quantile_cont(${col}::DOUBLE, 0.75) FROM ${source})`;
-      const iqr = `(${q3} - ${q1})`;
-      const lo = `(${q1} - 1.5 * ${iqr})`;
-      const hi = `(${q3} + 1.5 * ${iqr})`;
-      expression = `CASE WHEN ${col}::DOUBLE < ${lo} THEN CAST(${lo} AS ${column.type}) WHEN ${col}::DOUBLE > ${hi} THEN CAST(${hi} AS ${column.type}) ELSE ${col} END`;
-      condition = `${col}::DOUBLE < ${lo} OR ${col}::DOUBLE > ${hi}`;
-      break;
-    }
-    case "Remove outliers (IQR)": {
-      if (!numeric.test(column.type)) throw new Error("Choose a numeric column.");
-      const q1 = `(SELECT quantile_cont(${col}::DOUBLE, 0.25) FROM ${source})`;
-      const q3 = `(SELECT quantile_cont(${col}::DOUBLE, 0.75) FROM ${source})`;
-      const iqr = `(${q3} - ${q1})`;
-      condition = `${col}::DOUBLE < (${q1} - 1.5 * ${iqr}) OR ${col}::DOUBLE > (${q3} + 1.5 * ${iqr})`;
-      where = ` WHERE NOT (${condition})`;
+      const z = step.method === "zscore";
+      const k = step.threshold ?? (z ? 3 : 1.5);
+      if (!Number.isFinite(k) || k <= 0) throw new Error("Enter a positive threshold.");
+      const stat = (fn: string) => `(SELECT ${fn} FROM ${source})`;
+      const low = z ? stat(`avg(${col})`) : stat(`quantile_cont(${col}, 0.25)`);
+      const high = z ? low : stat(`quantile_cont(${col}, 0.75)`);
+      const spread = z ? stat(`stddev_samp(${col})`) : `(${high} - ${low})`;
+      const lo = `(${low} - ${k} * ${spread})`, hi = `(${high} + ${k} * ${spread})`;
+      condition = `(${col} < ${lo} OR ${col} > ${hi}) IS TRUE`;
+      if (step.op === "Remove outliers (IQR)") where = ` WHERE NOT (${condition})`;
+      if (step.op === "Cap outliers (IQR)") expression = `CASE WHEN ${col} < ${lo} THEN ${lo} WHEN ${col} > ${hi} THEN ${hi} ELSE ${col} END`;
+      if (step.op === "Replace outliers") expression = `CASE WHEN ${condition} THEN CAST(${literal(step.replacement)} AS ${column.type}) ELSE ${col} END`;
       break;
     }
     case "Convert type":
@@ -150,8 +248,9 @@ function plan(data: Dataset, step: Step) {
   if (!["Drop missing rows", "Remove duplicates", "Deduplicate by columns", "Remove outliers (IQR)"].includes(step.op)) {
     projection = data.columns.flatMap(c => c.name !== column.name ? [identifier(c.name)] :
       step.op === "Remove column" ? [] : [expression + " AS " + alias]).join(", ");
-    if (expression !== col && !["Convert type", "Cap outliers (IQR)"].includes(step.op)) {
-      condition = `(${col}) IS DISTINCT FROM (${expression})`;
+    if (step.op.startsWith("Fill missing (")) condition = `${absent} AND (${expression}) IS NOT NULL`;
+    else if (expression !== col && !["Convert type", "Cap outliers (IQR)"].includes(step.op)) {
+      condition = `CAST(${col} AS VARCHAR) IS DISTINCT FROM CAST(${expression} AS VARCHAR)`;
     }
   }
   const dedup = step.op === "Remove duplicates" || step.op === "Deduplicate by columns";
@@ -160,7 +259,7 @@ function plan(data: Dataset, step: Step) {
 
 export async function review(data: Dataset, step: Step) {
   await ensureTable(data);
-  const { sql, condition, col, expression, source, dedup } = plan(data, step);
+  const { sql, condition, col, expression, source, dedup, examples: customExamples } = cleaningPlan(data, step);
   const conn = await (await database()).connect();
   try {
     if (step.op === "Convert type") {
@@ -171,11 +270,12 @@ export async function review(data: Dataset, step: Step) {
     const affectedQuery = dedup ? `SELECT ${data.rowCount}-count(*) FROM (${sql})` : `SELECT count(*) FROM ${source} WHERE ${condition}`;
     const affected = Number((await conn.query(affectedQuery)).getChildAt(0)!.get(0));
     const removal = step.op === "Drop missing rows" || step.op === "Remove column" || step.op === "Remove outliers (IQR)";
-    const examples = dedup
+    const examples = customExamples ?? (dedup
       ? `SELECT CAST(src AS VARCHAR), CAST(count(*) AS VARCHAR) || ' copies → 1' FROM ${source} src GROUP BY ALL HAVING count(*)>1`
-      : `SELECT CAST(${col} AS VARCHAR), ${removal ? "'Removed'" : `CAST(${expression} AS VARCHAR)`} FROM ${source} WHERE ${condition}`;
+      : `SELECT CAST(${col} AS VARCHAR), ${removal ? "'Removed'" : `CAST(${expression} AS VARCHAR)`} FROM ${source} WHERE ${condition}`);
     const rows = await conn.query(examples + " LIMIT 8");
-    return { affected, rows: Array.from({ length: rows.numRows }, (_, i) => [0, 1].map(j => String(rows.getChildAt(j)!.get(i) ?? "NULL"))), sql };
+    const expected = Number((await conn.query(`SELECT count(*) FROM (${sql})`)).getChildAt(0)!.get(0));
+    return { affected, expected, rows: Array.from({ length: rows.numRows }, (_, i) => [0, 1].map(j => String(rows.getChildAt(j)!.get(i) ?? "NULL"))), sql };
   } finally { await conn.close(); }
 }
 
@@ -185,7 +285,7 @@ export async function snapshot(data: Dataset, step: Step) {
   const conn = await db.connect();
   const path = crypto.randomUUID() + ".parquet";
   try {
-    await conn.query(`COPY (${plan(data, step).sql}) TO ${literal(path)} (FORMAT PARQUET)`);
+    await conn.query(`COPY (${cleaningPlan(data, step).sql}) TO ${literal(path)} (FORMAT PARQUET)`);
     const bytes = await db.copyFileToBuffer(path);
     return new File([new Uint8Array(bytes)], path);
   } finally { try { await db.dropFile(path); } finally { await conn.close(); } }

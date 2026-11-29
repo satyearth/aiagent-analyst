@@ -64,6 +64,32 @@ interface Catalog extends DBSchema {
   originals: { key: string; value: Blob };
   preferences: { key: string; value: string };
 }
+function remapStep(step:PipelineStep, ids:Map<string,string>):PipelineStep {
+  function mappedParams(params:Record<string,unknown>):Record<string,unknown>{
+    const next={...params};
+    if(Array.isArray(next.sources)) next.sources=next.sources.map(id=>ids.get(String(id))??"");
+    if(next.mapping && typeof next.mapping==="object")next.mapping=Object.fromEntries(Object.entries(next.mapping).map(([id,m])=>[ids.get(id)??"",m]));
+    if(Array.isArray(next.steps))next.steps=next.steps.map(mappedParams);
+    return next;
+  }
+  return {...step,datasetId:ids.get(step.datasetId)??"",dependsOn:step.dependsOn?.flatMap(k=>ids.get(k)??[]),params:mappedParams(step.params)};
+}
+function remapDataset(d:Dataset,ids:Map<string,string>){
+  return {parentId:d.parentId&&ids.get(d.parentId),rootOriginalId:d.rootOriginalId&&ids.get(d.rootOriginalId),
+    dependsOn:d.dependsOn?.flatMap(k=>ids.get(k)??[]),transformStep:d.transformStep&&remapStep(d.transformStep,ids)};
+}
+function remapProject(p:Project,ids:Map<string,string>):Partial<Project>{
+  const mapKeys=<T,>(obj:Record<string,T>)=>Object.fromEntries(Object.entries(obj).flatMap(([k,v])=>ids.has(k)?[[ids.get(k)!,v]]:[]));
+  const model=p.model;
+  return {
+    importTemplates:p.importTemplates,cleaningRecipes:p.cleaningRecipes,
+    importHistory:p.importHistory?.flatMap(h=>ids.has(h.datasetId)?[{...h,datasetId:ids.get(h.datasetId)!}]:[]),
+    pipelines:p.pipelines?.map(r=>({...r,rootDatasetIds:r.rootDatasetIds.flatMap(k=>ids.get(k)??[]),targetDatasetId:ids.get(r.targetDatasetId)??"",steps:r.steps.map(s=>remapStep(s,ids))})),
+    model:model&&{positions:mapKeys(model.positions),roles:mapKeys(model.roles),
+      relationships:model.relationships.flatMap(r=>ids.has(r.fromDatasetId)&&ids.has(r.toDatasetId)?[{...r,fromDatasetId:ids.get(r.fromDatasetId)!,toDatasetId:ids.get(r.toDatasetId)!}]:[]),
+      measures:model.measures.flatMap(m=>ids.has(m.datasetId)?[{...m,datasetId:ids.get(m.datasetId)!}]:[])},
+  };
+}
 function openCatalog() {
   return openDB<Catalog>("cleanlytics-data", 3, { async upgrade(db, old, _version, tx) {
     if (old < 1) {
@@ -152,8 +178,8 @@ export async function changeProject(action: ProjectAction, id: string, name = ""
         const records = (await datasets.getAll()).filter(d => (d.projectId ?? home) === id);
         const ids = new Map(records.map(d => [d.id,crypto.randomUUID()]));
         for (const d of records) await datasets.add({ ...d, id: ids.get(d.id)!, projectId: project.id,
-          parentId: d.parentId && ids.get(d.parentId), storageKey: d.storageKey ?? d.id });
-        project.active = ids.get(source.active ?? "");
+          ...remapDataset(d,ids), storageKey: d.storageKey ?? d.id });
+        project = {...project,...remapProject(source,ids),active:ids.get(source.active??"")};
       }
     }
     await projects.put(project);
@@ -265,6 +291,7 @@ export async function restoreProjectState(sourceProject: Project, sourceDatasets
       storedFiles.set(oldKey, { ...written, blob });
     }
     const project: Project = {
+      ...remapProject(sourceProject,idMap),
       id: projectId,
       name: sourceProject.name,
       opened: now,
@@ -282,7 +309,7 @@ export async function restoreProjectState(sourceProject: Project, sourceDatasets
         ...d,
         id: newId,
         projectId,
-        parentId: d.parentId ? idMap.get(d.parentId) : undefined,
+        ...remapDataset(d,idMap), cachedProfile:undefined,
         storageKey: stored.storageKey,
         backend: stored.backend,
         bytes: stored.blob.size,
@@ -357,6 +384,7 @@ export async function replaceDatasetFile(
   datasetId: string,
   replacement: Pick<Dataset, "format" | "sheet" | "columns" | "rowCount" | "fingerprint" | "workbookName" | "description">,
   file: Blob,
+  expectedInputs: {id:string;storageKey?:string}[] = [],
 ) {
   const db = await catalog();
   const current = await db.get("datasets", datasetId);
@@ -364,11 +392,13 @@ export async function replaceDatasetFile(
   const stored = await writeStoredBlob(file, crypto.randomUUID());
   const oldKey = current.storageKey ?? current.id;
   try {
-    const all = await db.getAll("datasets");
-    const oldStillUsed = all.some(d => d.id !== datasetId && (d.storageKey ?? d.id) === oldKey);
     const tx = db.transaction(["datasets", "originals", "garbage"], "readwrite");
+    const all = await tx.objectStore("datasets").getAll();
+    const latest = all.find(d=>d.id===datasetId);
+    if(!latest || latest.storageKey!==current.storageKey || expectedInputs.some(d=>!all.some(r=>r.id===d.id && r.storageKey===d.storageKey)))throw new Error("An input changed. Preview the operation again.");
+    const oldStillUsed = all.some(d => d.id !== datasetId && (d.storageKey ?? d.id) === oldKey);
     const next: Dataset & { backend: "opfs" | "idb" } = {
-      ...current,
+      ...latest,
       ...replacement,
       id: current.id,
       storageKey: stored.storageKey,

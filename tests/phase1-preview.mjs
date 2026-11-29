@@ -84,7 +84,9 @@ export async function verifyPhase1Preview(page, base, commit) {
   await page.getByLabel("Replace with").fill("NorthAmerica");
   await page.getByRole("button", { name: "Preview find & replace" }).click();
   await page.getByLabel("Edit preview confirmation").getByText(/Replace "North" with "NorthAmerica"/).waitFor();
+  const beforeReplace=await page.getByLabel("Current dataset").inputValue();
   await page.getByRole("button", { name: "Confirm & save new version" }).click();
+  await page.waitForFunction(id=>document.querySelector('[aria-label="Current dataset"]')?.value!==id,beforeReplace);
   await page.getByRole("cell", { name: "NorthAmerica", exact: true }).first().waitFor();
   await page.reload();
   await page.getByRole("cell", { name: "NorthAmerica", exact: true }).first().waitFor();

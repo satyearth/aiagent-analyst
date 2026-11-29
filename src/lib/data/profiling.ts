@@ -199,7 +199,8 @@ export async function computeDeepProfile(data: Dataset): Promise<ProfileSnapshot
         const iso = Number(dfRes.getChildAt(0)!.get(0) ?? 0);
         const slash = Number(dfRes.getChildAt(1)!.get(0) ?? 0);
         const ts = Number(dfRes.getChildAt(2)!.get(0) ?? 0);
-        if (iso >= populated * 0.6) dateFormat = "YYYY-MM-DD";
+        if ([iso,slash,ts].filter(n=>n>0).length>1) dateFormat = "Mixed date formats · ISO dates "+iso+", slash dates "+slash+", timestamps "+ts;
+        else if (iso >= populated * 0.6) dateFormat = "YYYY-MM-DD";
         else if (slash >= populated * 0.6) dateFormat = "MM/DD/YYYY or DD/MM/YYYY";
         else if (ts >= populated * 0.6) dateFormat = "Timestamp";
 
@@ -315,7 +316,7 @@ export function buildRecommendations(snap: ProfileSnapshot, data: Dataset): Prof
   if (snap.fuzzyDuplicatesSampled > 0) {
     list.push({
       id: "dup-fuzzy",
-      column: columnsMeta[0]?.name ?? "",
+      column: columnsMeta.find(c=>/VARCHAR|TEXT|STRING/i.test(c.type))?.name ?? "",
       kind: "fuzzy_duplicates",
       severity: "medium",
       title: `${snap.fuzzyDuplicatesSampled} fuzzy near-duplicate candidate(s) (in ${snap.fuzzySampleSize}-row sample)`,
@@ -470,31 +471,12 @@ export async function evaluateQualityRule(data: Dataset, rule: QualityRule): Pro
     case "required":
       failPred = missingCond(cid, colMeta.type);
       break;
-    case "unique": {
-      const conn = await (await database()).connect();
-      try {
-        const res = await conn.query(
-          `SELECT count(*) FROM (SELECT ${cid} FROM ${table(data.id)} WHERE NOT (${missingCond(cid, colMeta.type)}) GROUP BY 1 HAVING count(*) > 1)`,
-        );
-        const dupKeys = Number(res.getChildAt(0)!.get(0) ?? 0);
-        const dupRowsRes = await conn.query(
-          `SELECT count(*) FROM ${table(data.id)} WHERE ${cid} IN (SELECT ${cid} FROM ${table(data.id)} WHERE NOT (${missingCond(cid, colMeta.type)}) GROUP BY 1 HAVING count(*) > 1)`,
-        );
-        const failedCount = Number(dupRowsRes.getChildAt(0)!.get(0) ?? 0);
-        const whereSql = `${cid} IN (SELECT ${cid} FROM ${table(data.id)} WHERE NOT (${missingCond(cid, colMeta.type)}) GROUP BY 1 HAVING count(*) > 1)`;
-        return {
-          ruleId: rule.id,
-          passed: dupKeys === 0,
-          failedCount,
-          failedPct: data.rowCount ? Math.round((failedCount / data.rowCount) * 1000) / 10 : 0,
-          whereSql,
-        };
-      } finally {
-        await conn.close();
-      }
-    }
+    case "unique":
+      failPred = `(${missingCond(cid,colMeta.type)} OR ${cid} IN (SELECT ${cid} FROM ${table(data.id)} GROUP BY 1 HAVING count(*)>1))`;
+      break;
     case "range": {
       const checks: string[] = [];
+      if(rule.min && rule.max && Number(rule.min)>Number(rule.max)) return {ruleId:rule.id,passed:false,failedCount:0,failedPct:0,whereSql:"false",error:"Minimum exceeds maximum."};
       if (rule.min !== undefined && rule.min !== "") {
         const m = Number(rule.min);
         if (!Number.isFinite(m)) return { ruleId: rule.id, passed: false, failedCount: 0, failedPct: 0, whereSql: "false", error: "Minimum must be a finite number." };

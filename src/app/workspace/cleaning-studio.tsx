@@ -1,5 +1,7 @@
 "use client";
 
+import { ResultTable } from "./chart";
+import { newTransform, runPipeline } from "@/lib/data/pipeline";
 import Link from "next/link";
 import { useState, useEffect } from "react";
 import { useDatasets } from "./datasets";
@@ -9,13 +11,21 @@ import { operations, castTypes } from "@/lib/data/cleaning-options";
 
 export function CleaningStudio() {
   const { active, ready } = useDatasets();
-  return <><h1>Cleaning Studio</h1>{active ? <Studio key={active.id} data={active} /> :
+  return <><h1>Cleaning Studio</h1>{active ? <Studio key={active.id+(active.storageKey??"")} data={active} /> :
     <section className="ws-empty ws-placeholder"><p>{ready ? "Choose a dataset to inspect its quality." : "Opening workspace…"}</p>
       <Link className="ws-primary" href="/workspace/import-data">Import dataset</Link></section>}</>;
 }
 
 function Studio({ data }: { data: Dataset }) {
-  const { datasets, save, select } = useDatasets();
+  const { datasets, save, select, project, updateProject } = useDatasets();
+  const [queued] = useState<Step[]>(() => {
+    try {
+      const saved: Step[] = JSON.parse(sessionStorage.getItem("cleanlytics.profileQueue." + data.id) ?? "[]");
+      return saved.filter(s => operations.includes(s.op) && data.columns.some(c => c.name === s.column))
+        .map(s => ({ ...s, replacement: s.replacement ?? "" }));
+    } catch { return []; }
+  });
+
   const [report, setReport] = useState<Awaited<ReturnType<typeof profile>>>();
   const [step, setStep] = useState<Step>({ op: "Remove duplicates", column: data.columns[0].name, value: "", replacement: data.columns[1]?.name ?? data.columns[0].name, keys: [data.columns[0].name] });
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof review>>>();
@@ -29,11 +39,18 @@ function Studio({ data }: { data: Dataset }) {
     return () => { live = false; };
   }, [data]);
 
+  const [pairs,setPairs]=useState<Awaited<ReturnType<typeof import("@/lib/data/cleaning").fuzzyCandidates>>>([]);
+  const [recipeName,setRecipeName]=useState(""),[bulkCols,setBulkCols]=useState<string[]>([]);
+  const [batch,setBatch]=useState<Step[]>([]),[batchPreview,setBatchPreview]=useState<Awaited<ReturnType<typeof runPipeline>>>();
+  const runBatch=(materialize:boolean)=>runPipeline(data,datasets,batch.map(cleaning=>({...newTransform(data),action:"Clean",cleaning})),materialize);
+  async function action(work:()=>Promise<unknown>){setBusy("Working locally…");setError("");try{await work();}catch(e){setError(String(e));}finally{setBusy("");}}
   function edit(change: Partial<Step>) {
     setPreview(undefined); setError("");
+    if(change.column || change.op) setPairs([]);
     setStep(s => ({
       ...s,
       ...change,
+      ...(change.op ? {threshold:undefined,selectedRow:undefined} : {}),
       ...(change.op === "Convert type" ? { value: "DOUBLE" } : {}),
       ...(change.op === "Split column" ? { value: "," } : {}),
       ...(change.op === "Merge columns" ? { value: " ", replacement: s.replacement || data.columns[1]?.name || data.columns[0].name } : {}),
@@ -50,7 +67,7 @@ function Studio({ data }: { data: Dataset }) {
   const history: Dataset[] = [data];
   while (history[0].parentId) {
     const parent = datasets.find(d => d.id === history[0].parentId);
-    if (!parent) break;
+    if (!parent || history.some(d=>d.id===parent.id)) break;
     history.unshift(parent);
   }
   const next = datasets.filter(d => d.parentId === data.id).sort((a, b) => (b.step?.at ?? 0) - (a.step?.at ?? 0));
@@ -62,7 +79,7 @@ function Studio({ data }: { data: Dataset }) {
     let draft: Dataset | undefined;
     try {
       const file = await (await import("@/lib/data/cleaning")).snapshot(data, step);
-      draft = await engine.inspect(file);
+      draft = (await engine.inspectWithMeta(file,undefined,undefined,true)).dataset;
       const label = step.op + (step.op === "Remove duplicates" ? "" : " · " + step.column) +
         (["Rename column", "Convert type", "Fill missing values", "Replace value", "Split column", "Merge columns"].includes(step.op)
           ? " → " + (step.op === "Replace value" ? step.value + " → " + step.replacement : step.value)
@@ -70,7 +87,8 @@ function Studio({ data }: { data: Dataset }) {
       await save({
         ...draft,
         name: history[0].name + " · v" + history.length + " · " + step.op,
-        parentId: data.id,
+        parentId: data.id, dependsOn:[data.id], rootOriginalId:history[0].id, qualityRules:data.qualityRules,
+        transformStep:{id:crypto.randomUUID(),kind:"cleaning",datasetId:data.id,label,createdAt:Date.now(),params:{steps:[{...newTransform(data),action:"Clean",cleaning:step}]}},
         step: { label, affected: preview.affected, at: Date.now() },
       }, file);
     } catch (e) { if (draft) await engine.discard(draft.id); setError(String(e)); }
@@ -114,6 +132,7 @@ function Studio({ data }: { data: Dataset }) {
         <div className="ws-grid-scroll"><table><thead><tr>{["Column", "Type", "Distinct", "Missing", "Whitespace", "Mixed type", "IQR outliers"].map(h => <th key={h}>{h}</th>)}</tr></thead>
           <tbody>{report.columns.map(c => <tr key={c.name}><th>{c.name}</th><td>{c.type}</td><td>{c.unique}</td><td>{c.absent}</td><td>{c.whitespace}</td><td>{c.inconsistent}{c.inconsistent > 0 && " (" + c.expected + " expected)"}</td><td>{c.outliers}</td></tr>)}</tbody></table></div>
       </> : !error && <p role="status">Profiling columns…</p>}
+      {data.step && report && <p role="status">Reprofiled {data.rowCount} rows after {data.step.label}. {data.step.affected} affected in the reviewed operation.</p>}
       {suggestions.length > 0 && <fieldset disabled={!!busy}><legend>Suggested operations</legend>{suggestions.map(s => <button key={s.op + "-" + (s.column ?? "")} onClick={() => {
         const candidate = { ...step, ...s }; setStep(candidate); void inspect(candidate);
       }}>Review {s.op}{s.column && " · " + s.column}</button>)}</fieldset>}
@@ -121,6 +140,7 @@ function Studio({ data }: { data: Dataset }) {
 
     <section className="ws-panel ws-data">
       <h2>Transform dataset</h2>
+      {queued.length > 0 && <fieldset disabled={!!busy}><legend>Selected in Data Profiling</legend>{queued.map((item,i) => <button key={i} onClick={() => { setStep(item); void inspect(item); }}>Review {item.op} · {item.column}</button>)}</fieldset>}
       <fieldset disabled={!!busy}>
         <label>Operation<select aria-label="Operation" value={step.op} onChange={e => edit({ op: e.target.value as Operation })}>{operations.map(op => <option key={op}>{op}</option>)}</select></label>
         {step.op !== "Remove duplicates" && step.op !== "Deduplicate by columns" && (
@@ -143,24 +163,47 @@ function Studio({ data }: { data: Dataset }) {
         )}
         {step.op === "Replace value" && <label>Replacement<input value={step.replacement} onChange={e => edit({ replacement: e.target.value })} /></label>}
         {step.op === "Merge columns" && <label>Second column<select value={step.replacement} onChange={e => edit({ replacement: e.target.value })}>{data.columns.map(c => <option key={c.name}>{c.name}</option>)}</select></label>}
+        {step.op === "Fuzzy duplicate merge" && <><label>Minimum similarity<input type="number" min="0.01" max="1" step=".01" value={step.threshold??.9} onChange={e=>{setPairs([]);edit({threshold:Number(e.target.value),selectedRow:undefined});}}/></label>
+          <button onClick={()=>void action(async()=>setPairs(await (await import("@/lib/data/cleaning")).fuzzyCandidates(data,step.column,step.threshold??.9)))}>Detect candidate pairs</button>
+          <p>First 400 records · up to 100 matching pairs. Choose an anchor to review all sample records above its threshold.</p>
+          {pairs.map(p=><div key={p.a+"-"+p.b}><button onClick={()=>edit({selectedRow:p.a})}>{p.a}. {p.left}</button> ↔ <button onClick={()=>edit({selectedRow:p.b})}>{p.b}. {p.right}</button> {p.score.toFixed(3)}</div>)}
+          <label>Resolve group around row {step.selectedRow??"—"}<select value={step.duplicateAction??"keep first"} onChange={e=>edit({duplicateAction:e.target.value as Step["duplicateAction"]})}>{["keep first","keep last","keep selected","remove selected","merge"].map(v=><option key={v}>{v}</option>)}</select></label></>}
+        {["Forward fill", "Backward fill", "Conditional replacement"].includes(step.op) && <label>{step.op === "Conditional replacement" ? "Condition column" : "Order by (ties use remaining columns)"}<select aria-label={step.op === "Conditional replacement" ? "Condition column" : "Order by (ties use remaining columns)"} value={step.orderBy ?? ""} onChange={e => edit({ orderBy: e.target.value })}><option value="">Choose column</option>{data.columns.map(c => <option key={c.name}>{c.name}</option>)}</select></label>}
+        {["Conditional replacement", "Remove unwanted characters", "Regex replace", "Standardize date", "Pseudonymize"].includes(step.op) && <label>{({"Conditional replacement":"When value equals","Remove unwanted characters":"Characters to remove","Regex replace":"Pattern","Standardize date":"Input date format (e.g. %d/%m/%Y)","Pseudonymize":"Private salt"})[step.op as string]}<input value={step.value} onChange={e => edit({ value: e.target.value })} /></label>}
+        {["Regex replace", "Conditional replacement", "Replace outliers"].includes(step.op) && <label>Replacement<input value={step.replacement} onChange={e => edit({ replacement: e.target.value })} /></label>}
+        {["Normalize number", "Normalize percentage", "Normalize currency"].includes(step.op) && <label>Numeric locale<select value={step.locale ?? "decimal-dot"} onChange={e => edit({locale:e.target.value as Step["locale"]})}><option value="decimal-dot">1,234.56</option><option value="decimal-comma">1.234,56</option></select></label>}
+        {step.op.toLowerCase().includes("outliers") && <><label>Flagging method<select value={step.method ?? "iqr"} onChange={e => edit({ method: e.target.value as Step["method"], threshold: undefined })}><option value="iqr">Outside quartiles ± threshold × IQR</option><option value="zscore">Distance from mean in standard deviations</option></select></label><label>Threshold<input type="number" min="0.01" step="any" value={step.threshold ?? (step.method === "zscore" ? 3 : 1.5)} onChange={e => edit({threshold: Number(e.target.value)})} /></label></>}
+        {["Mask column","Partial mask","Pseudonymize"].includes(step.op) && <p>Original versions retain sensitive values. Linked records and remaining fields can still identify people.</p>}
         <button onClick={() => void inspect()}>Preview changes</button>
       </fieldset>
       {preview && <>
-        <p>{preview.affected} affected rows · {step.op}{step.op === "Rename column" && " · " + step.column + " → " + step.value}</p>
+        <p>{preview.affected} affected rows · {preview.expected} expected rows · {data.rowCount-preview.expected} deleted · {Math.max(0,preview.affected-(data.rowCount-preview.expected))} modified · {step.op}{step.op === "Rename column" && " · " + step.column + " → " + step.value}</p>
         <div className="ws-grid-scroll"><table><thead><tr><th>Before</th><th>After</th></tr></thead><tbody>{preview.rows.map(([before, after], i) => <tr key={i}><td>{before}</td><td>{after}</td></tr>)}</tbody></table></div>
+        {preview.expected===0&&<p role="status">This change removes every row. The original version stays in history.</p>}
         <details><summary>Transformation SQL</summary><code>{preview.sql}</code></details>
-        <button className="ws-primary" disabled={!!busy} onClick={apply}>Apply cleaned version</button>
+        <button className="ws-primary" disabled={!!busy || step.op === "Inspect outliers"} onClick={apply}>Apply cleaned version</button>
       </>}
       {busy && <p role="status">{busy}</p>}{error && <p className="ws-data-error" role="alert">{error}</p>}
     </section>
 
     <section className="ws-panel ws-data">
       <h2>Cleaning history</h2>
-      {history.map((d, i) => <p key={d.id}>{i}. {d.step ? d.step.label + " · " + d.step.affected + " affected rows" : "Original · " + d.name}</p>)}
+      {history.map((d, i) => <p key={d.id}>{i}. {d.step ? d.step.label + " · " + d.step.affected + " affected rows" : "Original · " + d.name} {d.id !== data.id && <button disabled={!!busy} onClick={() => void select(d.id)}>Restore version {i}</button>}</p>)}
       <fieldset disabled={!!busy}>
         <button disabled={!data.parentId} onClick={() => data.parentId && void select(data.parentId)}>Undo</button>
         {next.length ? next.map(d => <button key={d.id} onClick={() => void select(d.id)}>Redo{next.length > 1 && " · " + d.step?.label}</button>) : <button disabled>Redo</button>}
       </fieldset>
     </section>
+    <section className="ws-panel ws-data"><fieldset disabled={!!busy}><legend>Bulk cleaning and recipes</legend>
+      <label>Recipe name<input value={recipeName} onChange={e=>setRecipeName(e.target.value)}/></label>
+      <label>Apply current operation to columns<select multiple value={bulkCols} onChange={e=>setBulkCols(Array.from(e.target.selectedOptions,o=>o.value))}>{data.columns.map(c=><option key={c.name}>{c.name}</option>)}</select></label>
+      <button onClick={()=>{setBatch([...batch,...(bulkCols.length?bulkCols:[step.column]).map(column=>({...step,column}))]);setBatchPreview(undefined);}}>Queue current operation</button>
+      {batch.map((s,i)=><p key={i}>{i+1}. {s.op} · {s.column} <button onClick={()=>{setBatch(batch.filter((_,j)=>i!==j));setBatchPreview(undefined);}}>Remove step {i+1}</button></p>)}
+      <button disabled={!batch.length||!recipeName.trim()} onClick={()=>void action(()=>updateProject(p=>({cleaningRecipes:[...(p.cleaningRecipes??[]),{id:crypto.randomUUID(),name:recipeName.trim(),steps:batch,createdAt:Date.now()}]})))}>Save cleaning recipe</button>
+      {project?.cleaningRecipes?.map(r=><button key={r.id} onClick={()=>{setBatch(r.steps.filter(s=>operations.includes(s.op as Operation)) as Step[]);setBatchPreview(undefined);}}>Load {r.name}</button>)}
+      <button disabled={!batch.length} onClick={()=>void action(async()=>setBatchPreview(await runBatch(false)))}>Preview recipe</button>
+      {batchPreview&&<><p>{data.rowCount} input rows · {batchPreview.count} expected rows · {data.rowCount-batchPreview.count} deleted. Review the output before applying. Each operation can affect the same row.</p>{batchPreview.notes.map((note,i)=><p key={i}>{note}</p>)}<ResultTable result={batchPreview}/><button onClick={()=>void action(async()=>{const checked=await runBatch(true);const out=checked.output!;await save({...out.dataset,name:recipeName||"Cleaned data",parentId:data.id,rootOriginalId:history[0].id,dependsOn:[data.id],qualityRules:data.qualityRules,step:{label:(recipeName||"Cleaning recipe")+" (per-step counts)",at:Date.now(),affected:checked.changes.reduce((a,b)=>a+b,0)},transformStep:{id:crypto.randomUUID(),kind:"cleaning",datasetId:data.id,label:recipeName,createdAt:Date.now(),params:{steps:batch.map(cleaning=>({...newTransform(data),action:"Clean",cleaning}))}}},out.file);})}>Confirm recipe</button></>}
+    </fieldset></section>
+    <Link className="ws-primary" href="/workspace/transform-data">Continue to Transformation</Link>
   </div>;
 }
