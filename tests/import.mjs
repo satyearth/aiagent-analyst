@@ -15,7 +15,9 @@ for (let i = 0; i < 60; i++) {
   if (await fetch(base).then(r => r.ok).catch(() => false)) break;
   await delay(250);
 }
-const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "msedge", headless: true });
+const executablePath = process.env.BROWSER_EXECUTABLE || undefined;
+const channel = executablePath || process.env.BROWSER_CHANNEL === "chromium" ? undefined : (process.env.BROWSER_CHANNEL || "msedge");
+const browser = await chromium.launch({ ...(executablePath ? { executablePath } : {}), ...(channel ? { channel } : {}), headless: true });
 try {
   const context = await browser.newContext({ serviceWorkers: "block" });
   const external = [];
@@ -51,6 +53,10 @@ try {
     assert.match(await page.locator(".ws-answer").innerText(),/32/);console.log("Real local WebLLM returned the correct sample row count");
   } else if (process.argv.includes("--delivery")) {
     await (await import("./delivery.mjs")).verifyDelivery(page,base,commit);
+  } else if (process.argv.includes("--security")) {
+    await (await import("./security.mjs")).verifySecurityAndSettings(page,base,commit);
+  } else if (process.argv.includes("--bench")) {
+    await (await import("./benchmark.mjs")).runBenchmarks(page,base);
   } else if (process.argv.includes("--bi")) {
     await (await import("./bi.mjs")).verifyBI(page,base,commit).catch(async e=>{ console.error(await page.locator("main").innerText()); throw e; });
   } else {

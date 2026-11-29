@@ -1,0 +1,74 @@
+import { readFile } from "node:fs/promises";
+
+function buildSyntheticCsv(rows) {
+  const lines = new Array(rows + 1);
+  lines[0] = "id,region,product,sales,order_date";
+  const regions = ["North", "South", "East", "West"];
+  const products = ["Ledger", "Planner", "Tracker", "Monitor"];
+  for (let i = 1; i <= rows; i++) {
+    lines[i] = `${i},${regions[i % 4]},${products[i % 4]},${((i * 37) % 500) + 10},2026-0${(i % 9) + 1}-${String((i % 28) + 1).padStart(2, "0")}`;
+  }
+  return Buffer.from(lines.join("\n") + "\n");
+}
+
+export async function runBenchmarks(page, base) {
+  const sizes = [10_000, 100_000, 1_000_000];
+  const results = [];
+
+  for (const rows of sizes) {
+    const t0 = performance.now();
+    const csvBuffer = buildSyntheticCsv(rows);
+    const genMs = Math.round(performance.now() - t0);
+
+    try {
+      await page.goto(base + "/workspace/import-data");
+      const tImportStart = performance.now();
+      await page.locator("input[type=file]").setInputFiles({
+        name: `bench-${rows}.csv`,
+        mimeType: "text/csv",
+        buffer: csvBuffer,
+      });
+      await page.getByRole("button", { name: "Import dataset", exact: true }).or(page.locator("main [role=alert]")).first().waitFor({ timeout: 120000 });
+      if (await page.locator("main [role=alert]").count()) {
+        throw new Error(await page.locator("main [role=alert]").textContent());
+      }
+      const inspectMs = Math.round(performance.now() - tImportStart);
+
+      const tCommitStart = performance.now();
+      await page.getByRole("button", { name: "Import dataset", exact: true }).click();
+      await page.waitForURL("**/data-preview", { timeout: 120000 });
+      await page.locator("tbody td").first().waitFor({ timeout: 120000 });
+      const commitAndPreviewMs = Math.round(performance.now() - tCommitStart);
+
+      const tSortStart = performance.now();
+      await page.getByRole("button", { name: /sales/i }).click();
+      await page.locator("tbody td").first().waitFor({ timeout: 60000 });
+      const sortMs = Math.round(performance.now() - tSortStart);
+
+      const tAnalyticsStart = performance.now();
+      await page.goto(base + "/workspace/analytics");
+      await page.locator(".ws-statistics dd").first().waitFor({ timeout: 120000 });
+      const analyticsMs = Math.round(performance.now() - tAnalyticsStart);
+
+      await page.goto(base + "/workspace/data-preview");
+      await page.locator("tbody td").first().waitFor({ timeout: 60000 });
+      await page.getByLabel("Export format").selectOption("parquet");
+      const tExportStart = performance.now();
+      const [dl] = await Promise.all([
+        page.waitForEvent("download", { timeout: 120000 }),
+        page.getByRole("button", { name: "Download data", exact: true }).click(),
+      ]);
+      const exportBytes = (await readFile(await dl.path())).byteLength;
+      const exportParquetMs = Math.round(performance.now() - tExportStart);
+
+      const row = { rows, csvMB: +(csvBuffer.byteLength / (1024 * 1024)).toFixed(2), genMs, inspectMs, commitAndPreviewMs, sortMs, analyticsMs, exportParquetMs, exportBytes };
+      results.push(row);
+      console.log("BENCHMARK:", JSON.stringify(row));
+    } catch (err) {
+      const fail = { rows, error: err instanceof Error ? err.message : String(err) };
+      results.push(fail);
+      console.log("BENCHMARK_LIMIT:", JSON.stringify(fail));
+    }
+  }
+  return results;
+}
