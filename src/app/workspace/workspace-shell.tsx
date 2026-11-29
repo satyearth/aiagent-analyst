@@ -27,6 +27,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           <Glyph name={m.id} /><span>{m.title}</span>
         </Link>)}
       </nav>
+      {dataset && <div className="ws-side-meta" title={dataset.name}><span>Active: {dataset.name}</span><small>{dataset.rowCount.toLocaleString()} rows × {dataset.columns.length} cols</small></div>}
       <button className="ws-collapse" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}><Glyph name="collapse" /><span>Collapse sidebar</span></button>
     </aside>
     <div className="ws-body">

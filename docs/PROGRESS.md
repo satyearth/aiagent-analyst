@@ -90,6 +90,12 @@ OpenAI Codex integrated optional WebLLM SmolLM2 360M quantized variants in a ter
 - **Tool disclosure**: OpenAI Codex initiated Phase 5 export controls and WebLLM grammar constraints; Antigravity (Gemini 4 Hydrogen) completed assistant fallback enhancements, shared chart options, `jspdf` PDF report export, `fflate` + `zod` project backup/restore, and expanded delivery verification tests.
 - **Remaining roadmap**: Landing page (`src/app/globals.css`) retains its original light palette; Firefox/Safari and live public Vercel deployment are out of local scope (not deployed without authorization).
 
+## Batch 1 — Design System, Workspace UX & Advanced Import Wizard *(Verified)*
+
+- **Landing Page & Workspace UX** (`src/app/page.tsx`, `src/app/globals.css`, `src/components/landing.tsx`, `src/app/workspace/workspace.css`, `src/app/workspace/workspace-shell.tsx`): Added sticky header/toolbar, supported format & privacy badges, 6-card capability grid, 4-step workflow, active-dataset sidebar badge, and reusable CSS tokens/primitives (cards, badges, tabs, density, sticky columns, insight cards, drop zones).
+- **Advanced Import Wizard** (`src/lib/data/engine.ts`, `src/app/workspace/import-data.tsx`): Added 3-step import workflow with CSV delimiter/header/range selection, Excel sheet/range selection, multi-worksheet batch import into separate datasets, column include/rename/type configuration (`materializeConfigured`), file-size & dimension display, and replacement confirmation when edits exist.
+- **Verification**: `npm run lint`, `npm run build` (15 static outputs), and `npm run test:import` passed.
+
 ## Production & Hackathon Readiness checkpoint
 
 - **Settings & Shared Theme** (`src/app/workspace/settings.tsx`, `src/app/workspace/theme.ts`, `src/app/workspace/workspace-shell.tsx`, `src/lib/data/catalog.ts`): Implemented theme switching synced with `WorkspaceShell`, local storage inventory (`storageInventory`), orphaned OPFS cleanup (`collectGarbage`), WebGPU & WebLLM cache inspection/clearing, privacy disclosure, and confirmed full data reset (`clearAllWorkspaceData` + DuckDB table discard).
