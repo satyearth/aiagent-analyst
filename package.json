@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@duckdb/duckdb-wasm": "1.33.1-dev57.0",
+    "@mlc-ai/web-llm": "^0.2.89",
     "@tanstack/react-table": "^8.21.3",
     "echarts": "^6.1.0",
     "gridstack": "^14.1.1",

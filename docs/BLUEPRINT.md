@@ -73,6 +73,10 @@ IndexedDB v2 stores projects and their active datasets. Existing imports appear 
 
 `src/lib/data/engine.ts` materializes each source into a session-local DuckDB table and restores it on demand after reload. XLSX worksheets are decoded with read-excel-file. Preview queries sort on native column types and transfer one page of formatted values to TanStack Table. The npm predev/prebuild script stages the worker and WASM locally and caches checksum-verified JSON and Parquet extensions for the pinned engine version. A fresh build needs network access to acquire those static assets.
 
+### Assistant runtime
+
+Conversation records belong to immutable dataset versions. The optional WebLLM worker loads only after a model-load action. It receives schema and question locally and proposes SQL; the existing SQL compiler controls execution and results supply the answer. Cleaning suggestions open the existing review flow. Dashboard changes require confirmation.
+
 ### Analytical SQL
 
 The editor compiles SELECT expressions using a field and function allowlist and a fixed local relation. Per-dataset IndexedDB metadata stores saved queries and history. Limits cover result dimensions, expression depth, query length and execution time.

@@ -176,3 +176,6 @@
 .ws-inspector label { display:flex; flex-direction:column; gap:3px; }
 .ws-inspector label:has(input[type=checkbox]) { flex-direction:row; }
 .ws-dashboard-view .ws-widget-title { cursor:default; }
+
+.ws-answer { margin:1rem; padding:1rem; border-top:1px solid var(--line);overflow-wrap:anywhere; }
+.ws-answer pre { white-space:pre-wrap; }

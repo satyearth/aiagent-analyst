@@ -1,3 +1,4 @@
+import type { Message } from "./assistant";
 import { noBoards, type Boards } from "./board-types";
 import { openDB, type DBSchema } from "idb";
 
@@ -10,6 +11,7 @@ export interface Dataset {
   backend?: "opfs" | "idb";
   bytes?: number;
   queries?: QueryBook;
+  conversation?: Message[];
   boards?: Boards;
   retailDemo?: boolean;
   parentId?: string;
@@ -189,4 +191,13 @@ export async function updateBoards(id:string,change:(previous:Boards)=>Boards) {
   const boards=change(record.boards??noBoards);
   await tx.store.put({...record,boards});await tx.done;
   return boards;
+}
+
+export async function readDataset(id:string){return (await catalog()).get("datasets",id);}
+export async function editDataset(id:string,change:(record:Dataset)=>Partial<Dataset>){
+  const db=await catalog(),tx=db.transaction("datasets","readwrite");
+  const record=await tx.store.get(id);
+  if(!record)throw new Error("Dataset is no longer available.");
+  const updated={...record,...change(record),id:record.id,backend:record.backend};
+  await tx.store.put(updated);await tx.done;return updated;
 }

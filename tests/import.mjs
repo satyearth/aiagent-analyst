@@ -22,6 +22,7 @@ try {
   await context.route("**/*", route => {
     const url = new URL(route.request().url());
     if (url.origin === new URL(base).origin) return route.continue();
+    if(process.argv.includes("--model") && route.request().method()==="GET" && /(^|\.)(huggingface\.co|hf\.co|xethub\.hf\.co|githubusercontent\.com|github\.io)$/.test(url.hostname))return route.continue();
     external.push(url.origin);
     return route.abort();
   });
@@ -37,7 +38,20 @@ try {
     await page.waitForURL("**/data-preview");
     await page.locator("tbody td").first().waitFor();
   }
-  if (process.argv.includes("--bi")) {
+  if(process.argv.includes("--model")){
+    await open();await page.getByRole("button",{name:"Load sample dataset"}).click();await commit();
+    await page.goto(base+"/workspace/smart-assistant");await page.getByText("Optional WebGPU model").click();
+    const load=page.getByRole("button",{name:"Download or load cached model"});
+    await load.click();await page.getByRole("heading",{name:/Local AI mode/}).or(page.locator("main [role=alert]")).first().waitFor({timeout:360000});
+    if(await page.locator("main [role=alert]").count())throw new Error(await page.locator("main [role=alert]").innerText());
+    await page.getByLabel("Dataset question").fill("Count rows using SELECT COUNT(*) AS rows FROM dataset");
+    await page.getByRole("button",{name:"Ask",exact:true}).click();
+    await page.locator(".ws-answer,main [role=alert]").first().waitFor({timeout:90000});
+    if(await page.locator("main [role=alert]").count())throw new Error(await page.locator("main [role=alert]").innerText());
+    assert.match(await page.locator(".ws-answer").innerText(),/32/);console.log("Real local WebLLM returned the correct sample row count");
+  } else if (process.argv.includes("--delivery")) {
+    await (await import("./delivery.mjs")).verifyDelivery(page,base,commit);
+  } else if (process.argv.includes("--bi")) {
     await (await import("./bi.mjs")).verifyBI(page,base,commit).catch(async e=>{ console.error(await page.locator("main").innerText()); throw e; });
   } else {
   await verifyCleaning(page,base).catch(async error => { console.error(await page.locator("main").innerText()); throw error; });

@@ -7,6 +7,7 @@ import { ImportData } from "../import-data";
 import { CleaningStudio } from "../cleaning-studio";
 import { SqlEditor } from "../sql-editor";
 import { Analytics } from "../analytics";
+import { Assistant } from "../assistant";
 import { Projects } from "../projects";
 import { DataPreview } from "../data-preview";
 
@@ -23,6 +24,7 @@ export default async function ModulePage({ params }: { params: Promise<{ module:
   if (current.id === "cleaning-studio") return <CleaningStudio />;
   if (current.id === "sql-editor") return <SqlEditor />;
   if (current.id === "analytics") return <Analytics />;
+  if (current.id === "smart-assistant") return <Assistant />;
   if (current.id === "projects") return <Projects />;
   if (current.id === "import-data") return <ImportData />;
   if (current.id === "data-preview") return <DataPreview />;

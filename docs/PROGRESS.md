@@ -77,3 +77,7 @@ The SQL Editor compiles a bounded SELECT grammar over the active dataset, allows
 - Browser verification covers all eleven widget types, chart clicks affecting a sibling KPI, drill dates, global filtering of saved SQL, real pointer drag/resize with persisted coordinates, widget deletion, presentation mode, multiple dashboards, and mobile dark layout. The BI suite runs with `npm run test:import -- --bi`; the original regression suite uses `npm run test:import`.
 - OpenAI Codex implemented these checkpoints using DuckDB-Wasm, ECharts, Gridstack.js, IndexedDB and Playwright Core.
 - Final verification passed lint, the production build (14 static pages), the existing Edge regression suite and the BI suite with local fixtures, finite-value checks and an IQR anomaly.
+
+## Smart Assistant checkpoint
+
+OpenAI Codex integrated optional WebLLM SmolLM2 360M quantized variants in a terminable browser worker with explicit model loading and IndexedDB caching. The deterministic assistant uses the restricted SQL engine and local profiling. Edge tests passed for unsupported WebGPU, computed answers, grouped results, rejected unsupported requests, confirmed chart creation, and history persistence. Lint and production build passed. Hardware inference verification is tracked separately.
