@@ -9,6 +9,7 @@ const Context = createContext<{
   select: (id: string) => Promise<void>;
   save: (data: Dataset, file: File) => Promise<void>;
   restore: (file: File) => Promise<Project>;
+  refreshAll: () => Promise<void>;
 } | null>(null);
 
 export function DatasetProvider({ children }: { children: ReactNode }) {
@@ -47,7 +48,7 @@ export function DatasetProvider({ children }: { children: ReactNode }) {
     return restored;
   }
   return <Context.Provider value={{ datasets: state?.datasets ?? [], projects: state?.projects ?? [],
-    project: state?.project, active: state?.active, ready: !!state, error, select, save, manage, restore }}>
+    project: state?.project, active: state?.active, ready: !!state, error, select, save, manage, restore, refreshAll: changed }}>
     {children}
   </Context.Provider>;
 }

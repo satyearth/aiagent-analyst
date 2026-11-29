@@ -127,11 +127,51 @@ export async function changeProject(action: ProjectAction, id: string, name = ""
 }
 export async function collectGarbage() {
   const db = await catalog();
+  let removed = 0;
   for (const key of await db.getAll("garbage")) {
     try { await (await directory()).removeEntry(key); }
     catch (e) { if (!(e instanceof DOMException && e.name === "NotFoundError")) continue; }
     await db.delete("garbage",key);
+    removed++;
   }
+  return removed;
+}
+export async function storageInventory() {
+  const db = await catalog();
+  const tx = db.transaction(["projects", "datasets", "garbage"]);
+  const projects = await tx.objectStore("projects").getAll();
+  const datasets = await tx.objectStore("datasets").getAll();
+  const pendingGarbage = await tx.objectStore("garbage").count();
+  const opfsCount = datasets.filter(d => d.backend === "opfs").length;
+  const idbCount = datasets.filter(d => d.backend === "idb").length;
+  const recordedBytes = datasets.reduce((sum, d) => sum + (d.bytes ?? 0), 0);
+  return { projectCount: projects.length, datasetCount: datasets.length, opfsCount, idbCount, pendingGarbage, recordedBytes };
+}
+export async function clearAllWorkspaceData() {
+  const db = await catalog();
+  const datasets = await db.getAll("datasets");
+  try {
+    const dir = await directory();
+    for (const d of datasets) {
+      if (d.backend === "opfs" && d.storageKey) await dir.removeEntry(d.storageKey).catch(() => {});
+    }
+    for (const key of await db.getAll("garbage")) {
+      await dir.removeEntry(key).catch(() => {});
+    }
+  } catch { /* OPFS may be unavailable. */ }
+  const tx = db.transaction(["projects", "datasets", "originals", "preferences", "garbage"], "readwrite");
+  await Promise.all([
+    tx.objectStore("projects").clear(),
+    tx.objectStore("datasets").clear(),
+    tx.objectStore("originals").clear(),
+    tx.objectStore("preferences").clear(),
+    tx.objectStore("garbage").clear(),
+  ]);
+  const fresh: Project = { id: crypto.randomUUID(), name: "My workspace", opened: Date.now() };
+  await tx.objectStore("projects").add(fresh);
+  await tx.objectStore("preferences").put(fresh.id, "project");
+  await tx.done;
+  return fresh;
 }
 async function writeStoredBlob(source: Blob, idbFallbackKey: string) {
   const opfsKey = crypto.randomUUID();

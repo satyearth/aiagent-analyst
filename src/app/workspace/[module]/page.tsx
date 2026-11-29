@@ -1,16 +1,19 @@
+import dynamic from "next/dynamic";
 import { notFound } from "next/navigation";
-import { DashboardBuilder } from "../dashboard-builder";
-import { ModulePlaceholder } from "../views";
 import { modules } from "../modules";
 
-import { ImportData } from "../import-data";
-import { CleaningStudio } from "../cleaning-studio";
-import { SqlEditor } from "../sql-editor";
-import { Analytics } from "../analytics";
-import { Assistant } from "../assistant";
-import { Reports } from "../reports";
-import { Projects } from "../projects";
-import { DataPreview } from "../data-preview";
+const lazy = {
+  "import-data": dynamic(() => import("../import-data").then(m => m.ImportData)),
+  "data-preview": dynamic(() => import("../data-preview").then(m => m.DataPreview)),
+  "cleaning-studio": dynamic(() => import("../cleaning-studio").then(m => m.CleaningStudio)),
+  "sql-editor": dynamic(() => import("../sql-editor").then(m => m.SqlEditor)),
+  analytics: dynamic(() => import("../analytics").then(m => m.Analytics)),
+  "dashboard-builder": dynamic(() => import("../dashboard-builder").then(m => m.DashboardBuilder)),
+  "smart-assistant": dynamic(() => import("../assistant").then(m => m.Assistant)),
+  reports: dynamic(() => import("../reports").then(m => m.Reports)),
+  projects: dynamic(() => import("../projects").then(m => m.Projects)),
+  settings: dynamic(() => import("../settings").then(m => m.Settings)),
+} as const;
 
 export const dynamicParams = false;
 
@@ -21,14 +24,7 @@ export function generateStaticParams() {
 export default async function ModulePage({ params }: { params: Promise<{ module: string }> }) {
   const { module: id } = await params;
   const current = modules.find(m => m.id === id);
-  if (!current) notFound();
-  if (current.id === "cleaning-studio") return <CleaningStudio />;
-  if (current.id === "sql-editor") return <SqlEditor />;
-  if (current.id === "analytics") return <Analytics />;
-  if (current.id === "smart-assistant") return <Assistant />;
-  if (current.id === "reports") return <Reports />;
-  if (current.id === "projects") return <Projects />;
-  if (current.id === "import-data") return <ImportData />;
-  if (current.id === "data-preview") return <DataPreview />;
-  return current.id === "dashboard-builder" ? <DashboardBuilder /> : <ModulePlaceholder module={current} />;
+  if (!current || current.id === "overview") notFound();
+  const View = lazy[current.id];
+  return <View />;
 }

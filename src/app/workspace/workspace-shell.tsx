@@ -2,42 +2,20 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Brand } from "@/components/brand";
 import { Glyph } from "./glyph";
 import { modules, moduleUrl } from "./modules";
+import { saveTheme, useWorkspaceTheme } from "./theme";
 
 import { useDatasets } from "./datasets";
-
-const themeKey = "cleanlytics.workspace.theme";
-let temporaryTheme = "light";
-
-function readTheme() {
-  try { return localStorage.getItem(themeKey) ?? temporaryTheme; }
-  catch { return temporaryTheme; }
-}
-
-function subscribeTheme(callback: () => void) {
-  window.addEventListener("storage", callback);
-  window.addEventListener(themeKey, callback);
-  return () => {
-    window.removeEventListener("storage", callback);
-    window.removeEventListener(themeKey, callback);
-  };
-}
-
-function saveTheme(theme: string) {
-  temporaryTheme = theme;
-  try { localStorage.setItem(themeKey, theme); } catch { /* Keep the session preference when storage is unavailable. */ }
-  window.dispatchEvent(new Event(themeKey));
-}
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const { project, projects, manage, datasets, active: dataset, select, error } = useDatasets();
   const [switchError, setSwitchError] = useState("");
   const pathname = usePathname();
   const active = modules.find(m => moduleUrl(m.id) === pathname) ?? modules[0];
-  const dark = useSyncExternalStore(subscribeTheme, readTheme, () => "light") === "dark";
+  const dark = useWorkspaceTheme();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   return <div className="ws" data-dark={dark} data-collapsed={collapsed} data-open={mobileOpen}>
