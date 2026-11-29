@@ -264,17 +264,72 @@ export async function materializeConfigured(draft: Dataset, configs: ColumnConfi
   }
 }
 
+export interface AdvancedFilterRule {
+  column: string;
+  op: "contains" | "not_contains" | "equals" | "not_equals" | "starts_with" | "gt" | "gte" | "lt" | "lte" | "is_null" | "not_null";
+  value: string;
+}
+export interface RangeFilter {
+  column: string;
+  min?: string;
+  max?: string;
+}
 export interface PageOptions {
   search: string;
   filters: { id: string; value: unknown }[];
   sorting: { id: string; desc: boolean }[];
   offset: number;
   limit: number;
+  advancedFilter?: { logic: "AND" | "OR"; rules: AdvancedFilterRule[] };
+  rangeFilters?: RangeFilter[];
 }
 export async function ensureTable(data: Dataset) {
   if (!loaded.has(data.id)) loaded.set(data.id, original(data).then(file => materialize(data, file).then(() => undefined))
     .catch(error => { loaded.delete(data.id); throw error; }));
   await loaded.get(data.id);
+}
+function isNumericType(t?: string) {
+  return Boolean(t && /INT|DOUBLE|FLOAT|DECIMAL|REAL/i.test(t));
+}
+function isDateType(t?: string) {
+  return Boolean(t && /DATE|TIME/i.test(t));
+}
+function compareExpr(colExpr: string, colType: string | undefined, op: ">" | ">=" | "<" | "<=", rawVal: string): string {
+  if (isNumericType(colType)) {
+    const num = Number(rawVal);
+    if (!Number.isFinite(num)) return "1=0";
+    return `try_cast(${colExpr} AS DOUBLE) ${op} ${num}`;
+  }
+  if (isDateType(colType)) {
+    if (!/^\d{4}-\d{2}-\d{2}/.test(rawVal.trim())) return "1=0";
+    return `try_cast(${colExpr} AS TIMESTAMP) ${op} try_cast(${literal(rawVal.trim())} AS TIMESTAMP)`;
+  }
+  return `lower(CAST(${colExpr} AS VARCHAR)) ${op} lower(${literal(rawVal)})`;
+}
+function advancedRuleSql(data: Dataset, rule: AdvancedFilterRule): string | undefined {
+  const col = data.columns.find(c => c.name === rule.column);
+  if (!col) return undefined;
+  const colExpr = "src." + identifier(col.name);
+  const str = `CAST(${colExpr} AS VARCHAR)`;
+  const val = rule.value ?? "";
+  switch (rule.op) {
+    case "is_null": return `(${colExpr} IS NULL OR trim(${str}) = '')`;
+    case "not_null": return `(${colExpr} IS NOT NULL AND trim(${str}) <> '')`;
+    case "contains": return `contains(lower(${str}), lower(${literal(val)}))`;
+    case "not_contains": return `(${colExpr} IS NULL OR NOT contains(lower(${str}), lower(${literal(val)})))`;
+    case "starts_with": return `starts_with(lower(${str}), lower(${literal(val)}))`;
+    case "equals":
+      if (isNumericType(col.type) && val.trim() !== "" && Number.isFinite(Number(val))) return `try_cast(${colExpr} AS DOUBLE) = ${Number(val)}`;
+      return `lower(${str}) = lower(${literal(val)})`;
+    case "not_equals":
+      if (isNumericType(col.type) && val.trim() !== "" && Number.isFinite(Number(val))) return `(${colExpr} IS NULL OR try_cast(${colExpr} AS DOUBLE) <> ${Number(val)})`;
+      return `(${colExpr} IS NULL OR lower(${str}) <> lower(${literal(val)}))`;
+    case "gt": return compareExpr(colExpr, col.type, ">", val);
+    case "gte": return compareExpr(colExpr, col.type, ">=", val);
+    case "lt": return compareExpr(colExpr, col.type, "<", val);
+    case "lte": return compareExpr(colExpr, col.type, "<=", val);
+    default: return undefined;
+  }
 }
 export function previewSource(data: Dataset, options: PageOptions) {
   const fields = data.columns.map(c => "src." + identifier(c.name));
@@ -283,6 +338,22 @@ export function previewSource(data: Dataset, options: PageOptions) {
     `contains(lower(CAST(${column} AS VARCHAR)), lower(${literal(term)}))`;
   const predicates = options.filters.map(f => contains(field(f.id), String(f.value)));
   if (options.search) predicates.push("(" + fields.map(f => contains(f, options.search)).join(" OR ") + ")");
+  if (options.advancedFilter?.rules.length) {
+    const clauses = options.advancedFilter.rules.map(r => advancedRuleSql(data, r)).filter((s): s is string => Boolean(s));
+    if (clauses.length) {
+      const joiner = options.advancedFilter.logic === "OR" ? " OR " : " AND ";
+      predicates.push("(" + clauses.join(joiner) + ")");
+    }
+  }
+  if (options.rangeFilters?.length) {
+    for (const rf of options.rangeFilters) {
+      const col = data.columns.find(c => c.name === rf.column);
+      if (!col) continue;
+      const expr = "src." + identifier(col.name);
+      if (rf.min !== undefined && rf.min !== "") predicates.push(compareExpr(expr, col.type, ">=", rf.min));
+      if (rf.max !== undefined && rf.max !== "") predicates.push(compareExpr(expr, col.type, "<=", rf.max));
+    }
+  }
   const from = " FROM " + table(data.id) + " AS src" + (predicates.length ? " WHERE " + predicates.join(" AND ") : "");
   const sort = options.sorting.map(s => field(s.id) + (s.desc ? " DESC" : " ASC"));
   const order = sort.length ? " ORDER BY " + sort.join(", ") : "";
@@ -291,13 +362,17 @@ export function previewSource(data: Dataset, options: PageOptions) {
 export async function page(data: Dataset, options: PageOptions) {
   await ensureTable(data);
   const { fields, predicates, from, ordered } = previewSource(data, options);
+  const hasRowIdCol = data.columns.some(c => c.name.toLowerCase() === "rowid");
   const conn = await (await database()).connect();
   try {
     const count = predicates.length ? Number((await conn.query("SELECT count(*)" + from)).getChildAt(0)!.get(0)) : data.rowCount;
-    const projection = fields.map((f, i) => `CAST(${f} AS VARCHAR) AS c${i}`).join(", ");
+    const colsProj = fields.map((f, i) => `CAST(${f} AS VARCHAR) AS c${i}`);
+    const projection = (!hasRowIdCol ? ["src.rowid AS __rid", ...colsProj] : colsProj).join(", ");
     const result = await conn.query(`SELECT ${projection}${ordered} LIMIT ${options.limit} OFFSET ${options.offset}`);
-    const vectors = fields.map((_, i) => result.getChildAt(i)!);
+    const offset = hasRowIdCol ? 0 : 1;
+    const rowIds = !hasRowIdCol ? Array.from({ length: result.numRows }, (_, i) => Number(result.getChildAt(0)!.get(i))) : undefined;
+    const vectors = fields.map((_, i) => result.getChildAt(i + offset)!);
     const rows = Array.from({ length: result.numRows }, (_, i) => vectors.map(v => v.get(i) as string | null));
-    return { count, rows };
+    return { count, rows, rowIds };
   } finally { await conn.close(); }
 }

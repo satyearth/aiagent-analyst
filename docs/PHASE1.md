@@ -33,11 +33,11 @@
 
 ## Milestone 2 — Module 2: Data Preview / Data Explorer
 - [x] TanStack Table + DuckDB-Wasm pagination, global search, column search, sorting, column resize/reorder/visibility/pinning, row numbers, density toggle, inline column stats, virtualization >50 rows, ExportControls
-- [ ] Dataset & worksheet switching + Add Data button + version selector + Raw vs Cleaned comparison *(P0)*
-- [ ] Advanced `AND` / `OR` multi-filter builder + numeric & date range filters *(P0)*
-- [ ] Row/column/cell selection + copy selected cells/rows/columns *(P1)*
-- [ ] Cell editing, bulk editing & Find/Replace with mandatory preview + confirmation saving new version *(P0)*
-- [ ] Conditional formatting + missing/invalid value highlighting + inline column distribution mini charts + row detail drawer + fullscreen mode + reset config + Continue to Data Profiling *(P1/P2)*
+- [x] Dataset & worksheet switching + Add Data button + version selector + Raw vs Cleaned comparison *(P0)*
+- [x] Advanced `AND` / `OR` multi-filter builder + numeric & date range filters *(P0)*
+- [x] Row/column/cell selection + copy selected cells/rows/columns *(P1)*
+- [x] Cell editing, bulk editing & Find/Replace with mandatory preview + confirmation saving new version *(P0)*
+- [x] Conditional formatting + missing/invalid value highlighting + inline column distribution mini charts + row detail drawer + fullscreen mode + reset config + Continue to Data Profiling *(P1/P2)*
 
 ---
 
