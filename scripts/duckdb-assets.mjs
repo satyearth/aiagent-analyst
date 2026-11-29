@@ -27,3 +27,7 @@ for (const [name, expected] of Object.entries({
   if (digest(bytes) !== expected) throw new Error("DuckDB extension checksum mismatch for " + name);
   await writeFile(target, bytes);
 }
+
+const pdfOut = new URL("../public/pdf/", import.meta.url);
+await mkdir(pdfOut, { recursive: true });
+await copyFile(resolve("pdfjs-dist/legacy/build/pdf.worker.min.mjs"), new URL("pdf.worker.min.mjs", pdfOut));
