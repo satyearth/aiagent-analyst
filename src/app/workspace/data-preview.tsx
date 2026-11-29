@@ -1,5 +1,6 @@
 "use client";
 
+import {ExportControls} from "./export-controls";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { getCoreRowModel, useReactTable, type ColumnFiltersState, type SortingState } from "@tanstack/react-table";
@@ -52,6 +53,7 @@ export function DataGrid({ data, sample = false }: { data: Dataset; sample?: boo
       {!sample && <input aria-label={"Filter " + data.columns[i].name} placeholder="Filter…" value={String(h.column.getFilterValue() ?? "")} onChange={e => h.column.setFilterValue(e.target.value)} />}
     </th>)}</tr></thead><tbody>{table.getRowModel().rows.map(row => <tr key={row.id}>{row.getVisibleCells().map(cell => <td key={cell.id}>{cell.getValue<string | null>() ?? <em>NULL</em>}</td>)}</tr>)}</tbody></table></div>
     {current?.error ? <p role="alert">{current.error}</p> : !current ? <p role="status">Reading rows…</p> : !current.count && <p>No matching rows.</p>}
+    {!sample && <ExportControls data={data} options={options}/>}
     {!sample && <footer><button className="ws-tool" disabled={!index} onClick={() => setIndex(index-1)}>Previous</button>
       <span>Page {index + 1}{current && " of " + Math.max(1, Math.ceil(current.count / size))}</span>
       <button className="ws-tool" disabled={!current || (index+1)*size >= current.count} onClick={() => setIndex(index+1)}>Next</button></footer>}

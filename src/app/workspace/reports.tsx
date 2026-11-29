@@ -4,7 +4,9 @@ import {useEffect,useState,useRef} from "react";
 import {useDatasets} from "./datasets";
 import {editDataset,readDataset,type Dataset} from "@/lib/data/catalog";
 import {capture,freshReport,type Report,type Section} from "@/lib/data/reports";
+import {download} from "@/lib/data/download";
 import {Chart} from "./chart";
+import {ExportControls} from "./export-controls";
 
 export function Reports(){const {active}=useDatasets();return <><h1>Reports</h1>{active?<Editor key={active.id} data={active}/>:<Link href="/workspace/import-data">Import a dataset to create reports</Link>}</>;}
 function Editor({data}:{data:Dataset}){
@@ -19,10 +21,12 @@ function Editor({data}:{data:Dataset}){
  async function save(){try{if(!report.title.trim())throw new Error("Enter a report title.");
    const d=await editDataset(data.id,r=>({reports:[...(r.reports??[]).filter(x=>x.id!==report.id),report]}));setSaved(d.reports!);setDirty(false);setError("");}catch(e){setError(String(e));}}
  async function add(){setError("");setBusy(true);const c=new AbortController();abort.current=c;try{const s=await capture(data,datasets,source,c.signal);change({...report,sections:[...report.sections,s]});}catch(e){setError(String(e));}finally{setBusy(false);}}
+ async function downloadPdf(){setError("");setBusy(true);try{const {exportReportPdf}=await import("@/lib/data/pdf");const blob=await exportReportPdf(data,report);download(blob,(report.title.trim()||data.name.replace(/\.[^.]+$/,""))+".pdf");}catch(e){setError(String(e));}finally{setBusy(false);}}
  return <div className="ws-controls"><fieldset className="ws-no-print" disabled={busy||!record}><legend>{data.name}</legend>
  <label>Saved reports<select value={saved.some(r=>r.id===report.id)?report.id:""} onChange={e=>{const r=saved.find(r=>r.id===e.target.value);if(r)open(r);}}><option value="">Draft</option>{saved.map(r=><option key={r.id} value={r.id}>{r.title}</option>)}</select></label>
  <button onClick={()=>open(freshReport(data))}>New report</button><button onClick={save}>Save report</button>
- <button onClick={()=>setPreview(!preview)}>{preview?"Edit report":"Print preview"}</button><button onClick={()=>window.print()}>Print / Save PDF</button>{dirty&&<span>Unsaved edits</span>}</fieldset>
+ <button onClick={()=>setPreview(!preview)}>{preview?"Edit report":"Print preview"}</button><button onClick={downloadPdf}>Download PDF</button><button onClick={()=>window.print()}>Print / Save PDF</button>{dirty&&<span>Unsaved edits</span>}</fieldset>
+ {!preview&&<ExportControls data={data}/>}
  {!preview&&<fieldset className="ws-no-print" disabled={busy||!record}><legend>Report settings</legend>
  <label>Report title<input value={report.title} onChange={e=>change({...report,title:e.target.value})}/></label>
  <label>Description<input value={report.description} onChange={e=>change({...report,description:e.target.value})}/></label>

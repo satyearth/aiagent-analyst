@@ -91,8 +91,7 @@ export async function ensureTable(data: Dataset) {
     .catch(error => { loaded.delete(data.id); throw error; }));
   await loaded.get(data.id);
 }
-export async function page(data: Dataset, options: PageOptions) {
-  await ensureTable(data);
+export function previewSource(data:Dataset, options:PageOptions) {
   const fields = data.columns.map(c => "src." + identifier(c.name));
   const field = (id: string) => fields[Number(id)];
   const contains = (column: string, term: string) =>
@@ -102,11 +101,16 @@ export async function page(data: Dataset, options: PageOptions) {
   const from = " FROM " + table(data.id) + " AS src" + (predicates.length ? " WHERE " + predicates.join(" AND ") : "");
   const sort = options.sorting.map(s => field(s.id) + (s.desc ? " DESC" : " ASC"));
   const order = sort.length ? " ORDER BY " + sort.join(", ") : "";
+  return {fields,predicates,from,ordered:from+order};
+}
+export async function page(data: Dataset, options: PageOptions) {
+  await ensureTable(data);
+  const {fields,predicates,from,ordered}=previewSource(data,options);
   const conn = await (await database()).connect();
   try {
     const count = predicates.length ? Number((await conn.query("SELECT count(*)" + from)).getChildAt(0)!.get(0)) : data.rowCount;
     const projection = fields.map((f,i) => `CAST(${f} AS VARCHAR) AS c${i}`).join(", ");
-    const result = await conn.query(`SELECT ${projection}${from}${order} LIMIT ${options.limit} OFFSET ${options.offset}`);
+    const result = await conn.query(`SELECT ${projection}${ordered} LIMIT ${options.limit} OFFSET ${options.offset}`);
     const vectors = fields.map((_, i) => result.getChildAt(i)!);
     const rows = Array.from({ length: result.numRows }, (_, i) => vectors.map(v => v.get(i) as string | null));
     return { count, rows };

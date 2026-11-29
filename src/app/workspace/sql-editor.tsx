@@ -1,4 +1,5 @@
 "use client";
+import {ExportControls} from "./export-controls";
 import Link from "next/link";
 import { useState,useRef,useEffect } from "react";
 import { type Dataset,emptyBook,readQueries,updateQueries } from "@/lib/data/catalog";
@@ -14,6 +15,7 @@ export function SqlEditor(){const {active}=useDatasets();return <><h1>SQL Editor
 function Editor({data}:{data:Dataset}){
   const first=identifier(data.columns[0].name);
   const examples=["SELECT * FROM dataset LIMIT 25",`SELECT ${first}, COUNT(*) AS frequency FROM dataset GROUP BY ${first} ORDER BY frequency DESC LIMIT 20`,"SELECT COUNT(*) AS rows FROM dataset"];
+  const [executed,setExecuted]=useState("");
   const [sql,setSql]=useState(examples[0]),[name,setName]=useState(""),[book,setBook]=useState(emptyBook);
   const [result,setResult]=useState<Result>(),[ms,setMs]=useState(0),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   const [visual,setVisual]=useState("table"),[x,setX]=useState("0"),[y,setY]=useState("1");
@@ -27,7 +29,7 @@ function Editor({data}:{data:Dataset}){
     setBusy(true);setError("");setResult(undefined);
     try{
       const start=performance.now(),r=await execute(data,sql,controller.signal);
-      setMs(performance.now()-start);setResult(r);setVisual("table");setX("0");setY(r.columns.length>1?"1":"0");
+      setExecuted(sql);setMs(performance.now()-start);setResult(r);setVisual("table");setX("0");setY(r.columns.length>1?"1":"0");
       setBook(await updateQueries(data,b=>({...b,history:[sql,...b.history.filter(s=>s!==sql)].slice(0,30)})));
     }catch(e){setError(controller.signal.aborted?String(controller.signal.reason):String(e));}
     finally{clearTimeout(timer);abort.current=null;setBusy(false);}
@@ -51,7 +53,7 @@ function Editor({data}:{data:Dataset}){
     <details><summary>Saved queries ({book.saved.length})</summary>{book.saved.map(q=><button className="ws-tool" key={q.id} onClick={()=>{setSql(q.sql);setName(q.name);}}>{q.name}</button>)}</details>
     <details><summary>Query history ({book.history.length})</summary>{book.history.map(q=><button className="ws-tool" key={q} onClick={()=>setSql(q)}>{q}</button>)}</details>
     {busy&&<p role="status">Executing locally…</p>}{error&&<p role="alert">{error}</p>}
-    {result&&<><p>{result.rows.length} rows returned · {ms.toFixed(1)} ms</p><fieldset><Choice label="Result view" value={visual} options={["table","bar","line","pie","scatter"]} onChange={setVisual}/>
+    {result&&<><ExportControls data={data} statement={executed}/><p>{result.rows.length} rows returned · {ms.toFixed(1)} ms</p><fieldset><Choice label="Result view" value={visual} options={["table","bar","line","pie","scatter"]} onChange={setVisual}/>
     {visual!=="table"&&["Dimension","Measure"].map((_,i)=><label key={i}>{i?"Measure":"Dimension"}<select value={i?y:x} onChange={e=>(i?setY:setX)(e.target.value)}>{result.columns.map((c,j)=><option value={j} key={j}>{c}</option>)}</select></label>)}</fieldset>
     {visual==="table"?<ResultTable result={result}/>:<Chart kind={visual} result={{columns:[result.columns[+x],result.columns[+y]],rows:result.rows.map(r=>[r[+x],r[+y]])}}/>}</>}
     </section>;
