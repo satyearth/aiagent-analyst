@@ -27,8 +27,8 @@ Cleanlytics is a privacy-first, browser-native analytics and business intelligen
 | Visualizations | Apache ECharts (`echarts`) | Installed | Bar, line, area, scatter, pie/donut, heatmap, KPI sparklines |
 | Dashboard Layout | Gridstack.js (`gridstack`) | Installed | 12-column draggable/resizable widget grid per page |
 | Local AI | WebLLM (`@mlc-ai/web-llm`) + Rule-Based Fallback | Implemented | Opt-in WebGPU model with grammar-constrained SQL; instant rule-based fallback |
-| File Import / Export | DuckDB-Wasm + `read-excel-file` + `fflate` + `jspdf` + `zod` | Implemented | Import CSV/Excel/JSON/Parquet; export CSV/XLSX/JSON/Parquet/PDF & `.cleanlytics.zip` backups |
-| Testing | Playwright Core + Node assertions (`tests/*.mjs`) | Implemented | Headless Edge browser suites (`import`, `--bi`, `--delivery`) with external network blocked |
+| File Import / Export | DuckDB-Wasm + `read-excel-file` + `pdfjs-dist` + `fflate` + `jspdf` + `zod` | Implemented | Import XLSX/ODS/CSV/TSV/TXT/JSON/JSONL/Parquet/XML/PDF/Paste/Blank/Combine; export CSV/XLSX/JSON/Parquet/PDF & `.cleanlytics.zip` backups |
+| Testing | Playwright Core + Node assertions (`tests/*.mjs`) | Implemented | Headless Edge/Chromium suites (`import`, `--bi`, `--delivery`, `--security`, `--upgrade`, `--import-all`) with external network blocked |
 
 ### 2.2 Browser Runtime Topology
 

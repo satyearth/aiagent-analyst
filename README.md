@@ -8,7 +8,7 @@ Cleanlytics lets users import CSV, Excel (`.xlsx`), JSON, and Parquet files, ins
 
 ## Key Features
 
-- **Local Ingestion & Storage**: Drag-and-drop CSV, XLSX (worksheet selector), JSON, and Parquet import with 100-row schema preview, 250 MB browser-safe guard, OPFS persistence with automatic IndexedDB fallback, and multi-tab `BroadcastChannel` sync.
+- **Local Ingestion & Storage**: Drag-and-drop & multi-file import for Excel (`.xlsx`), OpenDocument (`.ods`), CSV, TSV, delimited `.txt`, JSON/JSONL/NDJSON, Parquet, XML, and digitally generated PDF tables (`pdfjs-dist`), plus Copy & Paste Data, Blank Table creation, dataset Append/Join, and 11 curated sample datasets across 10 domains. Auto-detects delimiters, headers, encoding (`UTF-8`, `UTF-16`, `Windows-1252`), and keeps advanced options collapsed by default, with OPFS + IndexedDB persistence.
 - **Data Preview (`@tanstack/react-table`)**: DuckDB-backed search, per-column filtering, native-type sorting, and 25-row pagination.
 - **Cleaning Studio**: Live profiling (completeness, duplicates, whitespace, mixed-type exceptions, Tukey IQR outliers, explained quality score), previewable transforms, and branching Parquet version history with undo/redo.
 - **Analytics & SQL Editor**: Descriptive statistics, Pearson correlation, histograms, date trends, IQR outlier counts, plus a grammar-checked read-only `SELECT` SQL editor with syntax highlighting, cancellation, history (last 30), and saved queries.
@@ -59,6 +59,7 @@ npm run test:import -- --bi         # Analytics, SQL editor & Gridstack/ECharts 
 npm run test:import -- --delivery   # Exports, fallback AI, jsPDF reports & backup/restore
 npm run test:import -- --security   # XSS, SQL/CSV injection, path traversal, guided demo & Settings
 npm run test:import -- --upgrade    # Multi-sheet import, Excel preview, cleaning ops, templates & measures
+npm run test:import -- --import-all # All 12 import sources, paste, blank, combine, XML/ODS/PDF security
 npm run test:import -- --bench      # 10K, 100K & 1M row performance benchmark
 npm run test:import -- --model      # Hardware WebGPU WebLLM inference test
 ```
