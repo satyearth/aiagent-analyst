@@ -133,8 +133,7 @@ export async function collectGarbage() {
     await db.delete("garbage",key);
   }
 }
-export async function saveDataset(projectId: string, data: Dataset, source: Blob) {
-  const db = await catalog();
+async function writeStoredBlob(source: Blob, idbFallbackKey: string) {
   const opfsKey = crypto.randomUUID();
   let dir: FileSystemDirectoryHandle | undefined;
   let backend: "opfs" | "idb" = "idb";
@@ -147,15 +146,78 @@ export async function saveDataset(projectId: string, data: Dataset, source: Blob
   } catch {
     await dir?.removeEntry(opfsKey).catch(() => {});
   }
+  return { backend, storageKey: backend === "opfs" ? opfsKey : idbFallbackKey, cleanup: () => backend === "opfs" ? dir?.removeEntry(opfsKey).catch(() => {}) : Promise.resolve() };
+}
+export async function saveDataset(projectId: string, data: Dataset, source: Blob) {
+  const db = await catalog();
+  const stored = await writeStoredBlob(source, data.id);
   try {
     const tx = db.transaction(["datasets", "originals", "projects"], "readwrite");
     const project = await tx.objectStore("projects").get(projectId);
     if (!project) throw new Error("Project has been deleted.");
-    await Promise.all([tx.done, tx.objectStore("datasets").add({ ...data, projectId, storageKey: backend === "opfs" ? opfsKey : data.id, bytes: source.size, backend }),
+    await Promise.all([tx.done, tx.objectStore("datasets").add({ ...data, projectId, storageKey: stored.storageKey, bytes: source.size, backend: stored.backend }),
       tx.objectStore("projects").put({ ...project, active: data.id, opened: Date.now() }),
-      backend === "idb" && tx.objectStore("originals").add(source, data.id)]);
+      stored.backend === "idb" && tx.objectStore("originals").add(source, data.id)]);
   } catch (error) {
-    if (backend === "opfs") await dir?.removeEntry(opfsKey);
+    await stored.cleanup();
+    throw error;
+  }
+}
+export async function exportProjectState(projectId: string) {
+  const db = await catalog();
+  const project = await db.get("projects", projectId);
+  if (!project) throw new Error("Project is no longer available.");
+  const datasets = (await db.getAll("datasets")).filter(d => (d.projectId ?? home) === projectId);
+  const blobs = new Map<string, Blob>();
+  for (const d of datasets) {
+    const key = d.storageKey ?? d.id;
+    if (!blobs.has(key)) blobs.set(key, await original(d));
+  }
+  return { project, datasets, blobs };
+}
+export async function restoreProjectState(sourceProject: Project, sourceDatasets: Dataset[], sourceBlobs: Map<string, Blob>) {
+  const db = await catalog();
+  const now = Date.now();
+  const projectId = crypto.randomUUID();
+  const idMap = new Map(sourceDatasets.map(d => [d.id, crypto.randomUUID()]));
+  const storedFiles = new Map<string, Awaited<ReturnType<typeof writeStoredBlob>> & { blob: Blob }>();
+  try {
+    for (const [oldKey, blob] of sourceBlobs) {
+      const idbKey = crypto.randomUUID();
+      const written = await writeStoredBlob(blob, idbKey);
+      storedFiles.set(oldKey, { ...written, blob });
+    }
+    const project: Project = {
+      id: projectId,
+      name: sourceProject.name,
+      opened: now,
+      active: sourceProject.active ? idMap.get(sourceProject.active) : idMap.get(sourceDatasets[0]?.id ?? ""),
+    };
+    const tx = db.transaction(["projects", "datasets", "originals", "preferences"], "readwrite");
+    await tx.objectStore("projects").add(project);
+    await tx.objectStore("preferences").put(project.id, "project");
+    for (const d of sourceDatasets) {
+      const newId = idMap.get(d.id)!;
+      const key = d.storageKey ?? d.id;
+      const stored = storedFiles.get(key);
+      if (!stored) throw new Error("Backup archive is missing dataset file bytes.");
+      await tx.objectStore("datasets").add({
+        ...d,
+        id: newId,
+        projectId,
+        parentId: d.parentId ? idMap.get(d.parentId) : undefined,
+        storageKey: stored.storageKey,
+        backend: stored.backend,
+        bytes: stored.blob.size,
+      });
+    }
+    for (const stored of storedFiles.values()) {
+      if (stored.backend === "idb") await tx.objectStore("originals").add(stored.blob, stored.storageKey);
+    }
+    await tx.done;
+    return project;
+  } catch (error) {
+    await Promise.all(Array.from(storedFiles.values(), s => s.cleanup()));
     throw error;
   }
 }

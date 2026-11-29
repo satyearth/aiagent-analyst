@@ -8,6 +8,7 @@ const Context = createContext<{
   datasets: Dataset[]; active?: Dataset; ready: boolean; error: string;
   select: (id: string) => Promise<void>;
   save: (data: Dataset, file: File) => Promise<void>;
+  restore: (file: File) => Promise<Project>;
 } | null>(null);
 
 export function DatasetProvider({ children }: { children: ReactNode }) {
@@ -39,8 +40,14 @@ export function DatasetProvider({ children }: { children: ReactNode }) {
     await changeProject(action,id,name);
     await changed();
   }
+  async function restore(file: File) {
+    const { importProjectBackup } = await import("@/lib/data/backup");
+    const restored = await importProjectBackup(file);
+    await changed();
+    return restored;
+  }
   return <Context.Provider value={{ datasets: state?.datasets ?? [], projects: state?.projects ?? [],
-    project: state?.project, active: state?.active, ready: !!state, error, select, save, manage }}>
+    project: state?.project, active: state?.active, ready: !!state, error, select, save, manage, restore }}>
     {children}
   </Context.Provider>;
 }
