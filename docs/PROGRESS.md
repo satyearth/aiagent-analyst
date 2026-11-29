@@ -1,7 +1,7 @@
 # Cleanlytics — Progress Log
 
 Last updated: 2026-11-29  
-Current milestone: **Phase 5 complete — Smart AI Assistant, Reports, Local Exports, and Project Backup/Restore verified.**
+Current milestone: **Production & Hackathon Readiness Complete — All modules, security hardening, benchmarks, cross-browser tests, and docs verified.**
 
 ---
 
@@ -88,4 +88,17 @@ OpenAI Codex integrated optional WebLLM SmolLM2 360M quantized variants in a ter
 - **Reports & PDF Export** (`src/app/workspace/reports.tsx`, `src/lib/data/reports.ts`, `src/lib/data/pdf.ts`, `src/lib/data/chart-option.ts`): Multi-report persistence per dataset, editable sections (KPI, summary, analytical findings, cleaning history, data table, charts, saved SQL, dashboard widgets), print preview/CSS, dataset export controls, and direct client-side `.pdf` generation via `jspdf` + offscreen ECharts canvas rendering.
 - **Project Backup & Restore** (`src/lib/data/backup.ts`, `src/lib/data/catalog.ts`, `src/app/workspace/projects.tsx`, `src/app/workspace/datasets.tsx`): Exports self-contained `.cleanlytics.zip` project archives (`manifest.json` + binary dataset originals) via `fflate`, and restores projects with strict `zod` schema validation, 512 MB zip-size guard, fresh UUID remapping, and OPFS/IndexedDB persistence.
 - **Tool disclosure**: OpenAI Codex initiated Phase 5 export controls and WebLLM grammar constraints; Antigravity (Gemini 4 Hydrogen) completed assistant fallback enhancements, shared chart options, `jspdf` PDF report export, `fflate` + `zod` project backup/restore, and expanded delivery verification tests.
-- **Remaining roadmap**: `Settings` route (`src/app/workspace/modules.ts`) remains a placeholder (`ModulePlaceholder`); landing page retains its light palette; cross-browser and Vercel deployment verification (`M7`) pending.
+- **Remaining roadmap**: Landing page (`src/app/globals.css`) retains its original light palette; Firefox/Safari and live public Vercel deployment are out of local scope (not deployed without authorization).
+
+## Production & Hackathon Readiness checkpoint
+
+- **Settings & Shared Theme** (`src/app/workspace/settings.tsx`, `src/app/workspace/theme.ts`, `src/app/workspace/workspace-shell.tsx`, `src/lib/data/catalog.ts`): Implemented theme switching synced with `WorkspaceShell`, local storage inventory (`storageInventory`), orphaned OPFS cleanup (`collectGarbage`), WebGPU & WebLLM cache inspection/clearing, privacy disclosure, and confirmed full data reset (`clearAllWorkspaceData` + DuckDB table discard).
+- **Guided Onboarding & Lazy Route Splitting** (`src/lib/data/sample-project.ts`, `src/app/workspace/views.tsx`, `src/app/workspace/[module]/page.tsx`): Added 5-step guided workflow and one-click `"Launch guided sample project"` provisioning `"Retail Sales Demo"` with computed dashboards, saved SQL query, and saved Executive Summary report; converted `[module]/page.tsx` to `next/dynamic` module chunks.
+- **Security Hardening** (`src/lib/data/export.ts`, `src/lib/data/engine.ts`, `src/lib/data/backup.ts`, `src/app/workspace/import-data.tsx`): Added CSV formula-injection neutralization for leading `=`, `+`, `-`, `@`, `\t`, `\r` text cells; set `allow_community_extensions = false` in DuckDB-Wasm; added 250 MB single-file import cap; enforced `files/<safe>.bin` backup path validation.
+- **Vercel, Metadata & Hackathon Docs** (`vercel.json`, `src/app/icon.svg`, `src/app/layout.tsx`, `README.md`, `docs/DEMO.md`, `docs/SUBMISSION.md`): Added security/WASM headers, favicon, SEO/OpenGraph metadata, setup/privacy/benchmark README, 3-minute demo script, and submission brief with complete AI-tool disclosures.
+- **Verification**:
+  - `npm audit`: `found 0 vulnerabilities`.
+  - `npm run lint` and `npm run build`: Passed (15 static outputs).
+  - **Microsoft Edge**: `test:import`, `--bi`, `--delivery`, `--security`, and `--model` (real WebGPU `SmolLM2-360M-Instruct-q4f32_1-MLC` inference) all passed with external requests blocked (except opted-in model download during `--model`).
+  - **Playwright Chromium (`chromium-1248`)**: `test:import`, `--bi`, `--delivery`, and `--security` all passed with external requests blocked.
+  - **Benchmarks (`--bench`, Edge)**: 10K rows (inspect 2,477 ms, sort 239 ms, analytics 2,487 ms, Parquet 512 ms); 100K rows (inspect 2,738 ms, sort 232 ms, analytics 2,451 ms, Parquet 445 ms); 1M rows (inspect 8,938 ms, sort 235 ms, analytics 4,989 ms, Parquet 864 ms).
