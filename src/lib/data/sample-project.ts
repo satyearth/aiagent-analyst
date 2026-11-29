@@ -4,9 +4,13 @@ import { capture, freshReport } from "./reports";
 import { identifier } from "./engine";
 
 export async function launchGuidedSampleProject(): Promise<Dataset> {
-  const res = await fetch("/samples/retail-sales.csv");
+  const [res, messyRes] = await Promise.all([
+    fetch("/samples/retail-sales.csv"),
+    fetch("/samples/retail-messy-demo.csv"),
+  ]);
   if (!res.ok) throw new Error("Sample dataset unavailable.");
   const file = new File([await res.blob()], "Sample retail sales.csv", { type: "text/csv" });
+  const messyFile = messyRes.ok ? new File([await messyRes.blob()], "Raw retail transactions (messy).csv", { type: "text/csv" }) : null;
 
   let catalog = await loadCatalog();
   const existingDemo = catalog.projects.find(p => p.name === "Retail Sales Demo");
@@ -20,6 +24,10 @@ export async function launchGuidedSampleProject(): Promise<Dataset> {
   }
 
   const { inspect } = await import("./engine");
+  if (messyFile) {
+    const messyInspected = await inspect(messyFile);
+    await saveDataset(catalog.project.id, messyInspected, messyFile);
+  }
   const inspected = await inspect(file);
   const boards = [retailBoard(inspected, false), retailBoard(inspected, true)];
   const savedQuery = {

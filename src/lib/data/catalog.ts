@@ -61,13 +61,18 @@ export async function loadCatalog() {
   const projects = (await tx.objectStore("projects").getAll()).sort((a,b) => b.opened - a.opened);
   const current = await tx.objectStore("preferences").get("project");
   const project = projects.find(p => p.id === current) ?? projects[0];
-  const datasets = (await tx.objectStore("datasets").getAll()).filter(d => (d.projectId ?? home) === project.id);
+  const allDatasets = await tx.objectStore("datasets").getAll();
+  const datasets = allDatasets.filter(d => (d.projectId ?? home) === project.id);
+  const projectStats = Object.fromEntries(projects.map(p => {
+    const items = allDatasets.filter(d => (d.projectId ?? home) === p.id);
+    return [p.id, { count: items.length, bytes: items.reduce((s, d) => s + (d.bytes ?? 0), 0) }];
+  }));
   // Version-one records did not store the file size. Read metadata without
   // loading file contents and leave unavailable originals visible for recovery.
   await Promise.all(datasets.filter(d => d.bytes === undefined).map(async d => {
     try { d.bytes = (await original(d)).size; } catch { /* Size remains unknown. */ }
   }));
-  return { projects, project, datasets, active: datasets.find(d => d.id === project.active) ?? datasets[0] };
+  return { projects, project, datasets, projectStats, active: datasets.find(d => d.id === project.active) ?? datasets[0] };
 }
 export async function selectDataset(projectId: string, id: string) {
   const db = await catalog();

@@ -1,0 +1,31 @@
+Order_Date,Region,Product,Channel,Units,Revenue
+2026-10-01, North ,Notebook,Online,4,120
+2026-10-01, North ,Notebook,Online,4,120
+2026-10-02,west,Planner,Retail,6,180
+2026-10-03,East,  Pencil  ,Online,8,96
+2026-10-04,South,Notebook,Partner,5,
+2026-10-05,EAST,Planner,Online,10,300
+2026-10-06, North ,Monitor,Retail,3,450
+2026-10-07,West,Pencil,Online,12,144
+2026-10-08,South,Tracker,Partner,7,245
+2026-10-09,East,Notebook,,9,270
+2026-10-10,North,Planner,Online,11,330
+2026-10-11,west,Monitor,Retail,2,300
+2026-10-12,East,Tracker,Online,14,490
+2026-10-13,South,  Notebook  ,Partner,6,180
+2026-10-14,North,Pencil,Online,15,180
+2026-10-15,West,Planner,Retail,8,240
+2026-10-16,East,Monitor,Online,4,600
+2026-10-17,South,Tracker,Partner,9,315
+2026-10-18,North,Notebook,Online,13,390
+2026-10-19,West,Pencil,Retail,18,216
+2026-10-20,East,Planner,Online,250,7500
+2026-10-21,South,Monitor,Partner,5,750
+2026-10-22,North,Tracker,Online,12,420
+2026-10-23,West,Notebook,Retail,7,210
+2026-10-23,West,Notebook,Retail,7,210
+2026-10-24,East,Pencil,Online,16,192
+2026-10-25,South,Planner,Partner,10,300
+2026-10-26,North,Monitor,Online,6,900
+2026-10-27,West,Tracker,Retail,11,385
+2026-10-28,East,Notebook,Online,14,420

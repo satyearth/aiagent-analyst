@@ -4,7 +4,8 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { changeProject, collectGarbage, type Project, type ProjectAction, loadCatalog, saveDataset, selectDataset, type Dataset } from "@/lib/data/catalog";
 
 const Context = createContext<{
-  projects: Project[]; project?: Project; manage: (action: ProjectAction, id: string, name?: string) => Promise<void>;
+  projects: Project[]; project?: Project; projectStats: Record<string, { count: number; bytes: number }>;
+  manage: (action: ProjectAction, id: string, name?: string) => Promise<void>;
   datasets: Dataset[]; active?: Dataset; ready: boolean; error: string;
   select: (id: string) => Promise<void>;
   save: (data: Dataset, file: File) => Promise<void>;
@@ -47,7 +48,7 @@ export function DatasetProvider({ children }: { children: ReactNode }) {
     await changed();
     return restored;
   }
-  return <Context.Provider value={{ datasets: state?.datasets ?? [], projects: state?.projects ?? [],
+  return <Context.Provider value={{ datasets: state?.datasets ?? [], projects: state?.projects ?? [], projectStats: state?.projectStats ?? {},
     project: state?.project, active: state?.active, ready: !!state, error, select, save, manage, restore, refreshAll: changed }}>
     {children}
   </Context.Provider>;

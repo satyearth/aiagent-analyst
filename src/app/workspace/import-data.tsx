@@ -165,6 +165,14 @@ export function ImportData() {
           await prepare(new File([await response.blob()], "Sample retail sales.csv"));
         } catch (e) { setError(String(e)); setProgress(""); }
       }}>Load sample dataset</button>
+      <button className="ws-tool" disabled={busy} onClick={async () => {
+        setProgress("Opening messy retail demo…");
+        try {
+          const response = await fetch("/samples/retail-messy-demo.csv");
+          if (!response.ok) throw new Error("Could not open the messy sample.");
+          await prepare(new File([await response.blob()], "Raw retail transactions (messy).csv"));
+        } catch (e) { setError(String(e)); setProgress(""); }
+      }}>Load messy demo dataset</button>
     </section>
 
     {source && <section className="ws-panel ws-data ws-controls">
