@@ -6,9 +6,10 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
 
-const base = process.env.TEST_URL || "http://127.0.0.1:3175";
+const port = process.env.TEST_PORT || "3175";
+const base = process.env.TEST_URL || "http://127.0.0.1:"+port;
 const server = process.env.TEST_URL ? undefined : spawn(process.execPath,
-  ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", "3175"], { stdio: "inherit", windowsHide: true });
+  ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", port], { stdio: "inherit", windowsHide: true });
 process.on("exit", () => server?.kill());
 for (let i = 0; i < 60; i++) {
   if (await fetch(base).then(r => r.ok).catch(() => false)) break;

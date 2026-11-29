@@ -161,3 +161,18 @@
 .ws-sql :is(pre,textarea) { font: 14px/1.6 monospace; padding: 1rem; margin: 0; height: 10rem; width: 100%; overflow:auto; white-space:pre; tab-size:2; }
 .ws-sql pre { pointer-events:none; } .ws-sql textarea { position:absolute; inset:0; color:transparent; caret-color:var(--text); resize:none; background:transparent; }
 .ws-token { color:var(--accent); font-weight:inherit; }
+
+.ws-widget { display:flex; flex-direction:column; background:var(--surface); border:1px solid var(--line); border-radius:8px; min-width:0; }
+.ws-widget-title { display:flex; align-items:center; justify-content:space-between; padding:8px 12px; cursor:move; gap:4px; color:var(--text); }
+.ws-widget-title button { color:var(--accent); font-size:.78rem; }
+.ws-widget .ws-chart { flex:1; min-height:0; height:100%; }
+.ws-widget .ws-kpi { margin:auto; }
+.ws-widget .ws-grid-scroll { overflow:auto; }
+.ws-widget .ws-grid-scroll table { width:100%; font-size:.8rem; }
+.ws-widget :is(th,td) { padding:5px 8px; border-bottom:1px solid var(--line); }
+.ws-builder > *, .ws-dashboard-view { min-width:0; }
+.ws-builder .ws-inspector { display:block; }
+.ws-inspector :is(label, select, input) { max-width:100%; min-width:0; }
+.ws-inspector label { display:flex; flex-direction:column; gap:3px; }
+.ws-inspector label:has(input[type=checkbox]) { flex-direction:row; }
+.ws-dashboard-view .ws-widget-title { cursor:default; }

@@ -3,7 +3,7 @@ import { identifier,literal,table } from "./engine";
 
 const functions = new Set("count sum avg min max median stddev_samp quantile_cont corr abs round lower upper length date_trunc coalesce".split(" "));
 const tokenPattern = /\s+|'(?:''|[^'])*'|"(?:""|[^"])*"|[A-Za-z_][A-Za-z_0-9]*|\d+(?:\.\d+)?|<=|>=|<>|!=|[=<>+*/(),;%-]/gy;
-export function compileSelect(data:Dataset,source:string) {
+export function compileSelect(data:Dataset,source:string,relation=table(data.id)) {
   if(source.length>8192)throw new Error("Use at most 8192 SQL characters.");
   const tokens:string[]=[];tokenPattern.lastIndex=0;
   while(tokenPattern.lastIndex<source.length){
@@ -60,7 +60,7 @@ export function compileSelect(data:Dataset,source:string) {
   });
   if(columns>32)throw new Error("Select at most 32 columns explicitly.");
   need("from");need("dataset");
-  let sql="SELECT "+(distinct?"DISTINCT ":"")+projection+" FROM "+table(data.id);
+  let sql="SELECT "+(distinct?"DISTINCT ":"")+projection+" FROM "+relation;
   if(take("where"))sql+=" WHERE "+expr();
   if(take("group")){need("by");sql+=" GROUP BY "+list(()=>expr());}
   if(take("having"))sql+=" HAVING "+expr();

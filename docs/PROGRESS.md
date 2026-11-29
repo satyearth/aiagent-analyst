@@ -1,7 +1,7 @@
 # Cleanlytics — Progress Log
 
 Last updated: 2026-11-29  
-Current milestone: **Projects, local import, Data Preview and Cleaning Studio implemented.**
+Current milestone: **Projects, import, preview, cleaning, analytics, SQL and dashboards implemented.**
 
 ---
 
@@ -59,8 +59,8 @@ The toolbar switches projects and scopes its dataset selector to the current pro
 
 - CSV uses a comma delimiter and header row. Additional CSV settings and legacy formats remain roadmap items.
 - Additional roadmap items include the preview column inspector, pinning and visibility controls, and advanced cleaning transforms such as split-column and outlier capping.
-- M3 analytics and anomaly detection, M4 dashboard editing and live overview, M5 local assistant, M6 exports and settings, and M7 broader compatibility, visual and deployment verification.
-- The landing page uses its original light palette. Dashboard Builder retains the M0 shell.
+- Remaining roadmap work includes time-series anomaly models, additional overview metrics, M5 local assistant, M6 exports and settings, and M7 cross-browser and deployment verification.
+- The landing page uses its original light palette.
 
 ## Analytics checkpoint
 
@@ -69,3 +69,11 @@ DuckDB computes filtered descriptive statistics, Pearson correlation, quartiles,
 ## SQL Editor checkpoint
 
 The SQL Editor compiles a bounded SELECT grammar over the active dataset, allows analytical functions and grouping, and streams results through a cancellable DuckDB connection. Saved SQL and the most recent 30 successful queries persist per dataset. Lint, production build and Edge tests passed for real grouped results, visualization, saved-query restore, cancellation and rejection of mutations, external readers, alternate tables, multiple statements and excessive row limits.
+
+## Dashboard Builder checkpoint
+
+- `dashboard-builder.tsx` and `dashboard-grid.tsx` integrate Apache ECharts and Gridstack.js with the existing workspace canvas and inspector. Widgets support chart type, fields, aggregation, sorting, color, labels, drill field, duplication and deletion. Layouts and filters are stored in IndexedDB with the dataset version.
+- `boards.ts` runs bounded dataset aggregates and saved analytical queries. Global filters apply to the source, category clicks cross-filter sibling charts, and mapped drill fields change the selected chart dimension. Retail overview and Product mix use the bundled retail CSV.
+- Browser verification covers all eleven widget types, chart clicks affecting a sibling KPI, drill dates, global filtering of saved SQL, real pointer drag/resize with persisted coordinates, widget deletion, presentation mode, multiple dashboards, and mobile dark layout. The BI suite runs with `npm run test:import -- --bi`; the original regression suite uses `npm run test:import`.
+- OpenAI Codex implemented these checkpoints using DuckDB-Wasm, ECharts, Gridstack.js, IndexedDB and Playwright Core.
+- Final verification passed lint, the production build (14 static pages), the existing Edge regression suite and the BI suite with local fixtures, finite-value checks and an IQR anomaly.

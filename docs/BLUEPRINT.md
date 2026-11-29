@@ -25,7 +25,7 @@ Cleanlytics is a privacy-first, browser-native analytics and business intelligen
 | Local Persistence | OPFS + IndexedDB (`idb` or native wrapper) + `localStorage` (theme/UI prefs) | Dataset catalog and originals implemented | Raw/Parquet files in OPFS; metadata/layouts/pipelines in IDB |
 | Data Grid | TanStack Table (`@tanstack/react-table`) | Installed | Paginated DuckDB-backed data preview |
 | Visualizations | Apache ECharts (`echarts`) | Installed | Bar, line, area, scatter, pie/donut, heatmap, KPI sparklines |
-| Dashboard Layout | Gridstack.js (`gridstack`) | Planned (M4) | 12-column draggable/resizable widget grid per page |
+| Dashboard Layout | Gridstack.js (`gridstack`) | Installed | 12-column draggable/resizable widget grid per page |
 | Local AI | WebLLM (`@mlc-ai/web-llm`) + Rule-Based Fallback | Planned (M5) | Opt-in WebGPU model; instant zero-download SQL/insight fallback |
 | File Import / Export | DuckDB-Wasm + SheetJS/ExcelJS (`xlsx`/`exceljs`) + `jspdf` | Planned (M1/M6) | Import CSV/Excel/JSON/Parquet; export CSV/Excel/PDF |
 | Testing | Vitest + Testing Library / Playwright (as needed) | Planned (M1/M7) | Unit tests for SQL builders, profiling math, fallback AI, storage |
@@ -76,6 +76,10 @@ IndexedDB v2 stores projects and their active datasets. Existing imports appear 
 ### Analytical SQL
 
 The editor compiles SELECT expressions using a field and function allowlist and a fixed local relation. Per-dataset IndexedDB metadata stores saved queries and history. Limits cover result dimensions, expression depth, query length and execution time.
+
+### Dashboard runtime
+
+Each dataset record can store multiple dashboards inside its project. Dashboard records contain Gridstack positions, chart mappings, appearance settings, drill fields and shared filters. Dataset chart queries aggregate in DuckDB before bounded results reach ECharts. Saved-query charts reuse the SQL compiler and apply dashboard filters to the base dataset before grouping. Selecting an original or cleaned version restores its dashboards. Duplicating a project copies the saved queries and layouts with its datasets.
 
 ### Cleaning versions
 

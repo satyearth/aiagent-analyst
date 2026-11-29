@@ -10,9 +10,9 @@ export const kinds=["bar","line","area","pie","donut","scatter","histogram","hea
 export function Choice({label,value,options,onChange}:{label:string;value:string;options:string[];onChange:(v:string)=>void}){
   return <label>{label}<select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{options.map(v=><option key={v}>{v}</option>)}</select></label>;
 }
-export function MapControls({data,m,change}:{data:Dataset;m:Mapping;change:(m:Mapping)=>void}){
+export function MapControls({data,m,change,disabled=false}:{data:Dataset;m:Mapping;disabled?:boolean;change:(m:Mapping)=>void}){
   const cols=data.columns.map(c=>c.name);
-  return <fieldset><legend>Field mapping</legend>{([
+  return <fieldset disabled={disabled}><legend>Field mapping</legend>{([
     ["Chart","kind",kinds],["Dimension","dimension",cols],["Measure","measure",cols],["Second field","second",cols],
     ["Aggregation","aggregation",Array.from(aggregates)],["Sort","sort",["descending","ascending","dimension"]]
   ] as [string,keyof Mapping,string[]][]).map(([label,key,options])=><Choice key={key} label={label} value={m[key]} options={options} onChange={v=>change({...m,[key]:v})}/>)}</fieldset>;

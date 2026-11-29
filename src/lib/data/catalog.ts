@@ -1,3 +1,4 @@
+import { noBoards, type Boards } from "./board-types";
 import { openDB, type DBSchema } from "idb";
 
 export interface Dataset {
@@ -9,6 +10,8 @@ export interface Dataset {
   backend?: "opfs" | "idb";
   bytes?: number;
   queries?: QueryBook;
+  boards?: Boards;
+  retailDemo?: boolean;
   parentId?: string;
   step?: { label: string; affected: number; at: number };
   sheet?: string;
@@ -173,3 +176,17 @@ export async function updateQueries(data:Dataset,update:(book:QueryBook)=>QueryB
 }
 
 export async function readQueries(id:string){return (await (await catalog()).get("datasets",id))?.queries ?? emptyBook;}
+
+export async function readBoards(id:string) {
+  const record=await (await catalog()).get("datasets",id);
+  return record?.boards??noBoards;
+}
+export async function updateBoards(id:string,change:(previous:Boards)=>Boards) {
+  const db=await catalog();
+  const tx=db.transaction("datasets","readwrite");
+  const record=await tx.store.get(id);
+  if(!record)throw new Error("Dataset has been deleted.");
+  const boards=change(record.boards??noBoards);
+  await tx.store.put({...record,boards});await tx.done;
+  return boards;
+}

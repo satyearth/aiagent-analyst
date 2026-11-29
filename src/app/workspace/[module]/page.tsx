@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { DashboardBuilder, ModulePlaceholder } from "../views";
+import { DashboardBuilder } from "../dashboard-builder";
+import { ModulePlaceholder } from "../views";
 import { modules } from "../modules";
 
 import { ImportData } from "../import-data";
