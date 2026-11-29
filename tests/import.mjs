@@ -55,6 +55,8 @@ try {
     await (await import("./import-full.mjs")).verifyAllImports(page,base,commit);
   } else if (process.argv.includes("--phase1-operations")) {
     await (await import("./phase1-operations.mjs")).verifyOperations(page,base,commit);
+  } else if (process.argv.includes("--phase1-workflow")) {
+    await (await import("./phase1-workflow.mjs")).verifyPhase1Workflow(page,base,commit).catch(async e=>{console.error(await page.locator("main").innerText());throw e;});
   } else if (process.argv.includes("--phase1-preview")) {
     await (await import("./phase1-preview.mjs")).verifyPhase1Preview(page,base,commit);
   } else if (process.argv.includes("--phase1-profiling")) {
