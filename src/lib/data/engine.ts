@@ -1,9 +1,11 @@
 import { AsyncDuckDB, VoidLogger } from "@duckdb/duckdb-wasm";
 import { original, type Dataset } from "./catalog";
 import {
+  computeFileFingerprint,
   decodeBytes,
   dedupeHeaders,
   detectDelimitedMeta,
+  flattenJsonToCsvBytes,
   parseOdsWorkbook,
   parsePdfTables,
   parseXmlTables,
@@ -22,6 +24,7 @@ export interface ImportOptions {
   maxRows?: number;
   colStart?: number;
   colEnd?: number;
+  jsonArrayMode?: "stringify" | "expand";
 }
 
 export interface ColumnConfig {
@@ -141,11 +144,17 @@ async function materialize(data: Pick<Dataset, "id" | "format" | "sheet">, file:
     bytes = normalized.bytes;
     format = normalized.format;
     detected = normalized.detected;
-  } else if (["jsonl", "ndjson"].includes(format)) {
+  } else if (["json", "jsonl", "ndjson"].includes(format)) {
     const raw = new Uint8Array(await file.arrayBuffer());
     const decoded = decodeBytes(raw, options?.encoding ?? "auto");
-    bytes = new TextEncoder().encode(decoded.text);
-    format = "json";
+    const flattened = flattenJsonToCsvBytes(decoded.text, options?.jsonArrayMode ?? "stringify");
+    if (flattened.hasNested || options?.jsonArrayMode === "expand") {
+      bytes = flattened.bytes;
+      format = "csv";
+    } else {
+      bytes = new TextEncoder().encode(decoded.text);
+      format = "json";
+    }
     detected = { encoding: decoded.encoding };
   } else {
     bytes = new Uint8Array(await file.arrayBuffer());
@@ -189,7 +198,10 @@ export async function inspectWithMeta(file: File, sheet?: WorkbookSheet, options
   const id = crypto.randomUUID();
   const format = file.name.split(".").pop()?.toLowerCase() || "csv";
   await validateFileHeader(file, format);
-  const detected = await materialize({ id, format, sheet: sheet?.sheet }, file, sheet, options);
+  const [detected, fingerprint] = await Promise.all([
+    materialize({ id, format, sheet: sheet?.sheet }, file, sheet, options),
+    computeFileFingerprint(file),
+  ]);
   loaded.set(id, Promise.resolve());
   const conn = await (await database()).connect();
   try {
@@ -201,7 +213,7 @@ export async function inspectWithMeta(file: File, sheet?: WorkbookSheet, options
       throw new Error("The dataset contains no data rows.");
     }
     return {
-      dataset: { id, format, name: file.name, sheet: sheet?.sheet, columns, rowCount },
+      dataset: { id, format, name: file.name, sheet: sheet?.sheet, fingerprint, workbookName: ["xlsx", "ods"].includes(format) ? file.name : undefined, columns, rowCount },
       detected,
     };
   } catch (error) { await discard(id); throw error; } finally { await conn.close(); }

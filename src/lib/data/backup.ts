@@ -103,7 +103,7 @@ const DatasetSchema = z.object({
   description: z.string().optional(),
   columns: z.array(ColumnSchema).min(1),
   rowCount: z.number().int().nonnegative(),
-});
+}).passthrough();
 
 const BackupManifestSchema = z.object({
   version: z.literal(1),
@@ -114,7 +114,7 @@ const BackupManifestSchema = z.object({
     name: z.string().trim().min(1).max(200),
     opened: z.number(),
     active: z.string().optional(),
-  }),
+  }).passthrough(),
   datasets: z.array(DatasetSchema),
   files: z.record(z.string(), z.object({
     path: z.string().min(1),

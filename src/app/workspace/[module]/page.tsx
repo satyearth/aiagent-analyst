@@ -5,7 +5,10 @@ import { modules } from "../modules";
 const lazy = {
   "import-data": dynamic(() => import("../import-data").then(m => m.ImportData)),
   "data-preview": dynamic(() => import("../data-preview").then(m => m.DataPreview)),
+  "data-profiling": dynamic(() => import("../data-profiling").then(m => m.DataProfiling)),
   "cleaning-studio": dynamic(() => import("../cleaning-studio").then(m => m.CleaningStudio)),
+  "transform-data": dynamic(() => import("../transform-data").then(m => m.TransformData)),
+  "data-model": dynamic(() => import("../data-model").then(m => m.DataModelView)),
   "sql-editor": dynamic(() => import("../sql-editor").then(m => m.SqlEditor)),
   analytics: dynamic(() => import("../analytics").then(m => m.Analytics)),
   "dashboard-builder": dynamic(() => import("../dashboard-builder").then(m => m.DashboardBuilder)),

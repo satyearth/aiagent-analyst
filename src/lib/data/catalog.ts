@@ -1,6 +1,16 @@
 import type { Report } from "./reports";
 import type { Message } from "./assistant";
 import { noBoards, type Boards } from "./board-types";
+import type {
+  CleaningRecipe,
+  DataModel,
+  ImportHistoryEntry,
+  ImportTemplate,
+  PipelineDefinition,
+  PipelineStep,
+  ProfileSnapshot,
+  QualityRule,
+} from "./types";
 import { openDB, type DBSchema } from "idb";
 
 export interface Dataset {
@@ -17,6 +27,15 @@ export interface Dataset {
   boards?: Boards;
   retailDemo?: boolean;
   parentId?: string;
+  rootOriginalId?: string;
+  isDerived?: boolean;
+  dependsOn?: string[];
+  pipelineId?: string;
+  fingerprint?: string;
+  workbookName?: string;
+  qualityRules?: QualityRule[];
+  cachedProfile?: ProfileSnapshot;
+  transformStep?: PipelineStep;
   step?: { label: string; affected: number; at: number };
   sheet?: string;
   description?: string;
@@ -26,7 +45,17 @@ export interface Dataset {
 export interface SavedQuery { id:string; name:string; sql:string }
 export interface QueryBook { saved:SavedQuery[]; history:string[] }
 export const emptyBook:QueryBook={saved:[],history:[]};
-export interface Project { id: string; name: string; opened: number; active?: string }
+export interface Project {
+  id: string;
+  name: string;
+  opened: number;
+  active?: string;
+  importHistory?: ImportHistoryEntry[];
+  importTemplates?: ImportTemplate[];
+  cleaningRecipes?: CleaningRecipe[];
+  pipelines?: PipelineDefinition[];
+  model?: DataModel;
+}
 const home = "local-workspace";
 interface Catalog extends DBSchema {
   datasets: { key: string; value: Dataset & { backend: "opfs" | "idb" } };
@@ -36,17 +65,19 @@ interface Catalog extends DBSchema {
   preferences: { key: string; value: string };
 }
 function openCatalog() {
-  return openDB<Catalog>("cleanlytics-data", 2, { async upgrade(db, old, _version, tx) {
-    if (!old) {
-    db.createObjectStore("datasets", { keyPath: "id" });
-    db.createObjectStore("originals");
-    db.createObjectStore("preferences");
+  return openDB<Catalog>("cleanlytics-data", 3, { async upgrade(db, old, _version, tx) {
+    if (old < 1) {
+      db.createObjectStore("datasets", { keyPath: "id" });
+      db.createObjectStore("originals");
+      db.createObjectStore("preferences");
     }
-    const projects = db.createObjectStore("projects", { keyPath: "id" });
-    db.createObjectStore("garbage");
-    const active = await tx.objectStore("preferences").get("active");
-    await projects.add({ id: home, name: "My workspace", opened: Date.now(), active });
-    await tx.objectStore("preferences").put(home, "project");
+    if (old < 2) {
+      const projects = db.createObjectStore("projects", { keyPath: "id" });
+      db.createObjectStore("garbage");
+      const active = await tx.objectStore("preferences").get("active");
+      await projects.add({ id: home, name: "My workspace", opened: Date.now(), active });
+      await tx.objectStore("preferences").put(home, "project");
+    }
   } });
 }
 let connection: ReturnType<typeof openCatalog> | undefined;
@@ -308,6 +339,54 @@ export async function editDataset(id:string,change:(record:Dataset)=>Partial<Dat
   const db=await catalog(),tx=db.transaction("datasets","readwrite");
   const record=await tx.store.get(id);
   if(!record)throw new Error("Dataset is no longer available.");
-  const updated={...record,...change(record),id:record.id,backend:record.backend};
+  const patch=change(record);
+  const updated={...record,...patch,id:record.id,backend:record.backend};
   await tx.store.put(updated);await tx.done;return updated;
+}
+export async function editProject(projectId: string, change: (project: Project) => Partial<Project>) {
+  const db = await catalog();
+  const tx = db.transaction("projects", "readwrite");
+  const project = await tx.store.get(projectId);
+  if (!project) throw new Error("Project is no longer available.");
+  const updated: Project = { ...project, ...change(project), id: project.id };
+  await tx.store.put(updated);
+  await tx.done;
+  return updated;
+}
+export async function replaceDatasetFile(
+  datasetId: string,
+  replacement: Pick<Dataset, "format" | "sheet" | "columns" | "rowCount" | "fingerprint" | "workbookName" | "description">,
+  file: Blob,
+) {
+  const db = await catalog();
+  const current = await db.get("datasets", datasetId);
+  if (!current) throw new Error("Dataset is no longer available.");
+  const stored = await writeStoredBlob(file, crypto.randomUUID());
+  const oldKey = current.storageKey ?? current.id;
+  try {
+    const all = await db.getAll("datasets");
+    const oldStillUsed = all.some(d => d.id !== datasetId && (d.storageKey ?? d.id) === oldKey);
+    const tx = db.transaction(["datasets", "originals", "garbage"], "readwrite");
+    const next: Dataset & { backend: "opfs" | "idb" } = {
+      ...current,
+      ...replacement,
+      id: current.id,
+      storageKey: stored.storageKey,
+      backend: stored.backend,
+      bytes: file.size,
+      cachedProfile: undefined,
+    };
+    await tx.objectStore("datasets").put(next);
+    if (stored.backend === "idb") await tx.objectStore("originals").put(file, stored.storageKey);
+    if (!oldStillUsed) {
+      if (current.backend === "idb") await tx.objectStore("originals").delete(oldKey);
+      else await tx.objectStore("garbage").put(oldKey, oldKey);
+    }
+    await tx.done;
+    await collectGarbage().catch(() => {});
+    return next;
+  } catch (err) {
+    await stored.cleanup();
+    throw err;
+  }
 }

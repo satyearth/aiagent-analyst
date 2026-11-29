@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { Dataset } from "@/lib/data/catalog";
+import { replaceDatasetFile, type Dataset } from "@/lib/data/catalog";
 import type { ColumnConfig, ImportOptions } from "@/lib/data/engine";
-import type { WorkbookSheet, EncodingOption } from "@/lib/data/import-parsers";
+import { rowsToCsvBytes, type WorkbookSheet, type EncodingOption } from "@/lib/data/import-parsers";
 import type { CombineMode } from "@/lib/data/combine";
+import type { ImportTemplate } from "@/lib/data/types";
 import { sampleCatalog, type SampleSpec } from "@/lib/data/samples";
 import { DataGrid } from "./data-preview";
 import { useDatasets } from "./datasets";
@@ -13,8 +14,8 @@ import { Glyph } from "./glyph";
 
 type ImportTab = "upload" | "paste" | "blank" | "samples" | "combine";
 const importTypes = ["VARCHAR", "DOUBLE", "BIGINT", "DATE", "BOOLEAN"];
-const supportedExts = /\.(csv|tsv|txt|json|jsonl|ndjson|parquet|xlsx|ods|xml|pdf)$/i;
-const formatBadges = ["Excel .xlsx", "ODS", "CSV", "TSV", "Text .txt", "JSON / JSONL", "Parquet", "XML", "PDF Tables"];
+const supportedExts = /\.(csv|tsv|txt|json|jsonl|ndjson|parquet|xlsx|ods|xml|pdf|zip)$/i;
+const formatBadges = ["Excel .xlsx", "ODS", "CSV", "TSV", "TXT", "JSON / JSONL", "Parquet", "XML", "PDF Tables", "ZIP"];
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -38,7 +39,14 @@ export function ImportData() {
   const [detected, setDetected] = useState<{ encoding?: string; delimiter?: string; hasHeader?: boolean }>({});
   const [configs, setConfigs] = useState<ColumnConfig[]>([]);
   const [customized, setCustomized] = useState(false);
-  const [options, setOptions] = useState<ImportOptions>({ delimiter: "auto", encoding: "auto", headerRow: 1 });
+  const [options, setOptions] = useState<ImportOptions>({ delimiter: "auto", encoding: "auto", headerRow: 1, jsonArrayMode: "stringify" });
+  const [templateName, setTemplateName] = useState("");
+  const [editPdfGrid, setEditPdfGrid] = useState(false);
+
+  // Replace-source state
+  const [replaceTargetId, setReplaceTargetId] = useState("");
+  const [compatReport, setCompatReport] = useState<{ compatible: boolean; missingColumns: string[]; addedColumns: string[]; typeChanges: { name: string; from: string; to: string }[] }>();
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   // Paste & Blank Table state
   const [pasteName, setPasteName] = useState("Pasted dataset");
@@ -67,6 +75,7 @@ export function ImportData() {
 
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [drag, setDrag] = useState(false);
   const owned = useRef<string | undefined>(undefined);
   const generation = useRef(0);
@@ -95,24 +104,47 @@ export function ImportData() {
   }
 
   async function handleSelection(files: FileList | File[]) {
-    const arr = Array.from(files);
-    if (!arr.length) return;
-    if (arr.length === 1) {
+    const rawArr = Array.from(files);
+    if (!rawArr.length) return;
+    setError(""); setNotice("");
+
+    const expanded: File[] = [];
+    for (const f of rawArr) {
+      if (!f.size) { setError(`"${f.name}" is empty.`); return; }
+      if (f.size > 250 * 1024 * 1024) { setError(`"${f.name}" exceeds the 250 MB browser limit.`); return; }
+      if (!supportedExts.test(f.name)) {
+        if (rawArr.length === 1) { setError("Choose an XLSX, ODS, CSV, TSV, TXT, JSON, JSONL, Parquet, XML, PDF, or ZIP file."); return; }
+        continue;
+      }
+      if (/\.zip$/i.test(f.name)) {
+        setProgress(`Extracting ${f.name}…`);
+        try {
+          const { extractZipDatasetFiles } = await import("@/lib/data/import-parsers");
+          const inner = await extractZipDatasetFiles(f);
+          expanded.push(...inner);
+        } catch (e) {
+          setProgress("");
+          setError(e instanceof Error ? e.message : String(e));
+          return;
+        }
+        setProgress("");
+      } else {
+        expanded.push(f);
+      }
+    }
+
+    if (!expanded.length) { setError("No supported dataset files found."); return; }
+    if (expanded.length === 1) {
       setQueue([]);
-      await prepare(arr[0]);
+      await prepare(expanded[0]);
       return;
     }
     clearTable();
     setDraft(undefined);
     setSource(undefined);
     setSheets([]);
-    setError("");
-    for (const f of arr) {
-      if (!f.size) { setError(`"${f.name}" is empty.`); return; }
-      if (f.size > 250 * 1024 * 1024) { setError(`"${f.name}" exceeds the 250 MB browser limit.`); return; }
-      if (!supportedExts.test(f.name)) { setError(`Unsupported file type: "${f.name}".`); return; }
-    }
-    setQueue(arr);
+    setCompatReport(undefined);
+    setQueue(expanded);
   }
 
   async function prepare(file: File, sheet?: WorkbookSheet, customOpts?: ImportOptions, preserveSheets = false) {
@@ -121,14 +153,15 @@ export function ImportData() {
     const ac = new AbortController();
     abortRef.current = ac;
     clearTable();
-    setDraft(undefined); setError(""); setSource(file); setDetected({});
+    setDraft(undefined); setError(""); setNotice(""); setSource(file); setDetected({}); setCompatReport(undefined);
     if (!sheet && !preserveSheets) {
       setSheets([]);
       setSelectedSheets([]);
       setDescription("");
+      setEditPdfGrid(false);
     }
-    const activeOpts = customOpts ?? (preserveSheets ? options : { delimiter: "auto", encoding: "auto", headerRow: 1 });
-    if (!preserveSheets && !customOpts) setOptions(activeOpts);
+    const activeOpts = customOpts ?? (preserveSheets ? options : { delimiter: "auto", encoding: "auto", headerRow: 1, jsonArrayMode: "stringify" });
+    if (!preserveSheets && !customOpts) { setOptions(activeOpts); setAdvancedOpen(false); }
 
     setProgress("Validating file…");
     try {
@@ -153,7 +186,8 @@ export function ImportData() {
         (activeOpts.delimiter && activeOpts.delimiter !== "auto") ||
         (activeOpts.encoding && activeOpts.encoding !== "auto") ||
         (activeOpts.headerRow !== undefined && activeOpts.headerRow !== 1) ||
-        activeOpts.startRow || activeOpts.maxRows || activeOpts.colStart || activeOpts.colEnd,
+        activeOpts.startRow || activeOpts.maxRows || activeOpts.colStart || activeOpts.colEnd ||
+        (activeOpts.jsonArrayMode && activeOpts.jsonArrayMode !== "stringify"),
       );
       const res = await engine.inspectWithMeta(file, sheet, hasCustom ? activeOpts : undefined);
       if (token !== generation.current || ac.signal.aborted) { await engine.discard(res.dataset.id); return; }
@@ -161,11 +195,39 @@ export function ImportData() {
       setDraft(res.dataset);
       setDetected(res.detected);
       syncConfigs(res.dataset);
+
+      if (replaceTargetId) {
+        const target = store.datasets.find(d => d.id === replaceTargetId);
+        if (target) {
+          const { checkSchemaCompatibility } = await import("@/lib/data/import-parsers");
+          setCompatReport(checkSchemaCompatibility(target.columns, res.dataset.columns));
+        }
+      }
     } catch (e) {
       if (token === generation.current && !ac.signal.aborted) setError(e instanceof Error ? e.message : String(e));
     } finally {
       if (token === generation.current) setProgress("");
       abortRef.current = null;
+    }
+  }
+
+  async function applyPdfCellEdit(rowIdx: number, colIdx: number, val: string) {
+    if (!draft?.sheet) return;
+    setSheets(prev => prev.map(s => {
+      if (s.sheet !== draft.sheet) return s;
+      const nextData = s.data.map((r, ri) => ri === rowIdx ? r.map((c, ci) => ci === colIdx ? val : c) : r);
+      return { ...s, data: nextData };
+    }));
+  }
+
+  async function commitEditedPdfSheet() {
+    if (!source || !draft?.sheet) return;
+    const editedSheet = sheets.find(s => s.sheet === draft.sheet);
+    if (editedSheet) {
+      const csvBytes = rowsToCsvBytes(editedSheet.data);
+      const cleanName = source.name.replace(/\.pdf$/i, ".csv");
+      await prepare(new File([new Uint8Array(csvBytes)], cleanName, { type: "text/csv" }), undefined, options, false);
+      setEditPdfGrid(false);
     }
   }
 
@@ -182,9 +244,38 @@ export function ImportData() {
         (options.delimiter && options.delimiter !== "auto") ||
         (options.encoding && options.encoding !== "auto") ||
         (options.headerRow !== undefined && options.headerRow !== 1) ||
-        options.startRow || options.maxRows || options.colStart || options.colEnd,
+        options.startRow || options.maxRows || options.colStart || options.colEnd ||
+        (options.jsonArrayMode && options.jsonArrayMode !== "stringify"),
       );
       const schemaEdited = configs.some(c => !c.include || c.name.trim() !== c.source || c.type !== draft.columns.find(col => col.name === c.source)?.type);
+
+      if (replaceTargetId) {
+        if (compatReport && !compatReport.compatible && !confirm(`New file is missing ${compatReport.missingColumns.length} column(s). Replace source anyway?`)) {
+          setProgress(""); return;
+        }
+        let fileToStore = source;
+        let meta = draft;
+        if (schemaEdited || hasCustom) {
+          fileToStore = await engine.materializeConfigured(draft, configs);
+          meta = await engine.inspect(fileToStore);
+        }
+        await engine.discard(draft.id);
+        await engine.discard(replaceTargetId).catch(() => {});
+        owned.current = undefined;
+        await replaceDatasetFile(replaceTargetId, {
+          format: meta.format,
+          sheet: meta.sheet,
+          columns: meta.columns,
+          rowCount: meta.rowCount,
+          fingerprint: draft.fingerprint,
+          workbookName: draft.workbookName,
+          description: desc ?? store.datasets.find(d => d.id === replaceTargetId)?.description,
+        }, fileToStore);
+        await store.select(replaceTargetId);
+        setReplaceTargetId("");
+        router.push("/workspace/data-preview");
+        return;
+      }
 
       if (sheets.length > 1 && selectedSheets.length > 1) {
         for (let i = 0; i < selectedSheets.length; i++) {
@@ -197,7 +288,7 @@ export function ImportData() {
           try {
             const subFile = await engine.materializeConfigured(sub, sub.columns.map(c => ({ source: c.name, name: c.name, type: c.type, include: true })));
             const finalSub = await engine.inspect(subFile);
-            await store.save({ ...finalSub, name: `${finalName.replace(/\.[^.]+$/, "")} · ${sheetName}`, sheet: sheetName, description: desc }, subFile);
+            await store.save({ ...finalSub, name: `${finalName.replace(/\.[^.]+$/, "")} · ${sheetName}`, sheet: sheetName, workbookName: source.name, description: desc }, subFile);
             await engine.discard(sub.id);
           } catch (err) {
             await engine.discard(sub.id).catch(() => {});
@@ -215,7 +306,7 @@ export function ImportData() {
         const finalDataset = await engine.inspect(preparedFile);
         await engine.discard(draft.id);
         owned.current = undefined;
-        await store.save({ ...finalDataset, name: finalName, sheet: draft.sheet, description: desc }, preparedFile);
+        await store.save({ ...finalDataset, name: finalName, sheet: draft.sheet, workbookName: draft.workbookName, fingerprint: draft.fingerprint, description: desc }, preparedFile);
       } else {
         await store.save({ ...draft, name: finalName, description: desc }, source);
         owned.current = undefined;
@@ -247,6 +338,30 @@ export function ImportData() {
     finally { abortRef.current = null; }
   }
 
+  async function saveTemplate() {
+    const label = templateName.trim();
+    if (!label) { setError("Enter a template name."); return; }
+    const tpl: ImportTemplate = { id: crypto.randomUUID(), name: label, ...options };
+    await store.updateProject(p => ({ importTemplates: [...(p.importTemplates ?? []).filter(t => t.name !== label), tpl] }));
+    setTemplateName("");
+    setNotice(`Saved import template "${label}".`);
+  }
+
+  async function applyTemplate(tpl: ImportTemplate) {
+    const next: ImportOptions = {
+      delimiter: tpl.delimiter ?? "auto",
+      encoding: tpl.encoding ?? "auto",
+      headerRow: tpl.headerRow ?? 1,
+      startRow: tpl.startRow,
+      maxRows: tpl.maxRows,
+      colStart: tpl.colStart,
+      colEnd: tpl.colEnd,
+      jsonArrayMode: tpl.jsonArrayMode ?? "stringify",
+    };
+    setOptions(next);
+    if (source) await prepare(source, activeSheet, next, true);
+  }
+
   async function previewPasted() {
     if (!pasteText.trim()) { setError("Paste CSV, TSV, JSON, or XML data first."); return; }
     const { detectPastedFormat } = await import("@/lib/data/import-parsers");
@@ -261,7 +376,7 @@ export function ImportData() {
     if (!blankCols.length) { setError("Add at least one column."); return; }
     setError(""); setProgress("Creating table locally…");
     try {
-      const { rowsToCsvBytes, dedupeHeaders } = await import("@/lib/data/import-parsers");
+      const { dedupeHeaders } = await import("@/lib/data/import-parsers");
       const headers = dedupeHeaders(blankCols.map(c => c.name));
       const nonEmpty = blankRows.filter(r => r.some(cell => cell.trim() !== ""));
       if (!nonEmpty.length) throw new Error("Enter at least one non-empty row in your table.");
@@ -297,6 +412,37 @@ export function ImportData() {
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); setProgress(""); }
   }
 
+  async function importRetailMultiProject() {
+    setError(""); setProgress("Loading Retail Multi-Table Project (4 files)…");
+    try {
+      const engine = await import("@/lib/data/engine");
+      const files = [
+        { url: "/samples/retail-project/January_Sales.xlsx", name: "January_Sales.xlsx" },
+        { url: "/samples/retail-project/February_Sales.xlsx", name: "February_Sales.xlsx" },
+        { url: "/samples/retail-project/Customers.xlsx", name: "Customers.xlsx", allSheets: true },
+        { url: "/samples/retail-project/Products.csv", name: "Products.csv" },
+      ];
+      for (const spec of files) {
+        const res = await fetch(spec.url);
+        if (!res.ok) throw new Error(`Missing ${spec.name}`);
+        const f = new File([await res.blob()], spec.name);
+        const ext = spec.name.split(".").pop()!.toLowerCase();
+        if (ext === "xlsx") {
+          const sheetsList = await engine.workbook(f, "xlsx");
+          const targetSheets = spec.allSheets ? sheetsList : [sheetsList[0]];
+          for (const sh of targetSheets) {
+            const ds = await engine.inspect(f, sh);
+            await store.save({ ...ds, name: targetSheets.length > 1 ? `${spec.name.replace(/\.xlsx$/i, "")} · ${sh.sheet}` : spec.name }, f);
+          }
+        } else {
+          const ds = await engine.inspect(f);
+          await store.save(ds, f);
+        }
+      }
+      router.push("/workspace/data-preview");
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); setProgress(""); }
+  }
+
   async function runCombinePreview() {
     const left = store.datasets.find(d => d.id === leftId);
     const right = store.datasets.find(d => d.id === rightId);
@@ -317,7 +463,7 @@ export function ImportData() {
     try {
       const { materializeCombine } = await import("@/lib/data/combine");
       const { file, dataset } = await materializeCombine(left, right, combineMode, leftKey || left.columns[0]?.name, rightKey || right.columns[0]?.name, combineName);
-      await store.save(dataset, file);
+      await store.save({ ...dataset, isDerived: true, dependsOn: [left.id, right.id] }, file);
       router.push("/workspace/data-preview");
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); setProgress(""); }
   }
@@ -326,15 +472,19 @@ export function ImportData() {
   const ext = source?.name.split(".").pop()?.toLowerCase() ?? "";
   const isTabularSheet = ["xlsx", "ods", "xml", "pdf"].includes(ext);
   const isDelimited = ["csv", "tsv", "txt"].includes(ext);
+  const isJson = ["json", "jsonl", "ndjson"].includes(ext);
   const activeSheet = sheets.find(s => s.sheet === draft?.sheet);
+  const duplicateMatch = draft?.fingerprint ? store.datasets.find(d => d.fingerprint === draft.fingerprint && d.id !== replaceTargetId) : undefined;
   const categories = ["All", ...Array.from(new Set(sampleCatalog.map(s => s.category)))];
   const visibleSamples = sampleCat === "All" ? sampleCatalog : sampleCatalog.filter(s => s.category === sampleCat);
   const leftDs = store.datasets.find(d => d.id === leftId) ?? store.datasets[0];
   const rightDs = store.datasets.find(d => d.id === rightId) ?? store.datasets[1] ?? store.datasets[0];
+  const templates = store.project?.importTemplates ?? [];
+  const history = store.project?.importHistory ?? [];
 
   return <>
     <h1>Import Data</h1>
-    <p className="ws-description">Bring local files, pasted data, blank tables, or curated samples into Cleanlytics — 100% inside your browser.</p>
+    <p className="ws-description">Bring local files, folders, ZIPs, pasted data, blank tables, or sample datasets into Cleanlytics — 100% inside your browser.</p>
 
     <div className="ws-tabs" role="tablist" aria-label="Import sources">
       {([
@@ -344,11 +494,18 @@ export function ImportData() {
         ["samples", `Sample Datasets (${sampleCatalog.length})`],
         ["combine", "Combine Datasets"],
       ] as [ImportTab, string][]).map(([id, label]) => (
-        <button key={id} role="tab" className="ws-tab" aria-selected={tab === id} onClick={() => { setTab(id); setError(""); }}>{label}</button>
+        <button key={id} role="tab" className="ws-tab" aria-selected={tab === id} onClick={() => { setTab(id); setError(""); setNotice(""); }}>{label}</button>
       ))}
     </div>
 
     {tab === "upload" && <>
+      {replaceTargetId && (
+        <div className="ws-bar" style={{ background: "var(--tint)", marginTop: 12, borderRadius: 8 }}>
+          <span>Replacing source for <strong>{store.datasets.find(d => d.id === replaceTargetId)?.name ?? replaceTargetId}</strong></span>
+          <button className="ws-tool" onClick={() => { setReplaceTargetId(""); setCompatReport(undefined); }}>Cancel replace</button>
+        </div>
+      )}
+
       <section className="ws-empty ws-drop" data-drag={drag}
         onDragOver={e => { e.preventDefault(); setDrag(true); }}
         onDragLeave={() => setDrag(false)}
@@ -357,10 +514,24 @@ export function ImportData() {
         <h2>Drop files here or browse your device</h2>
         <p>Step 1: Select file(s) · Step 2: Auto-detect &amp; preview · Step 3: Import to Data Preview</p>
         <input hidden multiple ref={picker} type="file"
-          accept=".csv,.tsv,.txt,.json,.jsonl,.ndjson,.parquet,.xlsx,.ods,.xml,.pdf"
+          accept=".csv,.tsv,.txt,.json,.jsonl,.ndjson,.parquet,.xlsx,.ods,.xml,.pdf,.zip"
           onChange={e => { if (e.target.files?.length) void handleSelection(e.target.files); e.target.value = ""; }} />
         <div>
           <button className="ws-primary" disabled={busy} onClick={() => picker.current?.click()}>Choose file</button>
+          <button className="ws-tool" disabled={busy} onClick={() => {
+            const input = document.createElement("input");
+            input.type = "file";
+            input.multiple = true;
+            if (!("webkitdirectory" in input)) {
+              setError("Folder import is not supported in this browser; select multiple files or a ZIP archive instead.");
+              return;
+            }
+            input.setAttribute("webkitdirectory", "");
+            input.onchange = () => {
+              if (input.files?.length) void handleSelection(input.files);
+            };
+            input.click();
+          }}>Browse folder</button>
           <button className="ws-tool" disabled={busy} onClick={async () => {
             setProgress("Opening sample…");
             try {
@@ -409,6 +580,32 @@ export function ImportData() {
             <span className="ws-badge ws-badge-ok">Auto-detected</span>
           </div>
 
+          {duplicateMatch && (
+            <div className="ws-bar" role="status" style={{ background: "var(--tint)" }}>
+              <span>Duplicate file fingerprint detected: matches <strong>{duplicateMatch.name}</strong>.</span>
+              <div className="ws-bar-group">
+                <button className="ws-tool" onClick={() => { void store.select(duplicateMatch.id).then(() => router.push("/workspace/data-preview")); }}>Open existing</button>
+                <button className="ws-tool" onClick={() => {
+                  setReplaceTargetId(duplicateMatch.id);
+                  if (draft) {
+                    void import("@/lib/data/import-parsers").then(({ checkSchemaCompatibility }) =>
+                      setCompatReport(checkSchemaCompatibility(duplicateMatch.columns, draft.columns)));
+                  }
+                }}>Replace existing</button>
+              </div>
+            </div>
+          )}
+
+          {compatReport && (
+            <div className="ws-bar" role="status">
+              <span>
+                Schema check: {compatReport.compatible ? "Compatible" : `Missing ${compatReport.missingColumns.join(", ")}`}
+                {compatReport.addedColumns.length > 0 && ` · Added: ${compatReport.addedColumns.join(", ")}`}
+                {compatReport.typeChanges.length > 0 && ` · Type changes: ${compatReport.typeChanges.map(t => `${t.name} (${t.from}→${t.to})`).join(", ")}`}
+              </span>
+            </div>
+          )}
+
           <fieldset disabled={busy}>
             <legend>Dataset identity</legend>
             <label>Dataset name<input value={datasetName} onChange={e => setDatasetName(e.target.value)} /></label>
@@ -420,9 +617,32 @@ export function ImportData() {
                 </select>
               </label>
             )}
+            {ext === "pdf" && activeSheet && (
+              <button type="button" onClick={() => setEditPdfGrid(v => !v)}>{editPdfGrid ? "Hide PDF cell editor" : "Inspect & edit PDF table"}</button>
+            )}
           </fieldset>
 
-          <details>
+          {ext === "pdf" && editPdfGrid && activeSheet && (
+            <div style={{ padding: "0 1rem 1rem" }}>
+              <p>Digitally generated PDF table extraction. Inspect or correct cells below before importing:</p>
+              <div className="ws-grid-scroll">
+                <table>
+                  <tbody>
+                    {activeSheet.data.slice(0, 40).map((row, rIdx) => (
+                      <tr key={rIdx}>
+                        {row.map((cell, cIdx) => (
+                          <td key={cIdx}><input aria-label={`PDF R${rIdx + 1}C${cIdx + 1}`} value={String(cell ?? "")} onChange={e => void applyPdfCellEdit(rIdx, cIdx, e.target.value)} /></td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <button className="ws-tool" style={{ marginTop: 8 }} onClick={() => void commitEditedPdfSheet()}>Apply PDF edits to preview</button>
+            </div>
+          )}
+
+          <details open={advancedOpen} onToggle={e => setAdvancedOpen((e.currentTarget as HTMLDetailsElement).open)}>
             <summary>Advanced import options (collapsed by default)</summary>
             {sheets.length > 1 && (
               <fieldset disabled={busy}>
@@ -437,9 +657,16 @@ export function ImportData() {
               </fieldset>
             )}
 
-            {(isDelimited || isTabularSheet) && (
+            {(isDelimited || isTabularSheet || isJson) && (
               <fieldset disabled={busy}>
                 <legend>Parsing, header &amp; range options</legend>
+                {isJson && (
+                  <label>Nested JSON arrays<select value={options.jsonArrayMode ?? "stringify"}
+                    onChange={e => setOptions({ ...options, jsonArrayMode: e.target.value as "stringify" | "expand" })}>
+                    <option value="stringify">Keep as JSON text</option>
+                    <option value="expand">Expand arrays into rows</option>
+                  </select></label>
+                )}
                 {isDelimited && <>
                   <label>Delimiter<select value={options.delimiter ?? "auto"}
                     onChange={e => setOptions({ ...options, delimiter: e.target.value as ImportOptions["delimiter"] })}>
@@ -457,12 +684,14 @@ export function ImportData() {
                     <option value="utf-16le">UTF-16 LE</option>
                   </select></label>
                 </>}
-                <label>Header row (0 = none)<input type="number" min={0} max={100} value={options.headerRow ?? 1}
-                  onChange={e => setOptions({ ...options, headerRow: Math.max(0, Number(e.target.value)) })} /></label>
-                <label>Start data row<input type="number" min={1} placeholder="Auto" value={options.startRow ?? ""}
-                  onChange={e => setOptions({ ...options, startRow: e.target.value ? Number(e.target.value) : undefined })} /></label>
-                <label>Max rows<input type="number" min={1} placeholder="All" value={options.maxRows ?? ""}
-                  onChange={e => setOptions({ ...options, maxRows: e.target.value ? Number(e.target.value) : undefined })} /></label>
+                {!isJson && <>
+                  <label>Header row (0 = none)<input type="number" min={0} max={100} value={options.headerRow ?? 1}
+                    onChange={e => setOptions({ ...options, headerRow: Math.max(0, Number(e.target.value)) })} /></label>
+                  <label>Start data row<input type="number" min={1} placeholder="Auto" value={options.startRow ?? ""}
+                    onChange={e => setOptions({ ...options, startRow: e.target.value ? Number(e.target.value) : undefined })} /></label>
+                  <label>Max rows<input type="number" min={1} placeholder="All" value={options.maxRows ?? ""}
+                    onChange={e => setOptions({ ...options, maxRows: e.target.value ? Number(e.target.value) : undefined })} /></label>
+                </>}
                 {isTabularSheet && <>
                   <label>Start col<input type="number" min={1} placeholder="1" value={options.colStart ?? ""}
                     onChange={e => setOptions({ ...options, colStart: e.target.value ? Number(e.target.value) : undefined })} /></label>
@@ -472,6 +701,18 @@ export function ImportData() {
                 <button onClick={() => void prepare(source, activeSheet, options, true)}>Re-detect with options</button>
               </fieldset>
             )}
+
+            <fieldset disabled={busy}>
+              <legend>Import templates</legend>
+              <input aria-label="Import template name" placeholder="Template name" value={templateName} onChange={e => setTemplateName(e.target.value)} />
+              <button type="button" onClick={() => void saveTemplate()}>Save template</button>
+              {templates.map(t => (
+                <span key={t.id} className="ws-col-chip">
+                  <button type="button" onClick={() => void applyTemplate(t)}>Apply {t.name}</button>
+                  <button type="button" aria-label={`Delete template ${t.name}`} onClick={() => void store.updateProject(p => ({ importTemplates: (p.importTemplates ?? []).filter(x => x.id !== t.id) }))}>×</button>
+                </span>
+              ))}
+            </fieldset>
 
             {configs.length > 0 && (
               <div className="ws-grid-scroll" style={{ margin: "0 1rem 1rem" }}>
@@ -494,6 +735,28 @@ export function ImportData() {
               </div>
             )}
           </details>
+        </section>
+      )}
+
+      {history.length > 0 && (
+        <section className="ws-panel ws-data ws-controls">
+          <h2>Recent imports</h2>
+          <div className="ws-queue">
+            {history.slice(0, 6).map(h => {
+              const stillExists = store.datasets.some(d => d.id === h.datasetId);
+              return (
+                <div key={h.id} className="ws-queue-item">
+                  <span><strong>{h.datasetName}</strong> · {h.format.toUpperCase()} · {h.rows.toLocaleString()} × {h.columns} · {new Date(h.importedAt).toLocaleString()}</span>
+                  {stillExists && (
+                    <div className="ws-bar-group">
+                      <button className="ws-tool" onClick={() => { void store.select(h.datasetId).then(() => router.push("/workspace/data-preview")); }}>Open</button>
+                      <button className="ws-tool" onClick={() => { setReplaceTargetId(h.datasetId); picker.current?.click(); }}>Replace source</button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </section>
       )}
     </>}
@@ -563,6 +826,13 @@ export function ImportData() {
 
     {tab === "samples" && (
       <section className="ws-panel ws-data ws-controls">
+        <div className="ws-bar" style={{ background: "var(--tint)" }}>
+          <div>
+            <strong>Multi-Table Retail Project</strong>
+            <p>Imports 4 related tables (<code>January_Sales.xlsx</code>, <code>February_Sales.xlsx</code>, <code>Customers.xlsx</code> [2 sheets], <code>Products.csv</code>) for Append, Join &amp; Data Modeling.</p>
+          </div>
+          <button className="ws-primary" disabled={busy} onClick={() => void importRetailMultiProject()}>Import multi-table retail project</button>
+        </div>
         <div className="ws-bar">
           <div>
             <h2 style={{ border: 0, padding: 0 }}>Curated Sample Datasets</h2>
@@ -642,11 +912,12 @@ export function ImportData() {
     )}
 
     {progress && <p role="status"><progress /> {progress} <button className="ws-tool" onClick={cancelWork}>Cancel</button></p>}
+    {notice && <p role="status">{notice}</p>}
     {error && <p className="ws-data-error" role="alert">{error}</p>}
     {tab === "upload" && draft && <>
       <DataGrid key={draft.id} data={draft} sample />
       <button disabled={busy || (sheets.length > 1 && selectedSheets.length === 0)} className="ws-primary" onClick={save}>
-        {sheets.length > 1 && selectedSheets.length > 1 ? `Import ${selectedSheets.length} worksheets` : "Import dataset"}
+        {replaceTargetId ? "Confirm source replacement" : sheets.length > 1 && selectedSheets.length > 1 ? `Import ${selectedSheets.length} worksheets` : "Import dataset"}
       </button>
     </>}
   </>;

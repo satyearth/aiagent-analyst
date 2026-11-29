@@ -158,7 +158,54 @@ export async function verifyAllImports(page, base, commit) {
   await page.getByRole("cell", { name: "99", exact: true }).waitFor();
   console.log("Combine Datasets inner join passed");
 
-  // 10. Malicious XML (XXE DOCTYPE), malformed XML, corrupt ODS, PDF without tables
+  // 10. Nested JSON flattening (stringify + expand) & ZIP archive import & Duplicate fingerprint & Template & Replace Source
+  await openImport();
+  const nestedJson = JSON.stringify([
+    { id: 1, customer: { name: "Ada", city: "NYC" }, tags: ["vip", "retail"] },
+    { id: 2, customer: { name: "Bea", city: "SF" }, tags: ["smb"] },
+  ]);
+  await page.locator("input[type=file]").setInputFiles({ name: "nested.json", mimeType: "application/json", buffer: Buffer.from(nestedJson) });
+  await page.getByText(/Advanced import options/).click();
+  await page.getByLabel("Nested JSON arrays").selectOption("expand");
+  await button("Re-detect with options").click();
+  await page.getByText(/3 rows × 4 columns/).waitFor();
+  await page.getByLabel("Import template name").fill("ExpandJSON");
+  await button("Save template").click();
+  await page.getByText(/Saved import template/).waitFor();
+  await commit();
+  await page.getByRole("cell", { name: "vip", exact: true }).waitFor();
+  await page.getByRole("cell", { name: "retail", exact: true }).waitFor();
+
+  // Duplicate file fingerprint detection + Replace source
+  await openImport();
+  await page.locator("input[type=file]").setInputFiles({ name: "nested_copy.json", mimeType: "application/json", buffer: Buffer.from(nestedJson) });
+  await page.getByText(/Duplicate file fingerprint detected/).waitFor();
+  await button("Replace existing").click();
+  await page.getByText(/Schema check:/).waitFor();
+  await button("Confirm source replacement").click();
+  await page.waitForURL("**/data-preview");
+  await page.getByRole("cell", { name: "Ada", exact: true }).first().waitFor();
+
+  // ZIP archive import containing two datasets
+  const zipBuf = Buffer.from(zipSync({
+    "folder/z1.csv": strToU8("k,v\nZ1,100\n"),
+    "folder/z2.tsv": strToU8("k\tw\nZ2\t200\n"),
+  }));
+  await openImport();
+  await page.locator("input[type=file]").setInputFiles({ name: "bundle.zip", mimeType: "application/zip", buffer: zipBuf });
+  await button("Import 2 files").click();
+  await page.waitForURL("**/data-preview");
+  await page.getByRole("cell", { name: "200", exact: true }).waitFor();
+
+  // Multi-Table Retail Project one-click import
+  await openImport();
+  await page.getByRole("tab", { name: /Sample Datasets/ }).click();
+  await button("Import multi-table retail project").click();
+  await page.waitForURL("**/data-preview");
+  await page.getByRole("cell", { name: "PRD-01", exact: true }).waitFor();
+  console.log("Nested JSON expand, template, fingerprint duplicate, replace source, ZIP archive and multi-table retail project passed");
+
+  // 11. Malicious XML (XXE DOCTYPE), malformed XML, corrupt ODS, PDF without tables
   for (const [name, buf] of [
     ["xxe.xml", Buffer.from('<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY x SYSTEM "file:///etc/passwd">]><r><row><a>1</a></row></r>')],
     ["bad.xml", Buffer.from("<r><unclosed>")],

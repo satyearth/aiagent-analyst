@@ -366,3 +366,139 @@ export function detectPastedFormat(raw: string): "json" | "xml" | "csv" {
   if (trimmed.startsWith("[") || trimmed.startsWith("{")) return "json";
   return "csv";
 }
+
+export async function computeFileFingerprint(blob: Blob): Promise<string> {
+  const slice = await blob.slice(0, 64 * 1024 * 1024).arrayBuffer();
+  if (typeof crypto !== "undefined" && crypto.subtle) {
+    const hash = await crypto.subtle.digest("SHA-256", slice);
+    const hex = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+    return `${hex}:${blob.size}`;
+  }
+  return `size:${blob.size}`;
+}
+
+const innerSupported = /\.(csv|tsv|txt|json|jsonl|ndjson|parquet|xlsx|ods|xml|pdf)$/i;
+
+export async function extractZipDatasetFiles(blob: Blob): Promise<File[]> {
+  let entries: Record<string, Uint8Array>;
+  try {
+    let total = 0;
+    entries = unzipSync(new Uint8Array(await blob.arrayBuffer()), {
+      filter(info) {
+        total += info.originalSize;
+        if (total > 512 * 1024 * 1024) throw new Error("ZIP archive exceeds the 512 MB uncompressed safety limit.");
+        return info.originalSize > 0 && !info.name.startsWith("__MACOSX/") && !info.name.split("/").some(seg => seg.startsWith("._"));
+      },
+    });
+  } catch (e) {
+    throw new Error(e instanceof Error && e.message.includes("512 MB") ? e.message : "Invalid or corrupted ZIP archive.");
+  }
+
+  const out: File[] = [];
+  for (const [entryPath, bytes] of Object.entries(entries)) {
+    if (entryPath.includes("..") || entryPath.startsWith("/") || entryPath.startsWith("\\")) {
+      throw new Error("Blocked unsafe archive entry path.");
+    }
+    const baseName = entryPath.split("/").pop() || entryPath;
+    if (!innerSupported.test(baseName)) continue;
+    out.push(new File([new Uint8Array(bytes)], baseName, { type: "application/octet-stream" }));
+  }
+  if (!out.length) throw new Error("No supported dataset files found inside this ZIP archive.");
+  return out;
+}
+
+function flattenObject(obj: unknown, prefix = "", arrayMode: "stringify" | "expand" = "stringify"): Record<string, CellValue>[] {
+  if (obj === null || typeof obj !== "object" || Array.isArray(obj)) {
+    return [{ [prefix || "value"]: obj === undefined ? null : Array.isArray(obj) ? JSON.stringify(obj) : (obj as CellValue) }];
+  }
+  let rows: Record<string, CellValue>[] = [{}];
+  for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+    const key = prefix ? `${prefix}.${k}` : k;
+    if (Array.isArray(v)) {
+      if (arrayMode === "expand" && v.length > 0) {
+        const next: Record<string, CellValue>[] = [];
+        for (const base of rows) {
+          for (const item of v) {
+            if (item && typeof item === "object" && !Array.isArray(item)) {
+              for (const sub of flattenObject(item, key, arrayMode)) next.push({ ...base, ...sub });
+            } else {
+              next.push({ ...base, [key]: item === undefined ? null : (item as CellValue) });
+            }
+          }
+        }
+        rows = next;
+      } else {
+        rows = rows.map(r => ({ ...r, [key]: JSON.stringify(v) }));
+      }
+    } else if (v && typeof v === "object" && !(v instanceof Date)) {
+      const subRows = flattenObject(v, key, arrayMode);
+      const next: Record<string, CellValue>[] = [];
+      for (const base of rows) {
+        for (const sub of subRows) next.push({ ...base, ...sub });
+      }
+      rows = next;
+    } else {
+      rows = rows.map(r => ({ ...r, [key]: v === undefined ? null : (v as CellValue) }));
+    }
+    if (rows.length > 250_000) throw new Error("Expanded JSON exceeds 250,000 rows.");
+  }
+  return rows;
+}
+
+export function flattenJsonToCsvBytes(rawText: string, arrayMode: "stringify" | "expand" = "stringify"): { bytes: Uint8Array; hasNested: boolean } {
+  const trimmed = rawText.trim();
+  if (!trimmed) throw new Error("JSON file is empty.");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    // Try JSONL / NDJSON line-by-line
+    const lines = trimmed.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    if (!lines.length) throw new Error("Invalid JSON syntax.");
+    try {
+      parsed = lines.map(l => JSON.parse(l));
+    } catch {
+      throw new Error("Invalid JSON or JSONL syntax.");
+    }
+  }
+
+  let items: unknown[];
+  if (Array.isArray(parsed)) items = parsed;
+  else if (parsed && typeof parsed === "object") {
+    const obj = parsed as Record<string, unknown>;
+    const candidate = ["data", "rows", "items", "records"].find(k => Array.isArray(obj[k]));
+    items = candidate ? (obj[candidate] as unknown[]) : [obj];
+  } else {
+    throw new Error("JSON must contain an object or array of records.");
+  }
+
+  if (!items.length) throw new Error("No records found inside JSON.");
+  const hasNested = items.some(it =>
+    it && typeof it === "object" && Object.values(it as Record<string, unknown>).some(v => v && typeof v === "object"),
+  );
+  const flatRows = items.flatMap(it => flattenObject(it, "", arrayMode));
+  const rawKeys = Array.from(new Set(flatRows.flatMap(r => Object.keys(r))));
+  if (!rawKeys.length) throw new Error("No tabular columns found inside JSON.");
+  const headers = dedupeHeaders(rawKeys);
+  const csvRows: CellValue[][] = [headers, ...flatRows.map(r => rawKeys.map(k => r[k] ?? null))];
+  return { bytes: rowsToCsvBytes(csvRows), hasNested };
+}
+
+export function checkSchemaCompatibility(
+  previous: { name: string; type: string }[],
+  next: { name: string; type: string }[],
+) {
+  const prevMap = new Map(previous.map(c => [c.name, c.type]));
+  const nextMap = new Map(next.map(c => [c.name, c.type]));
+  const missingColumns = previous.filter(c => !nextMap.has(c.name)).map(c => c.name);
+  const addedColumns = next.filter(c => !prevMap.has(c.name)).map(c => c.name);
+  const typeChanges = previous
+    .filter(c => nextMap.has(c.name) && nextMap.get(c.name) !== c.type)
+    .map(c => ({ name: c.name, from: c.type, to: nextMap.get(c.name)! }));
+  return {
+    compatible: missingColumns.length === 0,
+    missingColumns,
+    addedColumns,
+    typeChanges,
+  };
+}
