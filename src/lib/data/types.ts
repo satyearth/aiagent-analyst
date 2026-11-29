@@ -35,6 +35,7 @@ export interface ColumnProfileSummary {
   avgLen?: number | null;
   maxLen?: number | null;
   dateFormat?: string | null;
+  piiCount?: number;
   piiHints?: string[];
   topValues?: { value: string; count: number }[];
   histogram?: { bin: string; count: number }[];

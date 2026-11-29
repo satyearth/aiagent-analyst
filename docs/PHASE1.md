@@ -42,12 +42,12 @@
 ---
 
 ## Milestone 3 — Module 3: Automatic Data Profiling
-- [ ] Dedicated `/workspace/data-profiling` module auto-running read-only DuckDB profiling on active dataset (cached per immutable version) *(P0)*
-- [ ] Dataset-level metrics: rows, columns, missing/nulls, empty rows/cols, exact duplicates, fuzzy duplicate candidates (exact vs sampled indicator), invalid values, mixed types, inconsistent formats, whitespace, outliers, distinct counts, primary key candidates, transparent quality score & recommendations *(P0/P1)*
-- [ ] Column-level metrics (type-appropriate): valid/invalid/empty %, distinct, top frequencies, min/max, mean/median/mode, stddev/variance, quartiles/IQR, histograms, categorical bars, string lengths, date range & format detection, inconsistent categories, outliers *(P0)*
-- [ ] User-defined quality validation rules (required, numeric range, allowed categories, unique key, regex format, cross-column, date consistency) *(P2)*
-- [ ] Local PII/sensitive data detection (email, phone, PAN, Aadhaar, card-like patterns) with explicit false-positive limitations *(P2)*
-- [ ] Before-and-after quality comparison & read-only consent workflow (review affected records, select/ignore, unselected by default) + Continue to Cleaning Studio *(P0)*
+- [x] Dedicated `/workspace/data-profiling` module auto-running read-only DuckDB profiling on active dataset (cached per immutable version) *(P0)*
+- [x] Dataset-level metrics: rows, columns, missing/nulls, empty rows/cols, exact duplicates, fuzzy duplicate candidates (exact vs sampled indicator), invalid values, mixed types, inconsistent formats, whitespace, outliers, distinct counts, primary key candidates, transparent quality score & recommendations *(P0/P1)*
+- [x] Column-level metrics (type-appropriate): valid/invalid/empty %, distinct, top frequencies, min/max, mean/median/mode, stddev/variance, quartiles/IQR, histograms, categorical bars, string lengths, date range & format detection, inconsistent categories, outliers *(P0)*
+- [x] User-defined quality validation rules (required, numeric range, allowed categories, unique key, regex format, cross-column, date consistency) *(P2)*
+- [x] Local PII/sensitive data detection (email, phone, PAN, Aadhaar, card-like patterns) with explicit false-positive limitations *(P2)*
+- [x] Before-and-after quality comparison & read-only consent workflow (review affected records, select/ignore, unselected by default) + Continue to Cleaning Studio *(P0)*
 
 ---
 

@@ -55,6 +55,8 @@ try {
     await (await import("./import-full.mjs")).verifyAllImports(page,base,commit);
   } else if (process.argv.includes("--phase1-preview")) {
     await (await import("./phase1-preview.mjs")).verifyPhase1Preview(page,base,commit);
+  } else if (process.argv.includes("--phase1-profiling")) {
+    await (await import("./phase1-profiling.mjs")).verifyPhase1Profiling(page,base,commit);
   } else if (process.argv.includes("--upgrade")) {
     await (await import("./upgrade.mjs")).verifyUpgrade(page,base,commit);
   } else if (process.argv.includes("--delivery")) {
