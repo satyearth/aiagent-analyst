@@ -97,12 +97,16 @@ export async function verifyUpgrade(page, base) {
   // 5. SQL Editor schema chip & Add to dashboard + Smart Assistant prompt chip
   await page.goto(base + "/workspace/sql-editor");
   await page.getByLabel("SQL query").fill("SELECT ");
-  await page.getByText(/Schema explorer/).click();
+  await page.getByLabel("SQL query").press("End");
+  await page.getByText(/Schema explorer · dataset/).click();
   await page.getByRole("button", { name: /Region/ }).first().click();
-  const afterChip = await page.getByLabel("SQL query").inputValue();
+  const afterChip = await page.getByLabel("SQL query").textContent();
+  assert.equal(afterChip.trim(), 'SELECT "Region"');
   await page.getByLabel("SQL query").fill(afterChip + ", COUNT(*) AS n FROM dataset GROUP BY " + afterChip.slice(7));
   await button("Run query").click();
-  await page.getByText(/rows returned/).waitFor();
+  await page.getByText(/rows returned/).or(page.locator("main [role=alert]")).first().waitFor();
+  const sqlError=page.locator("main [role=alert]");
+  if(await sqlError.count())throw new Error(await sqlError.innerText());
   await button("Add to dashboard").click();
   await page.getByText(/Query chart added to Dashboard Builder/).waitFor();
 

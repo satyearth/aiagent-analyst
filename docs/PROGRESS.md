@@ -204,3 +204,7 @@ All six Module 7 suites, the four Phase 1 suites, BI and upgrade passed in Edge 
 Advanced techniques now save named field mappings, method parameters and filters in IndexedDB. Named analyses also restore grouped presentation, descriptive percentile and weight, dataset comparison baselines and related-table selections. Group selections can cross-filter peer analytics views. Time-series insights show the groups behind large additive changes and year-over-year comparisons reject unequal date spans. The DatasetProvider ref cleanup keeps the existing refresh ordering guard and now passes ESLint without warnings.
 
 `npm run lint` and the 18-output production build passed. Edge and Chromium passed `--module7-technique-persistence`, `--module7-core` and `--module7-model` with external requests blocked. The restart test closed and relaunched the same persistent browser profile and verified settings, filters, recalculated results and cleaning-version isolation. Edge also passed the full advanced techniques fixture. Edge also passed `--phase1-workflow` after synchronizing the drag assertion with the existing position save, then verifying the exact position after reload.
+
+## Module 8 P0 — SQL Studio foundation
+
+CodeMirror, the project schema explorer, nested read-only DuckDB validation and the bounded results workspace extend the existing SQL route. The Edge Studio and BI fixtures passed, along with the production build and lint. See `docs/MODULE8.md` for the continued acceptance checklist.

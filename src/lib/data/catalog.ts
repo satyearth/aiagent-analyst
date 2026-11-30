@@ -44,8 +44,14 @@ export interface Dataset {
   columns: { name: string; type: string }[];
   rowCount: number;
 }
-export interface SavedQuery { id:string; name:string; sql:string }
-export interface QueryBook { saved:SavedQuery[]; history:string[] }
+export interface SavedQuery {
+  id:string; name:string; sql:string;
+  description?:string; tags?:string[]; folder?:string; favorite?:boolean;
+  versions?:{sql:string;at:number}[]; dependencies?:{id:string;version?:string}[];
+  parameters?:import("./studio-sql").Parameters;
+}
+export interface StudioHistory {id:string; sql:string; at:number; elapsed:number; status:"success"|"failure"|"cancelled"}
+export interface QueryBook { saved:SavedQuery[]; history:string[]; studioHistory?:StudioHistory[] }
 export const emptyBook:QueryBook={saved:[],history:[]};
 export interface Project {
   id: string;

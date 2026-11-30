@@ -18,14 +18,19 @@ async function csvSafeQuery(conn: Awaited<ReturnType<Awaited<ReturnType<typeof d
 export async function exportRows(data:Dataset,format:string,signal:AbortSignal,progress:(s:string)=>void,options?:PageOptions,statement?:string){
  await ensureTable(data);signal.throwIfAborted();
  const sql=statement?compileSelect(data,statement):options?"SELECT *"+previewSource(data,options).ordered:"SELECT * FROM "+table(data.id);
+ return exportTrustedQuery(sql,format,signal,progress);
+}
+
+// Callers must supply compiled SQL over registered local relations.
+export async function exportTrustedQuery(sql:string,format:string,signal:AbortSignal,progress:(s:string)=>void){
  const db=await database(),conn=await db.connect();
  const path="export-"+crypto.randomUUID()+"."+format;
  const cancel=()=>{void conn.cancelSent().catch(()=>{});};signal.addEventListener("abort",cancel);
  try{
    if(format==="xlsx")return await (await import("./xlsx")).workbookExport(conn,sql,signal,progress);
-   const formats:Record<string,string>={csv:"FORMAT CSV, HEADER true",json:"FORMAT JSON, ARRAY true",parquet:"FORMAT PARQUET"};
+   const formats:Record<string,string>={csv:"FORMAT CSV, HEADER true",tsv:"FORMAT CSV, HEADER true, DELIMITER E'\\t'",json:"FORMAT JSON, ARRAY true",parquet:"FORMAT PARQUET"};
    if(!Object.hasOwn(formats,format))throw new Error("Unsupported export format.");
-   const querySql = format === "csv" ? await csvSafeQuery(conn, sql) : sql;
+   const querySql = format === "csv" || format === "tsv" ? await csvSafeQuery(conn, sql) : sql;
    const stream=await conn.send(`COPY (${querySql}) TO ${literal(path)} (${formats[format]})`,true);
    for await(const batch of stream){signal.throwIfAborted();if(batch.numRows)progress("Finalizing download…");}
    signal.throwIfAborted();const bytes=await db.copyFileToBuffer(path);

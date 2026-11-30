@@ -16,9 +16,9 @@ const DatasetSchema = z.object({
   backend: z.enum(["opfs", "idb"]).optional(),
   bytes: z.number().int().nonnegative().optional(),
   queries: z.object({
-    saved: z.array(z.object({ id: z.string(), name: z.string(), sql: z.string() })),
+    saved: z.array(z.object({ id: z.string(), name: z.string(), sql: z.string() }).passthrough()),
     history: z.array(z.string()),
-  }).optional(),
+  }).passthrough().optional(),
   reports: z.array(z.object({
     id: z.string(),
     title: z.string(),

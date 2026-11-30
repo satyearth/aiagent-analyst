@@ -36,7 +36,7 @@ export async function verifyBI(page,base,commit){
     await sql.fill(invalid);await run();await page.locator("main [role=alert]").waitFor();
   }
   await page.reload();await page.getByText("Saved queries (1)").click();await page.getByRole("button",{name:"Regional sales"}).click();
-  assert.equal(await sql.inputValue(),statement);
+  assert.equal((await sql.innerText()).trim(),statement);
   await page.getByRole("button",{name:"Run query",exact:true}).evaluate(b=>{
     b.click();queueMicrotask(()=>[...document.querySelectorAll("button")].find(el=>el.textContent==="Cancel query").click());
   });
