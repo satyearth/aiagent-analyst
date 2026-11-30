@@ -19,6 +19,11 @@ export async function verifyAnalyticsCore(page,base,commit) {
   const values=await view().locator("tbody td").allTextContents();
   assert.equal(Number(values[headings.indexOf("Weighted average")]),3.2);
   assert.equal(Number(values[headings.indexOf("Range")]),6);
+  const value=name=>Number(values[headings.indexOf(name)]);
+  assert.equal(value("Mode"),0);assert.equal(value("IQR"),3);
+  assert.equal(value("Population variance"),5);assert.ok(Math.abs(value("Sample variance")-20/3)<1e-9);
+  assert.ok(Math.abs(value("P90")-5.4)<1e-9);assert.equal(value("Skewness"),0);
+  assert.equal(values[headings.indexOf("Geometric mean")],"NULL");
   await label("Analysis name").fill("Descriptive fixture");await button("Save analysis").click();
   await label("Saved analyses").locator("option").filter({hasText:"Descriptive fixture"}).waitFor({state:"attached"});
   await button("Explore").click();await label("Group 1").selectOption("region");await button("Add group").click();await label("Group 2").selectOption("product");

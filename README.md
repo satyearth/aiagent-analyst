@@ -100,3 +100,8 @@ Import the multi-table retail sample from **Import Data → Sample Datasets**, t
 **Data Profiling** runs a read-only audit. Select recommendations individually and review the affected records in **Cleaning Studio**. Cleaning recipes and transform pipelines save their output locally. Source replacement and derived refresh invalidate the output profile. Exported recipes can contain field names and literal values.
 
 Run `npm run test:import -- --phase1-preview`, `--phase1-profiling`, `--phase1-operations` and `--phase1-workflow` against a production build. The latter two suites exercise DuckDB transformations, retail modeling and employee/finance fixtures. OpenAI Codex implemented and verified these Phase 1 additions.
+## Module 7 analytics
+
+Use Analytics to explore automatic summaries, grouped measures, time series, comparisons, statistical tests, forecasts and what-if scenarios. Explore also includes ten business templates, the related-table planner and advanced analytical methods. Confirm template mappings before calculating business metrics. Named analyses, forecast settings and scenarios are stored in the browser.
+
+See [Module 7](docs/MODULE7.md) for method definitions, limits and verification results. OpenAI Codex implemented the upgrade using the existing DuckDB-Wasm, IndexedDB, ECharts and Playwright dependencies.

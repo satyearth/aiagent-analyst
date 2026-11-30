@@ -1,7 +1,8 @@
 # Cleanlytics — Progress Log
 
-Last updated: 2026-11-29  
-Current milestone: **Phase 1 — six-module local data preparation and modeling workflow.**
+Last updated: 2026-11-30
+
+Current milestone: **Module 7 — browser-local Data Analytics.**
 
 ---
 
@@ -189,3 +190,11 @@ Offline Edge tests `--module7-business`, `--module7-statistics` and `--module7-m
 Local forecast and cluster workers use bounded inputs and cancellation. Forecasting compares four methods on chronological holdout data. What-if scenarios persist named assumptions and support sensitivity, target search and break-even calculations. Advanced exploration includes Pareto and ABC, RFM, cohort and retention, ordered funnels, baskets and association rules, segmentation, K-means, anomaly flags, contribution, ranking, variance and pivot.
 
 The Edge advanced-technique fixture passed after separating the cohort calendar grid from its active-customer join. The forecast and scenario fixture passed in Edge and Chromium, including saved settings and reachable and unreachable goals. Eighteen deterministic Node tests passed for statistical calculations, forecasts, scenarios and seeded clustering.
+
+### Module 7 production verification
+
+The production build generated 18 static outputs. ESLint exited successfully with the existing ref-cleanup warning in `datasets.tsx`. The dependency audit reported zero vulnerabilities. The Analytics route returned HTTP 200 on localhost:3000.
+
+The Edge benchmark passed at 10K, 100K and 1M rows. At 1M rows, the automatic overview loaded in 17,722 ms, grouped analysis took 2,157 ms and the monthly timeline took 1,498 ms while other verification suites were running. See `docs/MODULE7.md` for the table, calculation limits and reproduction commands.
+
+All six Module 7 suites, the four Phase 1 suites, BI and upgrade passed in Edge and Chromium revision 1248. Edge also passed security and delivery. Browser regressions ran with external network requests blocked.

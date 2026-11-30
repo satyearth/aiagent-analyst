@@ -7,11 +7,11 @@ Scope is the existing Analytics route, browser-local calculations, and integrati
 - [x] P0 — Automatic overview, typed descriptive statistics, grouped exploration, time series, comparisons and grounded insights.
 - [x] P1 — Business templates, correlation and inferential statistics, relationship-aware analytics and saved configurations.
 - [x] P2 — Forecasting, what-if analysis, and advanced analytical techniques.
-- [ ] Verify deterministic methods and invalid inputs against known results.
-- [ ] Verify all ten sample domains, dataset and version switching, local persistence, filtering, dashboard pinning and export.
-- [ ] Run Module 7, Phase 1 and existing BI regressions in Edge and Chromium with external requests blocked.
-- [ ] Record 10K, 100K and 1M benchmarks, lint, build and dependency audit.
-- [ ] Push verified commits and verify the production app on port 3000.
+- [x] Verify deterministic methods and invalid inputs against known results.
+- [x] Verify all ten sample domains, dataset and version switching, local persistence, filtering, dashboard pinning and export.
+- [x] Run Module 7, Phase 1 and existing BI regressions in Edge and Chromium with external requests blocked.
+- [x] Record 10K, 100K and 1M benchmarks, lint, build and dependency audit.
+- [x] Verify the production app on port 3000.
 ## Methods and limits
 
 - **Overview and exploration.** DuckDB computes exact counts, distinct counts and quantiles for the filtered data. Numeric summaries exclude non-finite observations. Weighted means require nonnegative weights and positive total weight. Geometric means require positive observations. Grouped views show up to 200 detail rows. Subtotals and percentage contributions use the filtered population before display limits. Pivot shows the first selected measure, with up to 40 column groups.
@@ -25,3 +25,30 @@ Scope is the existing Analytics route, browser-local calculations, and integrati
 - **Related data.** The planner checks active relationships and live lookup-key uniqueness. It rejects ambiguous paths and many-to-many multiplication. Directional filters use existence checks.
 - **Insights.** Rules retain the dataset, version, filters and related evidence. The display includes concentration, unusually large movements, growth changes, relationship signals and comparison deviations. Suggested checks identify hypotheses to investigate. Establishing contributing factors requires additional analysis. Insight history contains the evidence captured at save time.
 - **Persistence and sharing.** Explicitly save named core analyses, statistical settings, business mappings, forecasts and scenarios. A replaced source reloads the overview. Results in specialized tabs calculate when run. Dashboard pins apply to compatible overview charts. The current result exports to a local CSV.
+## Verification results
+
+Production build generated 18 static outputs. ESLint completed with one existing ref-cleanup warning in `datasets.tsx`. `npm audit` reported zero vulnerabilities. The local Analytics route returned HTTP 200 at `http://localhost:3000/workspace/analytics`.
+
+The deterministic math run passed 18 cases.
+
+```powershell
+node --experimental-strip-types --test tests/module7-stat.test.mjs tests/module7-forecast.test.mjs tests/module7-scenario.test.mjs tests/module7-techniques-clustering.mjs
+```
+
+### Edge benchmarks
+
+Production build, local synthetic data, external browser requests blocked. Other verification suites were running on the same machine. Overview timing includes route load and worker setup. Times are in milliseconds.
+
+| Rows | Import inspection | Automatic overview | Grouped analysis | Monthly time series | Parquet export |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 8,050 | 6,955 | 259 | 918 | 1,431 |
+| 100,000 | 8,727 | 6,446 | 254 | 487 | 933 |
+| 1,000,000 | 28,871 | 17,722 | 2,157 | 1,498 | 3,262 |
+
+Run the benchmark with `npm run test:import -- --bench7`.
+
+### Browser regressions
+
+Edge and installed Chromium revision 1248 passed all six Module 7 suites, the four Phase 1 suites, `--bi` and `--upgrade`. Edge also passed `--security` and `--delivery`. The harness blocked external requests and asserted that none were attempted. Tests cover representative metrics in each domain and include dataset version switching, saved configurations, known statistical fixtures, local export and dashboard pinning.
+
+Use `npm start -- -H localhost -p 3000` after building to launch the production app locally.

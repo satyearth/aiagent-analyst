@@ -55,3 +55,7 @@ Cleanlytics is a privacy-first, browser-based analytics and BI platform with a p
 ## Phase 1 handoff
 
 Use `docs/PHASE1.md` for the six-module acceptance checklist. Run the relevant `--phase1-preview`, `--phase1-profiling`, `--phase1-operations` and `--phase1-workflow` browser suites through `npm run test:import -- <flag>`. The workflow suite uses synthetic retail, employee and finance data. Keep transform recipe inputs structured and compile user expressions through the local field/function allowlist.
+
+## Module 7 handoff
+
+Run the `--module7-core`, `--module7-business`, `--module7-model`, `--module7-statistics`, `--module7-advanced` and `--module7-techniques` browser suites through `npm run test:import -- <flag>`. See `docs/MODULE7.md` for method limits, deterministic fixtures and the benchmark command. Keep values, mappings, model inputs and statistical computations in the browser.
