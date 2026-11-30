@@ -51,6 +51,14 @@ try {
     await page.locator(".ws-answer,main [role=alert]").first().waitFor({timeout:90000});
     if(await page.locator("main [role=alert]").count())throw new Error(await page.locator("main [role=alert]").innerText());
     assert.match(await page.locator(".ws-answer").innerText(),/32/);console.log("Real local WebLLM returned the correct sample row count");
+  } else if (process.argv.includes("--module8-worker")) {
+    await (await import("./module8-worker.mjs")).verifyStudioWorkerRecovery(page,base,commit);
+  } else if (process.argv.includes("--module8-advanced")) {
+    await (await import("./module8-advanced.mjs")).verifyStudioAdvanced(chromium, base, { ...(executablePath ? { executablePath } : {}), ...(channel ? { channel } : {}), headless: true });
+  } else if (process.argv.includes("--bench8")) {
+    await (await import("./benchmark.mjs")).runStudioBenchmarks(page,base,commit);
+  } else if (process.argv.includes("--module8-workbench")) {
+    await (await import("./module8-workbench.mjs")).verifyStudioWorkbench(page,base,commit);
   } else if (process.argv.includes("--module8-studio")) {
     await (await import("./module8-studio.mjs")).verifyStudio(page,base,commit);
   } else if (process.argv.includes("--module7-advanced")) {

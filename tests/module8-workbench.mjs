@@ -1,0 +1,63 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+
+export async function verifyStudioWorkbench(page,base,commit){
+  const button=name=>page.getByRole("button",{name,exact:true});
+  const field=name=>page.getByLabel(name,{exact:true});
+  await page.goto(base+"/workspace/import-data");
+  await page.locator("input[type=file]").setInputFiles({name:"inputs.csv",mimeType:"text/csv",buffer:Buffer.from("code,total\nE,4\nW,3\nE,7\n")});
+  await commit();
+  await page.goto(base+"/workspace/sql-editor");
+  const editor=field("SQL query"),run=()=>button("Run query").click();
+  async function cell(value){
+    const result=page.getByRole("cell",{name:value,exact:true}),error=page.locator("main [role=alert]").first();
+    await result.or(error).first().waitFor();
+    if(await error.isVisible())throw Error(await error.innerText());
+  }
+  const bound="SELECT SUM(total) AS observed FROM dataset WHERE code=$region";
+  await editor.fill(bound);
+  await field("region parameter value").fill("E");
+  await run();await cell("11");
+  const boundDownload=page.waitForEvent("download");await button("Download data").click();
+  const downloaded=await boundDownload;
+  assert.equal(downloaded.suggestedFilename(),"inputs-query.csv");
+  assert.equal((await readFile(await downloaded.path(),"utf8")).replaceAll("\r\n","\n"),"observed\n11\n");
+  await button("New query tab").click();
+  await editor.fill("SELECT 23 AS studio_value");
+  await run();await cell("23");
+  await button("Query 1 *").click();await cell("11");
+  await page.getByText("Draft saved locally.").waitFor();
+  await page.reload();
+  assert.equal((await editor.innerText()).trim(),bound);
+  assert.equal(await field("region parameter value").inputValue(),"E");
+  await run();await cell("11");
+  await page.getByText("Visual query builder",{exact:true}).click();
+  await field("Builder columns").selectOption("a.total");
+  await button("Open generated SQL in editor").click();
+  assert.match(await editor.innerText(),/SELECT a\."total"/);
+  await run();await cell("7");
+  await field("Result view").selectOption("bar");
+  await page.locator(".ws-chart svg").first().waitFor();
+  await page.getByText("Chart settings",{exact:true}).click();
+  await field("Chart title").fill("Worked fixture");
+  await button("Save chart settings").click();
+  await page.getByRole("heading",{name:"Worked fixture",exact:true}).waitFor();
+  await page.getByText("Derived datasets",{exact:true}).click();
+  await field("Derived dataset name").fill("Studio output");
+  page.once("dialog",dialog=>dialog.accept());
+  await button("Create derived dataset").click();
+  const output=page.getByLabel("Current dataset").locator("option:checked").filter({hasText:"Studio output"});
+  const createError=page.locator("main [role=alert]").first();
+  await output.or(createError).first().waitFor({state:"attached"});
+  if(await createError.isVisible())throw new Error(await createError.innerText());
+  await page.goto(base+"/workspace/data-preview");
+  await page.getByRole("cell",{name:"7",exact:true}).waitFor();
+  await page.goto(base+"/workspace/sql-editor");
+  await page.getByText("Derived datasets",{exact:true}).click();
+  page.once("dialog",dialog=>dialog.accept());
+  await button("Refresh derived dataset").click();
+  await button("Refresh derived dataset").waitFor({state:"hidden"});
+  await page.goto(base+"/workspace/data-preview");
+  await page.getByRole("cell",{name:"7",exact:true}).waitFor();
+  console.log("SQL Studio safe value binding, independent tabs, draft reload, builder and derived dataset passed");
+}

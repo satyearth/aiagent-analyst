@@ -59,3 +59,17 @@ Use `docs/PHASE1.md` for the six-module acceptance checklist. Run the relevant `
 ## Module 7 handoff
 
 Run the `--module7-core`, `--module7-business`, `--module7-model`, `--module7-statistics`, `--module7-advanced` and `--module7-techniques` browser suites through `npm run test:import -- <flag>`. See `docs/MODULE7.md` for method limits, deterministic fixtures and the benchmark command. Keep values, mappings, model inputs and statistical computations in the browser.
+
+## Module 8 handoff
+
+Run `npm run test:import -- --module8-studio`, `--module8-workbench`, `--module8-advanced` and `--module8-worker`. The `--bench8` fixture covers 10K, 100K and 1M rows. Keep advanced queries behind the project-scoped DuckDB tree validator and preserve the smaller shared SELECT compiler used by other modules. See `docs/MODULE8.md`.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

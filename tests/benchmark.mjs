@@ -82,3 +82,36 @@ export async function runBenchmarks(page, base, module7=false) {
   }
   return results;
 }
+
+export async function runStudioBenchmarks(page, base, commit) {
+  const result=[];
+  for(const size of [10_000,100_000,1_000_000]){
+    await page.goto(base+"/workspace/import-data");
+    await page.locator("input[type=file]").setInputFiles({name:"studio-"+size+".csv",mimeType:"text/csv",buffer:buildSyntheticCsv(size)});
+    await commit();
+    await page.goto(base+"/workspace/sql-editor");
+    await page.getByLabel("SQL query",{exact:true}).fill("SELECT region, COUNT(*) AS observations, SUM(sales) AS total FROM dataset GROUP BY region ORDER BY region");
+    const started=performance.now();
+    await page.getByRole("button",{name:"Run query",exact:true}).click();
+    const target=page.getByRole("cell",{name:String(size/4),exact:true}).first(),error=page.locator("main [role=alert]").first();
+    await target.or(error).first().waitFor();
+    if(await error.isVisible())throw new Error(await error.innerText());
+    const uiMs=Math.round(performance.now()-started);
+    const metric=await page.getByText(/4 rows returned/).textContent();
+    const item={rows:size,uiMs,queryMs:Number(/([\d.]+) ms/.exec(metric)?.[1])};
+    if(!Number.isFinite(item.queryMs))throw new Error("Query timing was unavailable.");
+    result.push(item);
+    console.log("STUDIO_BENCHMARK",JSON.stringify(item));
+    if(size===1_000_000){
+      await page.getByLabel("SQL query",{exact:true}).fill("SELECT ROW_NUMBER() OVER (ORDER BY sales, id) AS ordered_row FROM dataset ORDER BY ordered_row DESC");
+      await page.getByRole("button",{name:"Run query",exact:true}).click();
+      await page.getByRole("button",{name:"Cancel query",exact:true}).click();
+      await page.getByText("Query cancelled.",{exact:true}).first().waitFor();
+      await page.getByLabel("SQL query",{exact:true}).fill("SELECT COUNT(*) FROM dataset");
+      await page.getByRole("button",{name:"Run query",exact:true}).click();
+      await page.getByRole("cell",{name:String(size),exact:true}).waitFor();
+      console.log("SQL Studio cancellation and connection recovery passed");
+    }
+  }
+  return result;
+}

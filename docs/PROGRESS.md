@@ -208,3 +208,9 @@ Advanced techniques now save named field mappings, method parameters and filters
 ## Module 8 P0 — SQL Studio foundation
 
 CodeMirror, the project schema explorer, nested read-only DuckDB validation and the bounded results workspace extend the existing SQL route. The Edge Studio and BI fixtures passed, along with the production build and lint. See `docs/MODULE8.md` for the continued acceptance checklist.
+
+## Module 8 P1–P2 — SQL Studio workbench and local analysis
+
+SQL Studio adds independent IndexedDB-backed drafts, typed DuckDB binding, a visual query builder, query plans, result charts, and explicitly confirmed Parquet snapshots. Saved application views expand into validated read-only CTEs. Comparison checks schemas and bounded result previews. SQL learning verifies real query outputs and business templates require explicit field mapping.
+
+Edge and Playwright Chromium passed the core, workbench and advanced fixtures against the 18-route production build with external network requests blocked. Edge verified 10K, 100K and 1M-row aggregation and cancellation recovery. All four Phase 1 suites, all six Module 7 suites and the persistence, BI, upgrade, security and delivery regressions passed in Edge. A dedicated recovery test passed in Edge and Chromium after a local worker startup failure. The final production build returned HTTP 200 on localhost:3000. See MODULE8.md for timings, verification commands and SQL limits.
