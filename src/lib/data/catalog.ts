@@ -36,6 +36,7 @@ export interface Dataset {
   qualityRules?: QualityRule[];
   cachedProfile?: ProfileSnapshot;
   businessAnalyses?: import('./module7-business').SavedBusinessAnalysis[];
+  studioSource?: {active:string;sql:string;dependencies:{id:string;version?:string}[];views?:import("./studio-sql").StudioView[];bound?:(string|number|boolean|null)[]};
   techniqueAnalyses?: import('./module7-techniques').SavedTechnique[];
   transformStep?: PipelineStep;
   step?: { label: string; affected: number; at: number };
@@ -51,7 +52,7 @@ export interface SavedQuery {
   parameters?:import("./studio-sql").Parameters;
 }
 export interface StudioHistory {id:string; sql:string; at:number; elapsed:number; status:"success"|"failure"|"cancelled"}
-export interface QueryBook { saved:SavedQuery[]; history:string[]; studioHistory?:StudioHistory[] }
+export interface QueryBook { saved:SavedQuery[]; history:string[]; studioHistory?:StudioHistory[]; session?:import("./studio-session").StudioSession; studioViews?:import("./studio-sql").StudioView[]; learning?:string[] }
 export const emptyBook:QueryBook={saved:[],history:[]};
 export interface Project {
   id: string;
