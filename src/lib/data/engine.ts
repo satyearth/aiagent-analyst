@@ -1,4 +1,4 @@
-import { AsyncDuckDB, VoidLogger } from "@duckdb/duckdb-wasm";
+import { AsyncDuckDB, VoidLogger, type WorkerTaskReturnType, type WorkerTaskVariant } from "@duckdb/duckdb-wasm";
 import { original, type Dataset } from "./catalog";
 import {
   computeFileFingerprint,
@@ -43,9 +43,41 @@ export interface InspectResult {
   };
 }
 
-async function start() {
+const workerFailure = () => new Error("The local data worker stopped. Run the operation again to restart it.");
+
+class LocalDuckDB extends AsyncDuckDB {
+  constructor(worker: Worker, private readonly invalidate: () => void) {
+    super(new VoidLogger(), worker);
+  }
+
+  protected override onError(event: ErrorEvent) {
+    event.preventDefault();
+    this.fail();
+  }
+
+  protected override onClose() { this.fail(); }
+
+  protected override async postTask<W extends WorkerTaskVariant>(task: W, transfer?: ArrayBuffer[]): Promise<WorkerTaskReturnType<W>> {
+    if (this.isDetached()) throw workerFailure();
+    return super.postTask(task, transfer);
+  }
+
+  private fail() {
+    if (this.isDetached()) return;
+    const worker = this._worker;
+    this.detach();
+    worker?.terminate();
+    const error = workerFailure();
+    // DuckDB-Wasm clears pending requests on a worker error. Reject them so callers can recover.
+    for (const request of this._pendingRequests.values()) request.promiseRejecter(error);
+    this._pendingRequests.clear();
+    this.invalidate();
+  }
+}
+
+async function start(invalidate: () => void) {
   const worker = new Worker("/duckdb/duckdb-browser-mvp.worker.js");
-  const db = new AsyncDuckDB(new VoidLogger(), worker);
+  const db = new LocalDuckDB(worker, invalidate);
   try {
     await db.instantiate("/duckdb/duckdb-mvp.wasm");
     await db.open({});
@@ -59,7 +91,16 @@ async function start() {
 }
 let runtime: ReturnType<typeof start> | undefined;
 export function database() {
-  return runtime ??= start().catch(error => { runtime = undefined; throw error; });
+  if (runtime) return runtime;
+  const invalidate = () => {
+    if (runtime !== instance) return;
+    runtime = undefined;
+    loaded.clear();
+    loadedVersion.clear();
+  };
+  const instance = start(invalidate).catch(error => { invalidate(); throw error; });
+  runtime = instance;
+  return instance;
 }
 export const identifier = (s: string) => '"' + s.replaceAll('"', '""') + '"';
 export const literal = (s: string) => "'" + s.replaceAll("'", "''") + "'";
