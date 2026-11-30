@@ -4,9 +4,16 @@ import {useEffect,useRef} from "react";
 import {basicSetup} from "codemirror";
 import {Compartment,EditorState,Prec} from "@codemirror/state";
 import {EditorView,keymap} from "@codemirror/view";
-import {PostgreSQL,sql} from "@codemirror/lang-sql";
+import {PostgreSQL,SQLDialect,sql} from "@codemirror/lang-sql";
 import {indentWithTab,toggleComment} from "@codemirror/commands";
 import {setDiagnostics} from "@codemirror/lint";
+import {studioFunctions} from "@/lib/data/studio-sql";
+
+const dialect=SQLDialect.define({...PostgreSQL.spec,
+  keywords:PostgreSQL.spec.keywords+" qualify pivot unpivot rollup cube grouping sets exclude replace asof semi anti",
+  builtin:PostgreSQL.spec.builtin+" "+studioFunctions.filter(name=>/^[a-z]/.test(name)).join(" "),
+  caseInsensitiveIdentifiers:true,
+});
 
 export interface EditorActions {
   insert:(text:string)=>void;
@@ -66,7 +73,7 @@ export function StudioEditor({value,change,run,queries,actionsRef,error,wrap,siz
   },[value]);
   useEffect(()=>{
     const editor=view.current;
-    if(editor)editor.dispatch({effects:schema.current.reconfigure(sql({dialect:PostgreSQL,schema:queries}))});
+    if(editor)editor.dispatch({effects:schema.current.reconfigure(sql({dialect,schema:queries}))});
   },[queries]);
   useEffect(()=>{
     const editor=view.current;

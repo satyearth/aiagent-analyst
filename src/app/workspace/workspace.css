@@ -305,3 +305,9 @@
 .ws-studio-pinned { position:sticky; z-index:1; background:var(--surface); }
 .ws-studio-results td[data-selected="true"] { outline:2px solid var(--accent); outline-offset:-2px; }
 .ws-studio-results td em { color:var(--soft); }
+.ws-studio-no-schema { grid-template-columns:minmax(0,1fr); }
+.ws-studio-tabs { display:flex; flex-wrap:wrap; gap:6px; margin-block:8px; }
+.ws-studio-tabs [aria-pressed="true"] { outline:1px solid var(--accent); background:var(--surface); }
+.ws-studio-parameter { display:flex; flex-wrap:wrap; align-items:center; gap:8px; width:100%; }
+.ws-studio-saved { display:flex; flex-wrap:wrap; gap:4px; padding-block:6px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+.ws-studio textarea { color:var(--text); background:var(--surface); width:100%; }
