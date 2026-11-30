@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { editDataset, readDataset, updateBoards, type Dataset } from "@/lib/data/catalog";
 import { newWidget } from "@/lib/data/boards";
 import { aggregate, aggregates, correlationMatrix, deriveInsights, numeric, recommend, statistics, temporal, type Filter, type Insight, type Mapping, type Result } from "@/lib/data/analytics";
-import { groupAnalysis, type Comparison, type GroupOptions } from "@/lib/data/module7-core";
+import { groupAnalysis, timeSignals, type Comparison, type GroupOptions } from "@/lib/data/module7-core";
 import { Comparisons, Descriptive, Grouped, TimeAnalysis, defaultCompare, defaultMeasure, defaultTime, type TimeSettings } from "./module7-panels";
 import { download } from "@/lib/data/download";
 import { resultCsv } from "@/lib/data/export";
@@ -13,6 +13,9 @@ import { Chart, ResultTable } from "./chart";
 import { BusinessTemplates } from "./module7-business";
 import { RelatedAnalysis } from "./module7-model";
 import { StatisticalAnalysis } from "./module7-statistics";
+import { ForecastAnalysis } from "./module7-forecast";
+import { WhatIfAnalysis } from "./module7-scenario";
+import { AnalyticalTechniques } from "./module7-techniques";
 import type { StatSettings } from "@/lib/data/module7-stat-types";
 
 export const kinds = ["bar", "line", "area", "pie", "donut", "treemap", "scatter", "histogram", "heatmap", "box", "table", "kpi"];
@@ -50,9 +53,9 @@ export function Filters({ data, filters, change }: { data: Dataset; filters: Fil
     {filters.map((f, i) => <button key={i} onClick={() => change(filters.filter((_, j) => i !== j))}>{f.field} {f.mode} {f.value} ×</button>)}</fieldset>;
 }
 
-const sections = ["Overview","Explore","Time Series","Compare","Statistical Analysis","Insights"] as const;
+const sections = ["Overview","Explore","Time Series","Compare","Statistical Analysis","Forecast","What-If Analysis","Insights"] as const;
 type Section = typeof sections[number];
-const explorers=["Grouped analysis","Business templates","Related tables"] as const;
+const explorers=["Grouped analysis","Business templates","Related tables","Advanced techniques"] as const;
 type Explorer=typeof explorers[number];
 interface SavedAnalysis {
   id:string; name:string; section:Section; mapping:Mapping; filters:Filter[]; groups:GroupOptions;
@@ -80,6 +83,7 @@ function Studio({data}:{data:Dataset}){
   const [result,setResult]=useState<Result>(),[overview,setOverview]=useState<OverviewOutput>();
   const [notice,setNotice]=useState(""),[error,setError]=useState("");
   const [saved,setSaved]=useState<AnalyticsMetadata>(),[saveName,setSaveName]=useState("");
+  const [analysisInsights,setAnalysisInsights]=useState<Evidence[]>([]);
   const [dismissed,setDismissed]=useState<string[]>([]),[inspected,setInspected]=useState<Evidence>();
   const workspace=useRef<HTMLDivElement>(null);
   const version=data.step?.label??(data.isDerived?"Derived dataset":"Original source");
@@ -91,7 +95,7 @@ function Studio({data}:{data:Dataset}){
   };
   const versions=datasets.filter(d=>datasetRoot(d.id)===datasetRoot(data.id));
   const publish=useCallback((next:Result)=>setResult(next),[]);
-  function filtered(next:Filter[]){setResult(undefined);setOverview(undefined);setFilters(next);}
+  function filtered(next:Filter[]){setAnalysisInsights([]);setResult(undefined);setOverview(undefined);setFilters(next);}
   function mapped(next:Mapping){setResult(undefined);setOverview(undefined);setMapping(next);}
   function open(next:Section){setSection(next);setResult(undefined);setInspected(undefined);setError("");}
   useEffect(()=>{
@@ -137,9 +141,37 @@ function Studio({data}:{data:Dataset}){
       setNotice("Chart added to Dashboard Builder.");setError("");
     }catch(e){setError(String(e));}
   }
+  function publishWithInsights(next:Result){
+    publish(next);
+    const context={version:data.name+" · "+version,filters,related:next};
+    const additions:Evidence[]=[];
+    function add(title:string,detail:string,tone:Insight["tone"],chart:Result,kind="line"){
+      additions.push({...context,title,detail,tone,chart,kind,key:JSON.stringify([data.storageKey??data.id,filters,title,detail])});
+    }
+    if(section==="Time Series"){
+      const chart={columns:next.columns.slice(0,2),rows:next.rows.map(row=>row.slice(0,2))};
+      const series=timeSignals(next,timeline.period);
+      if(series.seasonalStrength!==null&&series.seasonalStrength>=.65)
+        add("Possible seasonality",series.seasonalText+" Compare the same dates across cycles and check for calendar or collection effects. This rule uses a descriptive threshold of 0.65.","neutral",chart);
+      const growth=next.rows.filter(row=>row[4]!==null);
+      const largest=[...growth].sort((a,b)=>Math.abs(Number(b[4]))-Math.abs(Number(a[4])))[0];
+      if(largest&&Math.abs(Number(largest[4]))>=20)
+        add("Large period change",largest[0]+" changed by "+Number(largest[4]).toFixed(1)+"% versus the prior covered period. The rule flags changes at 20% or more. Review volume, missing records and group contributions.",Number(largest[4])<0?"warn":"ok",chart);
+      if(growth.length>=2){
+        const [prior,last]=growth.slice(-2),delta=Number(last[4])-Number(prior[4]);
+        if(Math.abs(delta)>=15)add("Growth rate shifted",last[0]+" growth moved "+delta.toFixed(1)+" percentage points from "+prior[0]+". The rule flags shifts of at least 15 points. Check period coverage and category mix.","neutral",chart);
+      }
+    }
+    if(section==="Compare"&&next.rows[0]?.[5]!==null&&next.rows[0]){
+      const [current,baseline,unit,actual,expected,delta,pct]=next.rows[0];
+      const chart={columns:["Comparison",unit??"Value"],rows:[[current,actual],[baseline,expected]]};
+      add("Comparison deviation","The observed value differs from "+baseline+" by "+delta+" "+unit+(pct===null?". The baseline leaves percentage change undefined.":" ("+Number(pct).toFixed(1)+"%).")+" Review matching units, time coverage and segment mix.",Number(delta)<0?"warn":"neutral",chart,"bar");
+    }
+    if(additions.length)setAnalysisInsights(previous=>[...previous.filter(item=>!additions.some(a=>a.title===item.title)),...additions].slice(-12));
+  }
   const overviewReady=section==="Overview"&&!!overview;
   const current=overviewReady?result??overview.chart:result;
-  const insightList=overview?.insights.filter(i=>!dismissed.includes(i.key))??[];
+  const insightList=[...(overview?.insights??[]),...analysisInsights].filter(i=>!dismissed.includes(i.key));
   return <div ref={workspace} className="ws-analytics">
     <section className="ws-panel ws-controls ws-data">
       <div className="ws-bar"><div><h2>{data.name}</h2><p>{version} · {data.rowCount.toLocaleString()} rows · {data.columns.length} fields</p></div>
@@ -168,11 +200,14 @@ function Studio({data}:{data:Dataset}){
       <nav className="ws-analytics-tabs" aria-label="Exploration methods">{explorers.map(tab=><button key={tab} className="ws-tool" aria-current={explorer===tab?"page":undefined} onClick={()=>{setExplorer(tab);setResult(undefined);}}>{tab}</button>)}</nav>
       {explorer==="Grouped analysis"&&<Grouped key={refresh} data={data} filters={filters} onResult={publish} options={groups} setOptions={value=>{setResult(undefined);setGroups(value);}}/>}
       {explorer==="Business templates"&&<BusinessTemplates key={refresh} data={data} filters={filters} onResult={publish} onFiltersChange={filtered}/>}
+      {explorer==="Advanced techniques"&&<AnalyticalTechniques key={refresh} data={data} filters={filters} onResult={publish}/>}
       {explorer==="Related tables"&&project&&<RelatedAnalysis key={refresh} data={data} filters={filters} datasets={datasets} project={project} onResult={publish} refresh={refreshAll}/>}
     </>}
     {section==="Statistical Analysis"&&<StatisticalAnalysis key={refresh} data={data} filters={filters} onResult={publish} settings={statSettings} onSettingsChange={settings=>{setResult(undefined);setStatSettings(settings);}}/>}
-    {section==="Time Series"&&<TimeAnalysis key={refresh} data={data} filters={filters} onResult={publish} settings={timeline} change={value=>{setResult(undefined);setTimeline(value);}}/>}
-    {section==="Compare"&&<Comparisons key={refresh} data={data} datasets={datasets} filters={filters} onResult={publish} settings={comparison} change={value=>{setResult(undefined);setComparison(value);}}/>}
+    {section==="Forecast"&&<ForecastAnalysis key={refresh} data={data} filters={filters} onResult={publish}/>}
+    {section==="What-If Analysis"&&<WhatIfAnalysis key={refresh} data={data} filters={filters} onResult={publish}/>}
+    {section==="Time Series"&&<TimeAnalysis key={refresh} data={data} filters={filters} onResult={publishWithInsights} settings={timeline} change={value=>{setResult(undefined);setTimeline(value);}}/>}
+    {section==="Compare"&&<Comparisons key={refresh} data={data} datasets={datasets} filters={filters} onResult={publishWithInsights} settings={comparison} change={value=>{setResult(undefined);setComparison(value);}}/>}
     {section==="Insights"&&<section className="ws-panel ws-data ws-controls"><h2>Insights</h2>
       <p>Rules flag patterns for investigation. An association alone cannot establish cause.</p>
       <InsightCards items={insightList} inspect={setInspected} dismiss={key=>setDismissed([...dismissed,key])} save={item=>void persist(prev=>({insights:[item,...(prev.insights??[]).filter(i=>i.key!==item.key)].slice(0,20)}))}/>

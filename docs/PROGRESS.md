@@ -183,3 +183,9 @@ The Edge `--module7-core` fixture passed with external requests blocked. It veri
 Ten business templates suggest typed mappings and require user confirmation. Unavailable metrics identify the missing inputs. The statistical worker provides correlation matrices, regressions, hypothesis tests, normality diagnostics and effect estimates. Model analytics uses the Phase 1 planner for fact measures, dimension drill-down and relationship-aware filters, with an explicit ambiguity check.
 
 Offline Edge tests `--module7-business`, `--module7-statistics` and `--module7-model` passed. The business suite verified one known metric for each sample domain, period comparisons and saved mappings. The statistical suite checked pairwise samples, a constant column, scatter and a known t-test. The model fixture checked fact totals, drill-down, measure persistence and ambiguity rejection.
+
+## Module 7 P2 — Forecasting, scenarios and specialized methods
+
+Local forecast and cluster workers use bounded inputs and cancellation. Forecasting compares four methods on chronological holdout data. What-if scenarios persist named assumptions and support sensitivity, target search and break-even calculations. Advanced exploration includes Pareto and ABC, RFM, cohort and retention, ordered funnels, baskets and association rules, segmentation, K-means, anomaly flags, contribution, ranking, variance and pivot.
+
+The Edge advanced-technique fixture passed after separating the cohort calendar grid from its active-customer join. The forecast and scenario fixture passed in Edge and Chromium, including saved settings and reachable and unreachable goals. Eighteen deterministic Node tests passed for statistical calculations, forecasts, scenarios and seeded clustering.

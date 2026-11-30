@@ -51,6 +51,10 @@ try {
     await page.locator(".ws-answer,main [role=alert]").first().waitFor({timeout:90000});
     if(await page.locator("main [role=alert]").count())throw new Error(await page.locator("main [role=alert]").innerText());
     assert.match(await page.locator(".ws-answer").innerText(),/32/);console.log("Real local WebLLM returned the correct sample row count");
+  } else if (process.argv.includes("--module7-advanced")) {
+    await (await import("./module7-forecast-browser.mjs")).verifyModule7ForecastAndScenarios(page,base,commit);
+  } else if (process.argv.includes("--module7-techniques")) {
+    await (await import("./module7-techniques.mjs")).verifyAnalyticalTechniques(page,base,commit);
   } else if (process.argv.includes("--module7-model")) {
     await (await import("./module7-model.mjs")).verifyModule7Model(page,base,commit);
   } else if (process.argv.includes("--module7-statistics")) {
@@ -75,6 +79,9 @@ try {
     await (await import("./delivery.mjs")).verifyDelivery(page,base,commit);
   } else if (process.argv.includes("--security")) {
     await (await import("./security.mjs")).verifySecurityAndSettings(page,base,commit);
+  } else if (process.argv.includes("--bench7")) {
+    const benchmark = await (await import("./benchmark.mjs")).runBenchmarks(page,base,true);
+    assert.equal(benchmark.filter(r=>r.error).length,0,"Module 7 benchmark failures");
   } else if (process.argv.includes("--bench")) {
     await (await import("./benchmark.mjs")).runBenchmarks(page,base);
   } else if (process.argv.includes("--bi")) {

@@ -45,5 +45,15 @@ export async function verifyAnalyticsCore(page,base,commit) {
   const dl=page.waitForEvent("download");await button("Export results").click();assert.match((await dl).suggestedFilename(),/compare\.csv$/);
   await page.reload();await label("Saved analyses").selectOption({label:"Descriptive fixture"});
   await page.getByRole("heading",{name:"Automatic overview",exact:true}).waitFor();
+  await page.goto(base+"/workspace/cleaning-studio");
+  await label("Operation").selectOption("Uppercase");await label("Column").selectOption("region");
+  await button("Preview changes").click();await page.getByText(/^4 affected rows/).waitFor();
+  const prior=await label("Current dataset").inputValue();await button("Apply cleaned version").click();
+  await page.waitForFunction(id=>document.querySelector('[aria-label="Current dataset"]')?.value!==id,prior);
+  await page.goto(base+"/workspace/analytics");const version=await label("Analytics version").inputValue();
+  assert.notEqual(version,prior);await label("Analytics version").selectOption(prior);
+  await label("Saved analyses").selectOption({label:"Descriptive fixture"});
+  await page.setViewportSize({width:375,height:800});await button("Dark theme").click();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   console.log("Module 7 weighted statistics, group totals, drill, missing-day and growth results, zero baseline, CSV export and saved analysis passed");
 }

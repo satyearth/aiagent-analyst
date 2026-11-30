@@ -11,7 +11,7 @@ function buildSyntheticCsv(rows) {
   return Buffer.from(lines.join("\n") + "\n");
 }
 
-export async function runBenchmarks(page, base) {
+export async function runBenchmarks(page, base, module7=false) {
   const sizes = [10_000, 100_000, 1_000_000];
   const results = [];
 
@@ -49,6 +49,16 @@ export async function runBenchmarks(page, base) {
       await page.goto(base + "/workspace/analytics");
       await page.locator(".ws-statistics dd").first().waitFor({ timeout: 120000 });
       const analyticsMs = Math.round(performance.now() - tAnalyticsStart);
+      let groupedMs, timelineMs;
+      if(module7){
+        await page.getByRole("button",{name:"Explore",exact:true}).click();
+        await page.getByLabel("Group 1",{exact:true}).selectOption("region");
+        const start=performance.now();await page.getByRole("button",{name:"Run exploration",exact:true}).click();
+        await page.getByRole("cell",{name:"Grand total",exact:true}).waitFor();groupedMs=Math.round(performance.now()-start);
+        await page.getByRole("button",{name:"Time Series",exact:true}).click();
+        const startTime=performance.now();await page.getByRole("button",{name:"Calculate time series",exact:true}).click();
+        await page.getByRole("columnheader",{name:"Period growth (%)",exact:true}).waitFor();timelineMs=Math.round(performance.now()-startTime);
+      }
 
       await page.goto(base + "/workspace/data-preview");
       await page.locator("tbody td").first().waitFor({ timeout: 60000 });
@@ -61,7 +71,7 @@ export async function runBenchmarks(page, base) {
       const exportBytes = (await readFile(await dl.path())).byteLength;
       const exportParquetMs = Math.round(performance.now() - tExportStart);
 
-      const row = { rows, csvMB: +(csvBuffer.byteLength / (1024 * 1024)).toFixed(2), genMs, inspectMs, commitAndPreviewMs, sortMs, analyticsMs, exportParquetMs, exportBytes };
+      const row = { rows, csvMB: +(csvBuffer.byteLength / (1024 * 1024)).toFixed(2), genMs, inspectMs, commitAndPreviewMs, sortMs, analyticsMs, groupedMs, timelineMs, exportParquetMs, exportBytes };
       results.push(row);
       console.log("BENCHMARK:", JSON.stringify(row));
     } catch (err) {

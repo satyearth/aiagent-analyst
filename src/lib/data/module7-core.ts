@@ -235,3 +235,23 @@ export async function compareAnalysis(data:Dataset, reference:Dataset|undefined,
     rows:[[labelA,labelB,unit,readable(pair),readable(benchmark),delta,pct,percentage?delta:null]],
   };
 }
+export function timeSignals(result:Result,period:Period) {
+  const seasonal={day:7,week:52,month:12,quarter:4,year:1}[period];
+  const records=result.rows.filter(r=>r[1]!==null&&r[3]==="Observed");
+  const values=records.map(r=>Number(r[1]));
+  const complete=records.length===result.rows.length;
+  let seasonalText="";
+  let seasonalStrength:number|null=null;
+  if(seasonal>1 && complete && values.length>=3*seasonal){
+    const changes=values.slice(1).map((v,i)=>v-values[i]);
+    const a=changes.slice(seasonal),b=changes.slice(0,-seasonal);
+    const average=(v:number[])=>v.reduce((s,x)=>s+x,0)/v.length;
+    const x=average(a),y=average(b),sxx=average(a.map(v=>(v-x)**2)),syy=average(b.map(v=>(v-y)**2));
+    const r=average(a.map((v,i)=>(v-x)*(b[i]-y)))/Math.sqrt(sxx*syy);
+    if(Number.isFinite(r)){
+      seasonalStrength=r;
+      seasonalText=`Lag-${seasonal} correlation of period changes is ${r.toFixed(3)}.`;
+    }
+  }
+  return { seasonal, seasonalText, seasonalStrength, complete:records, values };
+}

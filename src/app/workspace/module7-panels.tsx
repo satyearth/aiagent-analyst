@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Dataset } from "@/lib/data/catalog";
 import { aggregate, numeric, recommend, temporal, type Filter, type Result } from "@/lib/data/analytics";
-import { compareAnalysis, describe, groupAnalysis, periods, pivotAnalysis, summaryMethods, timeSeries, underlying, type Comparison, type GroupOptions, type Measure, type Period } from "@/lib/data/module7-core";
+import { compareAnalysis, describe, groupAnalysis, periods, pivotAnalysis, summaryMethods, timeSeries, timeSignals, underlying, type Comparison, type GroupOptions, type Measure, type Period } from "@/lib/data/module7-core";
 import { Chart, ResultTable } from "./chart";
 
 export interface AnalysisProps { data: Dataset; filters: Filter[]; onResult: (result: Result) => void; }
@@ -137,19 +137,9 @@ export function TimeAnalysis({data,filters,onResult,settings,change}:AnalysisPro
 }
 
 function TimeInterpretation({result,period}:{result:Result;period:Period}) {
-  const observed=result.rows.filter(r=>r[1]!==null&&r[3]==="Observed").map(r=>Number(r[1]));
-  const seasonal={day:7,week:52,month:12,quarter:4,year:1}[period];
-  const complete=result.rows.every(r=>r[1]!==null&&r[3]==="Observed");
-  let seasonalText="Seasonality needs three complete cycles with no gaps.";
-  if(seasonal>1 && complete && observed.length>=3*seasonal){
-    const a=observed.slice(seasonal).map((v,i)=>v-observed[i+seasonal-1]),b=observed.slice(0,-seasonal).map((v,i)=>i?v-observed[i-1]:0);
-    const avg=(v:number[])=>v.reduce((s,x)=>s+x,0)/v.length;
-    const x=avg(a),y=avg(b),sxx=avg(a.map(v=>(v-x)**2)),syy=avg(b.map(v=>(v-y)**2));
-    const r=avg(a.map((v,i)=>(v-x)*(b[i]-y)))/Math.sqrt(sxx*syy);
-    seasonalText=Number.isFinite(r)?`Lag-${seasonal} correlation of period changes is ${r.toFixed(3)}. ${r>=.65?"A repeating pattern is worth investigating.":"This rule found no strong repeating pattern."}`:"Constant period changes leave seasonal correlation undefined.";
-  }
-  const first=observed[0],last=observed.at(-1);
-  return <p>{observed.length>=2&&`First and last complete observations were ${first} and ${last}. `}{seasonal>1&&seasonalText}</p>;
+  const {values,seasonal,seasonalStrength,seasonalText}=timeSignals(result,period);
+  const first=values[0],last=values.at(-1);
+  return <p>{values.length>=2&&"First and last complete observations were "+first+" and "+last+". "}{seasonal>1&&(seasonalText?seasonalText+(seasonalStrength!>=.65?" A repeating pattern is worth investigating.":" The rule found no strong repeat."):"Seasonality needs three complete cycles with no gaps and corresponding variation.")}</p>;
 }
 
 export function defaultCompare(data:Dataset):Comparison {
