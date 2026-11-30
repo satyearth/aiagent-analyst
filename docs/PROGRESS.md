@@ -171,3 +171,9 @@ The Edge `--phase1-profiling` suite passed with external requests blocked, inclu
 The benchmarks measure the existing import, grid, analytics and export workflow. Fuzzy comparisons use a bounded 400-record sample. Model aggregates require an unambiguous active path and reject many-to-many multiplication. OpenAI Codex used the repository's existing DuckDB-Wasm, IndexedDB, ECharts and Playwright tooling.
 
 Final checks passed ESLint and the 18-output production build. The final Edge run passed all four Phase 1 suites. The retail workflow also passed in installed Chromium revision 1248, including toggling relationships, filtering a measure, checking persisted card coordinates, rejecting an incompatible replacement source and confirming a compatible refresh.
+
+## Module 7 P0 — Analytics overview and exploration
+
+The Analytics route now provides automatic typed KPIs, configurable descriptive statistics, grouped exploration, time series, comparisons and deterministic insights. Group totals and contribution denominators use all filtered groups. Leading and trailing partial date periods are identified, and a zero baseline yields an undefined percentage difference. Named configurations persist per dataset in IndexedDB. OpenAI Codex reused DuckDB-Wasm, ECharts, the local catalog and Dashboard Builder.
+
+The Edge `--module7-core` fixture passed with external requests blocked. It verified weighted statistics, grouped totals, drill-down, missing periods and growth, zero baselines, CSV export and reopening saved configurations.

@@ -65,7 +65,7 @@ const DatasetSchema = z.object({
       filters: z.array(z.object({
         field: z.string(),
         value: z.string(),
-        mode: z.enum(["equals", "from", "until"]),
+        mode: z.enum(["equals", "from", "until","contains","at least","at most","missing"]),
       })),
       widgets: z.array(z.object({
         id: z.string(),

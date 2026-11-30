@@ -2,7 +2,7 @@ import type { Dataset } from "./catalog";
 import { database, ensureTable, identifier, literal, table } from "./engine";
 
 export interface Result { columns: string[]; rows: (string|null)[][] }
-export interface Filter { field: string; value: string; mode: "equals"|"from"|"until" }
+export interface Filter { field: string; value: string; mode: "equals"|"from"|"until"|"contains"|"at least"|"at most"|"missing" }
 export const numeric = (type: string) => /^(U?(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT)|FLOAT|DOUBLE|DECIMAL|REAL)/.test(type);
 export const temporal = (type: string) => /^(DATE|TIMESTAMP)/.test(type);
 export const aggregates = ["sum","avg","count","median","min","max","stddev_samp"] as const;
@@ -19,25 +19,52 @@ export function field(data: Dataset, name: string) {
   if (!data.columns.some(c=>c.name===name)) throw new Error("Choose a field in this dataset.");
   return identifier(name);
 }
-export function where(data: Dataset,filters: Filter[]) {
-  const terms = filters.filter(f=>f.value!=="").map(f=>{
-    const col=field(data,f.field);
-    if(f.mode==="equals") return `CAST(${col} AS VARCHAR)=${literal(f.value)}`;
-    return `try_cast(${col} AS DATE) ${f.mode==="from"?">=":"<="} CAST(${literal(f.value)} AS DATE)`;
-  });
+export function filterPredicate(col: string, filter: Filter) {
+  if(filter.mode==="missing") return col+" IS NULL";
+  const value=literal(filter.value);
+  if(filter.mode==="equals") return "CAST("+col+" AS VARCHAR)="+value;
+  if(filter.mode==="contains") return "contains(lower(CAST("+col+" AS VARCHAR)),lower("+value+"))";
+  if(filter.mode==="at least"||filter.mode==="at most") {
+    const n=Number(filter.value); if(!Number.isFinite(n))throw new Error("Enter a finite numeric filter.");
+    return finite(col)+(filter.mode==="at least"?">=":"<=")+n;
+  }
+  if(filter.mode!=="from"&&filter.mode!=="until")throw new Error("Unsupported filter.");
+  return "try_cast("+col+" AS DATE) "+(filter.mode==="from"?">=":"<=")+" CAST("+value+" AS DATE)";
+}
+export function where(data:Dataset,filters:Filter[]) {
+  const terms=filters.filter(f=>f.value!==""||f.mode==="missing").map(f=>filterPredicate(field(data,f.field),f));
   return terms.length?" WHERE "+terms.join(" AND "):"";
 }
-export async function query(data: Dataset,sql: string): Promise<Result> {
-  await ensureTable(data);
+export async function query(data:Dataset,sql:string,signal?:AbortSignal):Promise<Result> {
+  await ensureTable(data);signal?.throwIfAborted();
   const conn=await (await database()).connect();
+  if(!signal){
+    try{
+      const result=await conn.query("SELECT COLUMNS(*)::VARCHAR FROM ("+sql+") AS report");
+      const vectors=result.schema.fields.map((_,i)=>result.getChildAt(i)!);
+      return {columns:result.schema.fields.map(f=>f.name),rows:Array.from({length:result.numRows},(_,i)=>vectors.map(v=>v.get(i) as string|null))};
+    }finally{await conn.close();}
+  }
+  const cancel=()=>{void conn.cancelSent().catch(()=>{});};
+  signal?.addEventListener("abort",cancel);
   try {
-    const result=await conn.query(`SELECT COLUMNS(*)::VARCHAR FROM (${sql}) AS report`);
-    const vectors=result.schema.fields.map((_,i)=>result.getChildAt(i)!);
-    return {columns:result.schema.fields.map(f=>f.name),rows:Array.from({length:result.numRows},(_,i)=>vectors.map(v=>v.get(i) as string|null))};
-  } finally {await conn.close();}
+    signal?.throwIfAborted();
+    const reader=await conn.send("SELECT left(COLUMNS(*)::VARCHAR,4096) FROM ("+sql+") AS report",true);
+    await reader.open();
+    const columns=reader.schema.fields.map(f=>f.name);
+    const rows:Result["rows"]=[];
+    for await (const batch of reader){
+      signal?.throwIfAborted();
+      const vectors=batch.schema.fields.map((_,i)=>batch.getChildAt(i)!);
+      for(let i=0;i<batch.numRows;i++)rows.push(vectors.map(v=>v.get(i) as string|null));
+      if(rows.length>5000)throw new Error("Analytics output exceeds 5,000 rows.");
+    }
+    signal?.throwIfAborted();
+    return {columns,rows};
+  }finally{ signal?.removeEventListener("abort",cancel);await conn.close(); }
 }
-const finite=(col:string)=>`CASE WHEN isfinite(try_cast(${col} AS DOUBLE)) THEN try_cast(${col} AS DOUBLE) END`;
-export async function statistics(data:Dataset,measure:string,second:string,filters:Filter[]) {
+export const finite=(col:string)=>`CASE WHEN isfinite(try_cast(${col} AS DOUBLE)) THEN try_cast(${col} AS DOUBLE) END`;
+export async function statistics(data:Dataset,measure:string,second:string,filters:Filter[],signal?:AbortSignal) {
   const c=field(data,measure), x=finite(c), y=finite(field(data,second));
   return query(data,`WITH valueset AS (SELECT ${c} raw, ${x} x, ${y} y FROM ${table(data.id)}${where(data,filters)}),
     bounds AS (SELECT quantile_cont(x,0.25) lo, quantile_cont(x,0.75) hi FROM valueset)
@@ -45,7 +72,7 @@ export async function statistics(data:Dataset,measure:string,second:string,filte
     sum(x) AS Sum,avg(x) AS Mean,median(x) AS Median,min(x) AS Minimum,max(x) AS Maximum,stddev_samp(x) AS Sample_SD,
     quantile_cont(x,0.25) AS P25,quantile_cont(x,0.75) AS P75,quantile_cont(x,0.95) AS P95,
     CASE WHEN isfinite(corr(x,y)) THEN corr(x,y) END AS Pearson_r,
-    count(*) FILTER (WHERE x<lo-1.5*(hi-lo) OR x>hi+1.5*(hi-lo)) AS IQR_outliers FROM valueset CROSS JOIN bounds`);
+    count(*) FILTER (WHERE x<lo-1.5*(hi-lo) OR x>hi+1.5*(hi-lo)) AS IQR_outliers FROM valueset CROSS JOIN bounds`,signal);
 }
 const measureToken = /\s+|"(?:""|[^"])*"|[A-Za-z_][A-Za-z_0-9]*|\d+(?:\.\d+)?|[+*/(),-]/gy;
 const measureFns = new Set(["sum", "avg", "count", "min", "max", "median", "stddev_samp", "abs", "round", "coalesce", "nullif"]);
@@ -86,7 +113,7 @@ export function compileMeasureExpr(data: Dataset, source: string): string {
   return out.join(" ");
 }
 
-export async function aggregate(data:Dataset,m:Mapping,filters:Filter[],relation=table(data.id),customExpr?:string) {
+export async function aggregate(data:Dataset,m:Mapping,filters:Filter[],relation=table(data.id),customExpr?:string,signal?:AbortSignal) {
   const x=field(data,m.dimension), y=finite(field(data,m.measure)), z=field(data,m.second);
   if(!(aggregates as readonly string[]).includes(m.aggregation)) throw new Error("Choose a supported aggregation.");
   const metric=customExpr?.trim()?compileMeasureExpr(data,customExpr):(m.aggregation==="count"?"count(*)":`${m.aggregation}(${y})`);
@@ -103,7 +130,7 @@ export async function aggregate(data:Dataset,m:Mapping,filters:Filter[],relation
     case "heatmap": sql=`SELECT ${x} AS category,${z} AS series,${metric} AS value${from} GROUP BY 1,2 ORDER BY 3 DESC NULLS LAST LIMIT 300`;break;
     default: sql=`SELECT ${x} AS category,${metric} AS value${from} GROUP BY 1 ORDER BY ${order} LIMIT 100`;
   }
-  return query(data,sql);
+  return query(data,sql,signal);
 }
 
 export interface Insight { title: string; detail: string; tone: "neutral" | "warn" | "ok" }
@@ -116,7 +143,7 @@ export async function correlationMatrix(data: Dataset, filters: Filter[]): Promi
     for (let j = 0; j < nums.length; j++) {
       const a = finite(identifier(nums[i].name));
       const b = finite(identifier(nums[j].name));
-      pairs.push(`SELECT ${literal(nums[i].name)} AS x, ${literal(nums[j].name)} AS y, round(coalesce(corr(${a}, ${b}), 0), 3) AS r FROM base`);
+      pairs.push(`SELECT ${literal(nums[i].name)} AS x, ${literal(nums[j].name)} AS y, CASE WHEN isfinite(corr(${a}, ${b})) THEN round(corr(${a}, ${b}),3) END AS r FROM base`);
     }
   }
   return query(data, `WITH base AS (SELECT * FROM ${table(data.id)}${where(data, filters)}) ${pairs.join(" UNION ALL ")}`);
@@ -144,10 +171,10 @@ export async function deriveInsights(data: Dataset, m: Mapping, stats: Result, c
   if (chart.rows.length >= 2 && !["scatter", "box", "heatmap", "kpi", "table"].includes(m.kind)) {
     const numericRows = chart.rows.map(r => [r[0] ?? "NULL", Number(r[1])] as const).filter(([, v]) => Number.isFinite(v));
     const total = numericRows.reduce((s, [, v]) => s + v, 0);
-    if (total > 0) {
+    if (total > 0 && ["sum","count"].includes(m.aggregation) && !["histogram"].includes(m.kind)) {
       const top = numericRows.slice().sort((a, b) => b[1] - a[1])[0];
       const share = ((top[1] / total) * 100).toFixed(1);
-      insights.push({ title: "Top contributor", detail: `"${top[0]}" accounts for ${share}% of ${m.aggregation}(${m.measure}) across ${numericRows.length} groups.`, tone: "ok" });
+      insights.push({ title: "Top contributor", detail: `"${top[0]}" accounts for ${share}% of ${m.aggregation}(${m.measure}) across the ${numericRows.length} displayed groups.`, tone: "ok" });
     }
   }
   const dateCol = data.columns.find(c => temporal(c.type));

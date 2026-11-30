@@ -32,3 +32,11 @@ export async function exportRows(data:Dataset,format:string,signal:AbortSignal,p
    return new Blob([new Uint8Array(bytes)],{type:format==="json"?"application/json":format==="csv"?"text/csv":"application/octet-stream"});
  }finally{signal.removeEventListener("abort",cancel);try{if(format!=="xlsx")await db.dropFile(path);}finally{await conn.close();}}
 }
+export function resultCsv(result: import("./analytics").Result) {
+  const cell = (value: string | null) => {
+    const content = value ?? "";
+    const safe = /^[=+\-@\t\r]/.test(content) && !/^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(content) ? "'" + content : content;
+    return '"' + safe.replaceAll('"','""') + '"';
+  };
+  return new Blob([[result.columns,...result.rows].map(row=>row.map(cell).join(",")).join("\r\n")+"\r\n"],{type:"text/csv;charset=utf-8"});
+}

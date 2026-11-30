@@ -283,3 +283,11 @@
 .ws-model-plane article > button { cursor:grab; display:block; width:100%; font-weight:bold; touch-action:none; }
 .ws-model-plane small { color:var(--soft); }
 .ws-controls textarea { color:inherit; background:var(--surface); max-width:100%; border:1px solid var(--line); }
+.ws-analytics { display:grid; gap:12px; min-width:0; }
+.ws-analytics:fullscreen { overflow:auto; padding:16px; background:var(--bg); color:var(--text); }
+.ws-analytics-tabs { display:flex; gap:6px; flex-wrap:wrap; }
+.ws-analytics-tabs [aria-current="page"] { background:var(--accent); color:#fff; border-color:var(--accent); }
+.ws-analytics-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr)); gap:8px; padding:12px; }
+.ws-analytics-kpis > div { display:grid; gap:3px; border:1px solid var(--line); border-radius:7px; padding:10px; min-width:0; overflow-wrap:anywhere; }
+.ws-analytics-kpis small { color:var(--soft); }
+.ws-analytics-kpis strong { font-size:1.15rem; }
