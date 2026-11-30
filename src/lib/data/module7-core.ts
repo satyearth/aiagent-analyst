@@ -43,12 +43,15 @@ export async function describe(data: Dataset, column: string, filters: Filter[],
     FROM base`, signal);
 }
 
+export const groupViews = ["Grouped bars", "Pivot", "Histogram", "Box plot", "Frequency"] as const;
+
 export interface GroupOptions {
   groups: string[];
   measures: Measure[];
   limit: number;
   order: "top" | "bottom" | "label";
   totals: boolean;
+  presentation?: typeof groupViews[number];
 }
 export async function groupAnalysis(data: Dataset, options: GroupOptions, filters: Filter[], signal?: AbortSignal): Promise<Result> {
   const { groups, measures, limit, order, totals } = options;
@@ -172,6 +175,7 @@ export async function timeSeries(data:Dataset, date:string, measure:Measure, per
 export interface Comparison {
   mode: "dataset" | "category" | "period" | "year-over-year" | "target" | "budget" | "benchmark";
   measure: Measure;
+  referenceId?: string;
   referenceColumn: string;
   group: string;
   left: string;
@@ -216,6 +220,7 @@ export async function compareAnalysis(data:Dataset, reference:Dataset|undefined,
       ${mode==="period"?`(${d}-1)`:`(${e}-INTERVAL '1 year')::DATE`}`,signal);
     const [a,b]=ranges.rows[0];
     if(!a||!b)throw new Error("Could not align comparison dates.");
+    if(Date.parse(until)-Date.parse(from)!==Date.parse(b)-Date.parse(a))throw new Error("These year-over-year dates span unequal numbers of days. Adjust the selected date range.");
     const baseline=filters.filter(f=>f.field!==date||!(["from","until"] as string[]).includes(f.mode));
     [pair,benchmark]=await Promise.all([single(data,measure,filters),single(data,measure,[...baseline,{field:date,mode:"from",value:a},{field:date,mode:"until",value:b}])]);
     labelA=from+" – "+until;labelB=a+" – "+b;
@@ -254,4 +259,40 @@ export function timeSignals(result:Result,period:Period) {
     }
   }
   return { seasonal, seasonalText, seasonalStrength, complete:records, values };
+}
+export function largestPeriodMovement(result: Result) {
+  let index = -1;
+  let maximum = 0;
+  for (const [i, row] of result.rows.entries()) {
+    if (i === 0 || row[4] === null) continue;
+    const change = Math.abs(Number(row[4]));
+    if (change > maximum) {
+      maximum = change;
+      index = i;
+    }
+  }
+  return index > 0 && maximum >= 20
+    ? { current: result.rows[index][0]!, previous: result.rows[index-1][0]!, change: Number(result.rows[index][4]) }
+    : undefined;
+}
+
+export async function periodContributors(data: Dataset, filters: Filter[], date: string, group: string, measure: Measure,
+  period: Period, movement: {current: string; previous: string}, signal: AbortSignal) {
+  if (!periods.includes(period) || !["sum", "count"].includes(measure.method)) throw new Error("Use an additive period measure.");
+  const dateColumn = `CAST(${field(data,date)} AS DATE)`;
+  const dimension = field(data,group);
+  const metric = summarize(data, measure);
+  const scope = where(data, filters);
+  const within = (start: string) => `${dateColumn} >= ${toDate(start)} AND ${dateColumn} < ${toDate(start)} + INTERVAL '1 ${period}'`;
+  const previous = within(movement.previous);
+  const current = within(movement.current);
+  return query(data, `WITH totals AS (
+    SELECT ${dimension} AS category,
+      coalesce(${metric} FILTER (WHERE ${previous}), 0) AS prior,
+      coalesce(${metric} FILTER (WHERE ${current}), 0) AS present
+    FROM ${table(data.id)}${scope}${scope?" AND ":" WHERE "}( (${previous}) OR (${current}) )
+    GROUP BY 1)
+    SELECT category, present-prior, prior, present
+    FROM totals WHERE present<>prior ORDER BY abs(present-prior) DESC, category LIMIT 10`, signal)
+    .then(result => ({ ...result, columns: [group, "Change", "Prior value", "Current value"] }));
 }

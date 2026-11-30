@@ -41,8 +41,14 @@ export async function verifyPhase1Workflow(page,base,commit){
   await page.reload();
   await button("Remove relationship").first().waitFor();assert.equal(await button("Remove relationship").count(),2);
   const card=button("Move Retail facts");await card.scrollIntoViewIfNeeded();const box=await card.boundingBox();
+  const startX=await card.locator("..").evaluate(el=>parseFloat(el.style.left));
   await page.mouse.move(box.x+20,box.y+10);await page.mouse.down();await page.mouse.move(box.x+52,box.y+36,{steps:5});await page.mouse.up();
-  const savedX=await card.locator("..").evaluate(el=>el.style.left);await page.reload();await card.waitFor();
+  const savedX=(startX+32)+"px";
+  await page.waitForFunction(x=>{
+    const handle=document.querySelector('[aria-label="Move Retail facts"]');
+    return handle?.parentElement?.style.left===x && !handle.matches(":disabled");
+  },savedX);
+  await page.reload();await card.waitFor();
   assert.equal(await card.locator("..").evaluate(el=>el.style.left),savedX);
   await button("Zoom out").click();await page.getByText("80%",{exact:true}).waitFor();
   await label("Start").fill("2024-02-28");await label("End").fill("2024-03-01");await button("Generate date table").click();

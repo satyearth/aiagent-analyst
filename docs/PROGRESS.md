@@ -198,3 +198,9 @@ The production build generated 18 static outputs. ESLint exited successfully wit
 The Edge benchmark passed at 10K, 100K and 1M rows. At 1M rows, the automatic overview loaded in 17,722 ms, grouped analysis took 2,157 ms and the monthly timeline took 1,498 ms while other verification suites were running. See `docs/MODULE7.md` for the table, calculation limits and reproduction commands.
 
 All six Module 7 suites, the four Phase 1 suites, BI and upgrade passed in Edge and Chromium revision 1248. Edge also passed security and delivery. Browser regressions ran with external network requests blocked.
+
+## Module 7 persistence and acceptance follow-up
+
+Advanced techniques now save named field mappings, method parameters and filters in IndexedDB. Named analyses also restore grouped presentation, descriptive percentile and weight, dataset comparison baselines and related-table selections. Group selections can cross-filter peer analytics views. Time-series insights show the groups behind large additive changes and year-over-year comparisons reject unequal date spans. The DatasetProvider ref cleanup keeps the existing refresh ordering guard and now passes ESLint without warnings.
+
+`npm run lint` and the 18-output production build passed. Edge and Chromium passed `--module7-technique-persistence`, `--module7-core` and `--module7-model` with external requests blocked. The restart test closed and relaunched the same persistent browser profile and verified settings, filters, recalculated results and cleaning-version isolation. Edge also passed the full advanced techniques fixture. Edge also passed `--phase1-workflow` after synchronizing the drag assertion with the existing position save, then verifying the exact position after reload.

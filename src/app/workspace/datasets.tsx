@@ -34,19 +34,20 @@ export function DatasetProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<Awaited<ReturnType<typeof loadCatalog>>>();
   const [error, setError] = useState("");
   const generation=useRef(0);
+  const advanceGeneration=useCallback(()=>++generation.current,[]);
   const refresh=useCallback(async()=>{
-    const current=++generation.current;
+    const current=advanceGeneration();
     const snapshot=await loadCatalog();
     if(current===generation.current)setState(snapshot);
-  },[]);
+  },[advanceGeneration]);
 
   useEffect(() => {
     void refresh().catch(e => setError(String(e)));
     void collectGarbage().catch(() => {});
     const channel = new BroadcastChannel("cleanlytics-catalog");
     channel.onmessage = () => { void refresh().catch(e => setError(String(e))); };
-    return () => { generation.current++; channel.close(); };
-  }, [refresh]);
+    return () => { advanceGeneration(); channel.close(); };
+  }, [advanceGeneration, refresh]);
 
   async function changed() {
     await refresh();

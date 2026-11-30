@@ -1,17 +1,17 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { editDataset, readDataset, updateBoards, type Dataset } from "@/lib/data/catalog";
 import { newWidget } from "@/lib/data/boards";
 import { aggregate, aggregates, correlationMatrix, deriveInsights, numeric, recommend, statistics, temporal, type Filter, type Insight, type Mapping, type Result } from "@/lib/data/analytics";
-import { groupAnalysis, timeSignals, type Comparison, type GroupOptions } from "@/lib/data/module7-core";
-import { Comparisons, Descriptive, Grouped, TimeAnalysis, defaultCompare, defaultMeasure, defaultTime, type TimeSettings } from "./module7-panels";
+import { groupAnalysis, largestPeriodMovement, timeSignals, type Comparison, type GroupOptions } from "@/lib/data/module7-core";
+import { Comparisons, Descriptive, Grouped, TimeAnalysis, defaultCompare, defaultMeasure, defaultTime, type DescriptiveSettings, type TimeSettings } from "./module7-panels";
 import { download } from "@/lib/data/download";
 import { resultCsv } from "@/lib/data/export";
 import { useDatasets } from "./datasets";
 import { Chart, ResultTable } from "./chart";
 import { BusinessTemplates } from "./module7-business";
-import { RelatedAnalysis } from "./module7-model";
+import { defaultRelatedSettings, RelatedAnalysis, type RelatedSettings } from "./module7-model";
 import { StatisticalAnalysis } from "./module7-statistics";
 import { ForecastAnalysis } from "./module7-forecast";
 import { WhatIfAnalysis } from "./module7-scenario";
@@ -42,7 +42,8 @@ export function Filters({ data, filters, change }: { data: Dataset; filters: Fil
   const [field, setField] = useState(data.columns[0].name), [value, setValue] = useState("");
   const [mode,setMode]=useState<Filter["mode"]>("equals");
   const dates = data.columns.filter(c => temporal(c.type)).map(c => c.name);
-  const [date, setDate] = useState(filters.find(f=>f.mode==="from"||f.mode==="until")?.field ?? dates[0] ?? "");
+  const [chosenDate, setDate] = useState(dates[0] ?? "");
+  const date = filters.find(f=>f.mode==="from"||f.mode==="until")?.field ?? chosenDate;
   function range(mode: Filter["mode"], value: string) { change([...filters.filter(f => f.mode !== mode), { field: date, mode, value }].filter(f => f.value || f.mode === "missing")); }
   return <fieldset><legend>Filters</legend><Choice label="Filter field" value={field} options={data.columns.map(c => c.name)} onChange={setField} />
     <Choice label="Filter condition" value={mode} options={["equals","contains","at least","at most","missing"]} onChange={v=>setMode(v as Filter["mode"])}/>
@@ -59,7 +60,7 @@ const explorers=["Grouped analysis","Business templates","Related tables","Advan
 type Explorer=typeof explorers[number];
 interface SavedAnalysis {
   id:string; name:string; section:Section; mapping:Mapping; filters:Filter[]; groups:GroupOptions;
-  timeline:TimeSettings; comparison:Comparison; kpis:string[]; statistics?:StatSettings; explorer?:Explorer;
+  timeline:TimeSettings; comparison:Comparison; kpis:string[]; statistics?:StatSettings; explorer?:Explorer; related?:RelatedSettings; descriptive?:DescriptiveSettings;
 }
 interface Evidence extends Insight { key:string; version:string; filters:Filter[]; chart:Result; kind:string; related:Result }
 interface AnalyticsMetadata { analyses?:SavedAnalysis[]; insights?:Evidence[] }
@@ -75,8 +76,12 @@ function Studio({data}:{data:Dataset}){
   const {datasets,select,project,refreshAll}=useDatasets();
   const [explorer,setExplorer]=useState<Explorer>("Grouped analysis");
   const [statSettings,setStatSettings]=useState<StatSettings>();
+  const [related,setRelated]=useState(defaultRelatedSettings);
+  const [descriptive,setDescriptive]=useState<DescriptiveSettings>({percentile:"90",weight:""});
   const [section,setSection]=useState<Section>("Overview"),[mapping,setMapping]=useState(()=>recommend(data));
-  const [filters,setFilters]=useState<Filter[]>([]),[refresh,setRefresh]=useState(0);
+  const [manualFilters,setFilters]=useState<Filter[]>([]),[refresh,setRefresh]=useState(0);
+  const [chartFilters,setChartFilters]=useState<Filter[]>([]);
+  const filters=useMemo(()=>[...manualFilters,...chartFilters],[manualFilters,chartFilters]);
   const [groups,setGroups]=useState<GroupOptions>(()=>({groups:[recommend(data).dimension],measures:[defaultMeasure(data)],limit:10,order:"top",totals:true}));
   const [timeline,setTimeline]=useState(()=>defaultTime(data)),[comparison,setComparison]=useState(()=>defaultCompare(data));
   const [kpis,setKpis]=useState(["Rows","Present","Mean","Distinct values"]);
@@ -94,8 +99,10 @@ function Studio({data}:{data:Dataset}){
     return cursor?.id??id;
   };
   const versions=datasets.filter(d=>datasetRoot(d.id)===datasetRoot(data.id));
-  const publish=useCallback((next:Result)=>setResult(next),[]);
-  function filtered(next:Filter[]){setAnalysisInsights([]);setResult(undefined);setOverview(undefined);setFilters(next);}
+  const publish=useCallback((next:Result|undefined)=>setResult(next),[]);
+  function invalidateFilters(){setAnalysisInsights([]);setResult(undefined);setOverview(undefined);}
+  function filtered(next:Filter[]){invalidateFilters();setFilters(next);setChartFilters([]);}
+  function crossFilter(next:Filter[]){invalidateFilters();setChartFilters(next);}
   function mapped(next:Mapping){setResult(undefined);setOverview(undefined);setMapping(next);}
   function open(next:Section){setSection(next);setResult(undefined);setInspected(undefined);setError("");}
   useEffect(()=>{
@@ -112,7 +119,7 @@ function Studio({data}:{data:Dataset}){
   }
   function saveAnalysis(){
     if(!saveName.trim())return;
-    const config={id:crypto.randomUUID(),name:saveName.trim().slice(0,80),section,mapping,filters,groups,timeline,comparison,kpis,statistics:statSettings,explorer};
+    const config={id:crypto.randomUUID(),name:saveName.trim().slice(0,80),section,mapping,filters,groups,timeline,comparison,kpis,statistics:statSettings,explorer,related,descriptive};
     void persist(previous=>({analyses:[config,...(previous.analyses??[])].slice(0,30)}));
   }
   function reopen(id:string){
@@ -122,7 +129,8 @@ function Studio({data}:{data:Dataset}){
     const compatible=[config.mapping.dimension,config.mapping.measure,config.mapping.second].every(f=>fields.has(f));
     if(!compatible){setError("This analysis uses fields missing from the current source. Reconfigure the mappings.");return;}
     open(config.section);filtered(config.filters.filter(f=>fields.has(f.field)));setMapping(config.mapping);setGroups(config.groups);
-    setExplorer(config.explorer??"Grouped analysis");setStatSettings(config.statistics);
+    setExplorer(config.explorer??"Grouped analysis");setStatSettings(config.statistics);setRelated(config.related??defaultRelatedSettings);
+    setDescriptive(config.descriptive??{percentile:"90",weight:""});
     setTimeline(config.timeline);setComparison(config.comparison);setKpis(config.kpis);setSaveName(config.name);
   }
   async function pin(){
@@ -141,12 +149,12 @@ function Studio({data}:{data:Dataset}){
       setNotice("Chart added to Dashboard Builder.");setError("");
     }catch(e){setError(String(e));}
   }
-  function publishWithInsights(next:Result){
+  function publishWithInsights(next:Result,contributors?:Result){
     publish(next);
     const context={version:data.name+" · "+version,filters,related:next};
     const additions:Evidence[]=[];
-    function add(title:string,detail:string,tone:Insight["tone"],chart:Result,kind="line"){
-      additions.push({...context,title,detail,tone,chart,kind,key:JSON.stringify([data.storageKey??data.id,filters,title,detail])});
+    function add(title:string,detail:string,tone:Insight["tone"],chart:Result,kind="line",related=next){
+      additions.push({...context,related,title,detail,tone,chart,kind,key:JSON.stringify([data.storageKey??data.id,filters,title,detail])});
     }
     if(section==="Time Series"){
       const chart={columns:next.columns.slice(0,2),rows:next.rows.map(row=>row.slice(0,2))};
@@ -154,9 +162,13 @@ function Studio({data}:{data:Dataset}){
       if(series.seasonalStrength!==null&&series.seasonalStrength>=.65)
         add("Possible seasonality",series.seasonalText+" Compare the same dates across cycles and check for calendar or collection effects. This rule uses a descriptive threshold of 0.65.","neutral",chart);
       const growth=next.rows.filter(row=>row[4]!==null);
-      const largest=[...growth].sort((a,b)=>Math.abs(Number(b[4]))-Math.abs(Number(a[4])))[0];
-      if(largest&&Math.abs(Number(largest[4]))>=20)
-        add("Large period change",largest[0]+" changed by "+Number(largest[4]).toFixed(1)+"% versus the prior covered period. The rule flags changes at 20% or more. Review volume, missing records and group contributions.",Number(largest[4])<0?"warn":"ok",chart);
+      const movement=largestPeriodMovement(next);
+      if(movement)
+        add("Large period change",movement.current+" changed by "+movement.change.toFixed(1)+"% versus the prior covered period. The rule flags changes at 20% or more. Review volume, missing records and group contributions.",movement.change<0?"warn":"ok",chart);
+      const leading=contributors?.rows[0];
+      if(leading&&movement&&contributors){
+        add("Largest group change",`${leading[0]??"Missing group"} changed by ${leading[1]} for ${timeline.measure.method} ${timeline.measure.column} between ${movement.previous} and ${movement.current}. This group had the largest absolute arithmetic contribution. Review collection coverage and shifts in group mix.`,"neutral",contributors,"bar",contributors);
+      }
       if(growth.length>=2){
         const [prior,last]=growth.slice(-2),delta=Number(last[4])-Number(prior[4]);
         if(Math.abs(delta)>=15)add("Growth rate shifted",last[0]+" growth moved "+delta.toFixed(1)+" percentage points from "+prior[0]+". The rule flags shifts of at least 15 points. Check period coverage and category mix.","neutral",chart);
@@ -189,19 +201,22 @@ function Studio({data}:{data:Dataset}){
         <label>Analysis name<input aria-label="Analysis name" value={saveName} onChange={e=>setSaveName(e.target.value)}/></label>
         <button disabled={!saved||!saveName.trim()} onClick={saveAnalysis}>Save analysis</button>
       </fieldset>
-      <Filters key={data.id} data={data} filters={filters} change={filtered}/>
+      <Filters key={data.id} data={data} filters={manualFilters} change={filtered}/>
+      {!!chartFilters.length&&<div className="ws-bar-group"><span>Chart selection · {chartFilters.map(f=>f.field+" = "+f.value).join(", ")}</span>
+        <button className="ws-tool" onClick={()=>crossFilter([])}>Clear cross-filter</button></div>}
       {notice&&<p role="status">{notice} <Link href="/workspace/dashboard-builder">Open Dashboard Builder</Link></p>}
       {error&&<p role="alert">{error}</p>}
     </section>
     <nav className="ws-analytics-tabs" aria-label="Analytics sections">{sections.map(tab=><button key={tab} aria-current={section===tab?"page":undefined} className="ws-tool" onClick={()=>open(tab)}>{tab}</button>)}</nav>
     <Overview key={JSON.stringify([data.id,mapping,filters,refresh])} data={data} mapping={mapping} filters={filters}
-      onChange={mapped} onOutput={setOverview} onResult={publish} kpis={kpis} changeKpis={setKpis} show={section==="Overview"}/>
+      onChange={mapped} onOutput={setOverview} onResult={publish} kpis={kpis} changeKpis={setKpis} show={section==="Overview"}
+      descriptive={descriptive} changeDescriptive={settings=>{setResult(undefined);setDescriptive(settings);}}/>
     {section==="Explore"&&<>
       <nav className="ws-analytics-tabs" aria-label="Exploration methods">{explorers.map(tab=><button key={tab} className="ws-tool" aria-current={explorer===tab?"page":undefined} onClick={()=>{setExplorer(tab);setResult(undefined);}}>{tab}</button>)}</nav>
-      {explorer==="Grouped analysis"&&<Grouped key={refresh} data={data} filters={filters} onResult={publish} options={groups} setOptions={value=>{setResult(undefined);setGroups(value);}}/>}
+      {explorer==="Grouped analysis"&&<Grouped key={refresh} data={data} filters={manualFilters} onCrossFilter={crossFilter} onResult={publish} options={groups} setOptions={value=>{setResult(undefined);setGroups(value);}}/>}
       {explorer==="Business templates"&&<BusinessTemplates key={refresh} data={data} filters={filters} onResult={publish} onFiltersChange={filtered}/>}
-      {explorer==="Advanced techniques"&&<AnalyticalTechniques key={refresh} data={data} filters={filters} onResult={publish}/>}
-      {explorer==="Related tables"&&project&&<RelatedAnalysis key={refresh} data={data} filters={filters} datasets={datasets} project={project} onResult={publish} refresh={refreshAll}/>}
+      {explorer==="Advanced techniques"&&<AnalyticalTechniques key={refresh} data={data} filters={filters} onResult={publish} onFiltersChange={filtered}/>}
+      {explorer==="Related tables"&&project&&<RelatedAnalysis key={refresh} data={data} filters={filters} datasets={datasets} project={project} onResult={publish} refresh={refreshAll} settings={related} changeSettings={settings=>{setResult(undefined);setRelated(settings);}}/>}
     </>}
     {section==="Statistical Analysis"&&<StatisticalAnalysis key={refresh} data={data} filters={filters} onResult={publish} settings={statSettings} onSettingsChange={settings=>{setResult(undefined);setStatSettings(settings);}}/>}
     {section==="Forecast"&&<ForecastAnalysis key={refresh} data={data} filters={filters} onResult={publish}/>}
@@ -227,9 +242,9 @@ function InsightCards({items,inspect,dismiss,save}:{items:Evidence[];inspect?:(v
   </article>)}</div>;
 }
 
-function Overview({data,mapping:m,filters,onChange,onOutput,onResult,kpis,changeKpis,show}:{
+function Overview({data,mapping:m,filters,onChange,onOutput,onResult,kpis,changeKpis,show,descriptive,changeDescriptive}:{
   data:Dataset; mapping:Mapping; filters:Filter[]; onChange:(m:Mapping)=>void; onOutput:(out:OverviewOutput)=>void;
-  onResult:(r:Result)=>void; kpis:string[]; changeKpis:(keys:string[])=>void; show:boolean;
+  onResult:(r:Result)=>void; kpis:string[]; changeKpis:(keys:string[])=>void; show:boolean; descriptive:DescriptiveSettings; changeDescriptive:(settings:DescriptiveSettings)=>void;
 }){
   const [output,setOutput]=useState<OverviewOutput>(),[message,setMessage]=useState("");
   const [matrix,setMatrix]=useState<Result|null>(),[matrixError,setMatrixError]=useState("");
@@ -285,6 +300,7 @@ function Overview({data,mapping:m,filters,onChange,onOutput,onResult,kpis,change
         <p><Link href="/workspace/data-preview">Inspect dataset rows</Link></p>
       </>:!message&&<p role="status">Aggregating local data… <button className="ws-tool" onClick={()=>controller.current?.abort()}>Cancel overview</button></p>}
     </section>
-    <Descriptive data={data} filters={filters} column={m.measure} onResult={onResult}/>
+    <Descriptive data={data} filters={filters} column={m.measure} onResult={onResult}
+      settings={descriptive} changeSettings={changeDescriptive}/>
   </div>;
 }

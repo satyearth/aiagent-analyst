@@ -2,36 +2,101 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Filter, Result } from "@/lib/data/analytics";
-import type { Dataset } from "@/lib/data/catalog";
+import { editDataset, readDataset, type Dataset } from "@/lib/data/catalog";
 import {
-  defaultTechnique, fieldsByType, runTechnique, techniques, techniqueFields,
-  type Technique, type TechniqueConfig, type TechniqueResult,
+  defaultTechnique, fieldsByType, runTechnique, techniques, techniqueFields, techniqueConfigurations,
+  type Technique, type TechniqueConfig, type TechniqueResult, type SavedTechnique,
 } from "@/lib/data/module7-techniques";
 import { Chart, ResultTable } from "./chart";
 
-type Props={data:Dataset;filters:Filter[];onResult:(result:Result)=>void};
+type Props={data:Dataset;filters:Filter[];onResult:(result:Result|undefined)=>void;onFiltersChange:(filters:Filter[])=>void};
 const methods=Object.keys(techniques) as Technique[];
 export function AnalyticalTechniques(props:Props){
   return <TechniquesPane key={props.data.id+"-"+props.data.storageKey} {...props}/>;
 }
 
-function TechniquesPane({data,filters,onResult}:Props){
+function TechniquesPane({data,filters,onResult,onFiltersChange}:Props){
   const [config,setConfig]=useState(()=>defaultTechnique("Pareto"));
   const [outcome,setOutcome]=useState<{result:TechniqueResult;signature:string}>();
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
+  const [saved, setSaved] = useState<SavedTechnique[]>();
+  const [name, setName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
   const request=useRef<AbortController>(null);
   const {technique}=config;
-  const signature=JSON.stringify([config,filters]);
+  const filterScope=JSON.stringify(filters);
+  const signature=JSON.stringify([config,filterScope]);
   const result=outcome?.signature===signature?outcome.result:undefined;
-  useEffect(()=>()=>request.current?.abort(),[]);
-  function update(change:Partial<TechniqueConfig>){
+  useEffect(() => {
+    let live = true;
+    void readDataset(data.id).then(record => {
+      if (live) setSaved(techniqueConfigurations(record ?? data));
+    }).catch(e => {
+      if (live) {
+        setSaved([]);
+        setError(String(e));
+      }
+    });
+    return () => { live = false; };
+  }, [data]);
+  useEffect(()=>()=>request.current?.abort(),[filterScope]);
+
+  function invalidate() {
     setError("");
-    setConfig(previous=>({...previous,...change}));
+    setNotice("");
+    setOutcome(undefined);
+    onResult(undefined);
+  }
+
+  function update(change: Partial<TechniqueConfig>) {
+    invalidate();
+    setConfig(previous => ({ ...previous, ...change }));
+  }
+
+  async function save() {
+    const actualName = name.trim();
+    if (!actualName) return;
+    setError("");
+    setNotice("");
+    setSaving(true);
+    try {
+      const updated = await editDataset(data.id, record => {
+        if (record.storageKey !== data.storageKey) throw new Error("The source changed. Reopen the analysis before saving.");
+        const entries = techniqueConfigurations(record).filter(entry => entry.name !== actualName);
+        return { techniqueAnalyses: [...entries, { name: actualName, config, filters }].slice(-30) };
+      });
+      setSaved(techniqueConfigurations(updated));
+      setName(actualName);
+      setNotice("Technique configuration saved.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function restore(name: string) {
+    const entry = saved?.find(item => item.name === name);
+    if (!entry) return;
+    invalidate();
+    const invalidFields = techniqueFields[entry.config.technique].some(control =>
+      entry.config[control.key] && !fieldsByType(data, control.type).some(column => column.name === entry.config[control.key])
+    );
+    const missingFeatures = entry.config.features.some(feature => !fieldsByType(data, "numeric").some(column => column.name === feature));
+    const missingFilters = entry.filters.some(filter => !data.columns.some(column => column.name === filter.field));
+    if (invalidFields || missingFeatures || missingFilters) {
+      setError("This configuration uses fields that changed in the current dataset.");
+      return;
+    }
+    setConfig(entry.config);
+    setName(entry.name);
+    onFiltersChange(entry.filters);
+    setNotice("Technique configuration restored.");
   }
   async function run(){
-    setError("");
-    setOutcome(undefined);
+    invalidate();
     setBusy(true);
     const controller=new AbortController();
     request.current=controller;
@@ -48,11 +113,23 @@ function TechniquesPane({data,filters,onResult}:Props){
   }
   return <section className="ws-panel ws-data ws-controls" aria-label="Advanced analytical techniques">
     <h2>Advanced analytical techniques</h2>
-    <fieldset disabled={busy}>
+    <fieldset disabled={busy || saving || !saved}>
+      <legend>Saved configurations</legend>
+      <label>Saved technique configurations<select aria-label="Saved technique configurations" value="" onChange={e => restore(e.target.value)}>
+        <option value="">Open saved configuration</option>
+        {saved?.map(entry => <option key={entry.name}>{entry.name}</option>)}
+      </select></label>
+      <label>Technique configuration name<input aria-label="Technique configuration name" maxLength={80}
+        value={name} onChange={e => setName(e.target.value)}/></label>
+      <button disabled={!name.trim()} onClick={() => void save()}>Save technique configuration</button>
+    </fieldset>
+    {notice && <p role="status">{notice}</p>}
+    <fieldset disabled={busy || saving}>
       <legend>Method and field mapping</legend>
       <label>Technique
         <select aria-label="Technique" value={technique} onChange={e=>{
-          setConfig(defaultTechnique(e.target.value as Technique));setError("");
+          invalidate();
+          setConfig(defaultTechnique(e.target.value as Technique));
         }}>{methods.map(name=><option key={name}>{name}</option>)}</select>
       </label>
       <p>{techniques[technique]}</p>

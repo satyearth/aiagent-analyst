@@ -34,6 +34,14 @@ export async function verifyModule7Model(page,base,commit){
   await button("Run related analysis").click();
   const west=page.getByRole("row").filter({has:page.getByRole("cell",{name:"West",exact:true})});
   await west.waitFor();assert.equal(Number(await west.locator("td").nth(1).innerText()),7);
+  await label("Analysis name").fill("Related drill fixture");
+  await button("Save analysis").click();
+  await label("Saved analyses").locator("option").filter({hasText:"Related drill fixture"}).waitFor({state:"attached"});
+  await page.reload();
+  await label("Saved analyses").selectOption({label:"Related drill fixture"});
+  await button("Drill up from Tools").waitFor();
+  await button("Run related analysis").click();
+  await west.waitFor();assert.equal(Number(await west.locator("td").nth(1).innerText()),7);
   await page.goto(base+"/workspace/data-model");
   await label("Left table").selectOption({label:"facts.csv"});
   await label("Right table").selectOption({label:"catalog.csv"});

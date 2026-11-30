@@ -224,3 +224,5 @@ Analytics extends the existing workspace route. DuckDB-Wasm computes full filter
 Statistical inference, forecasting and clustering use cancellable local workers with bounded inputs. Scenario expressions pass through the allowlisted expression compiler and evaluate separately from the source dataset. Related analytics extends the existing checked model planner with composite grouping and scoped relationship filters. Named configurations and saved insights use the local catalog. Dashboard pins keep compatible mappings and filter context. Result CSV downloads use the local export utilities.
 
 The bundled domain templates require explicit confirmation of mappings and assumptions. The Analytics module uses no model downloads or telemetry.
+
+Advanced-technique presets are named, validated configurations in dataset IndexedDB metadata. They restore field mappings, method parameters and filters. Reopening checks the active schema and computes fresh results through the existing DuckDB and worker paths. Grouped chart selections can filter peer analytics views. Time-series insights can attach a bounded comparison of group contributions for adjacent complete periods.

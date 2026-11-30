@@ -55,6 +55,10 @@ try {
     await (await import("./module7-forecast-browser.mjs")).verifyModule7ForecastAndScenarios(page,base,commit);
   } else if (process.argv.includes("--module7-techniques")) {
     await (await import("./module7-techniques.mjs")).verifyAnalyticalTechniques(page,base,commit);
+  } else if (process.argv.includes("--module7-technique-persistence")) {
+    await (await import("./module7-technique-persistence.mjs")).verifyTechniquePersistence(
+      chromium, base, { ...(executablePath ? { executablePath } : {}), ...(channel ? { channel } : {}), headless: true },
+    );
   } else if (process.argv.includes("--module7-model")) {
     await (await import("./module7-model.mjs")).verifyModule7Model(page,base,commit);
   } else if (process.argv.includes("--module7-statistics")) {

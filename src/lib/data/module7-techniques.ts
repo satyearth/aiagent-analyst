@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { field, numeric, query, temporal, where, type Filter, type Result } from "./analytics";
 import type { Dataset } from "./catalog";
 import { identifier, literal, table } from "./engine";
@@ -21,29 +22,49 @@ export const techniques = {
   "Multi-dimensional pivot":"Sum the mapped measure in a cross-tab with up to three row dimensions and one column dimension.",
 };
 export type Technique=keyof typeof techniques;
-export type TechniqueConfig={
-  technique:Technique;
-  group:string;
-  second:string;
-  value:string;
-  date:string;
-  order:string;
-  item:string;
-  target:string;
-  features:string[];
-  stages:string[];
-  limit:number;
-  thresholds:[number,number];
-  threshold:number;
-  seed:number;
-  clusters:number;
-  standardize:boolean;
-  anomaly:"iqr"|"zscore";
-  minSupport:number;
-  minConfidence:number;
-  minLift:number;
-  asOf:string;
-};
+const techniqueSchema = z.object({
+  technique: z.enum(Object.keys(techniques) as Technique[]),
+  group: z.string(),
+  second: z.string(),
+  value: z.string(),
+  date: z.string(),
+  order: z.string(),
+  item: z.string(),
+  target: z.string(),
+  features: z.array(z.string()),
+  stages: z.array(z.string()),
+  limit: z.number(),
+  thresholds: z.tuple([z.number(), z.number()]),
+  threshold: z.number(),
+  seed: z.number(),
+  clusters: z.number(),
+  standardize: z.boolean(),
+  anomaly: z.enum(["iqr", "zscore"]),
+  minSupport: z.number(),
+  minConfidence: z.number(),
+  minLift: z.number(),
+  asOf: z.string(),
+});
+export type TechniqueConfig = z.infer<typeof techniqueSchema>;
+
+const savedTechniqueSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  config: techniqueSchema,
+  filters: z.array(z.object({
+    field: z.string(),
+    mode: z.enum(["equals", "from", "until", "contains", "at least", "at most", "missing"]),
+    value: z.string(),
+  })),
+});
+export type SavedTechnique = z.infer<typeof savedTechniqueSchema>;
+
+export function techniqueConfigurations(data: Dataset): SavedTechnique[] {
+  if (!Array.isArray(data.techniqueAnalyses)) return [];
+  return data.techniqueAnalyses.slice(-30).flatMap(item => {
+    const parsed = savedTechniqueSchema.safeParse(item);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
 export type TechniqueResult = { result:Result; note:string; chart:"bar"|"line"|"scatter"; chartRows?:Result };
 type FieldType="any"|"numeric"|"date";
 export type FieldControl={key:"group"|"second"|"value"|"date"|"order"|"item"|"target"; label:string; type:FieldType; optional?:boolean};
