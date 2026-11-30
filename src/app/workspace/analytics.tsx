@@ -10,6 +10,10 @@ import { download } from "@/lib/data/download";
 import { resultCsv } from "@/lib/data/export";
 import { useDatasets } from "./datasets";
 import { Chart, ResultTable } from "./chart";
+import { BusinessTemplates } from "./module7-business";
+import { RelatedAnalysis } from "./module7-model";
+import { StatisticalAnalysis } from "./module7-statistics";
+import type { StatSettings } from "@/lib/data/module7-stat-types";
 
 export const kinds = ["bar", "line", "area", "pie", "donut", "treemap", "scatter", "histogram", "heatmap", "box", "table", "kpi"];
 
@@ -46,11 +50,13 @@ export function Filters({ data, filters, change }: { data: Dataset; filters: Fil
     {filters.map((f, i) => <button key={i} onClick={() => change(filters.filter((_, j) => i !== j))}>{f.field} {f.mode} {f.value} ×</button>)}</fieldset>;
 }
 
-const sections = ["Overview","Explore","Time Series","Compare","Insights"] as const;
+const sections = ["Overview","Explore","Time Series","Compare","Statistical Analysis","Insights"] as const;
 type Section = typeof sections[number];
+const explorers=["Grouped analysis","Business templates","Related tables"] as const;
+type Explorer=typeof explorers[number];
 interface SavedAnalysis {
   id:string; name:string; section:Section; mapping:Mapping; filters:Filter[]; groups:GroupOptions;
-  timeline:TimeSettings; comparison:Comparison; kpis:string[];
+  timeline:TimeSettings; comparison:Comparison; kpis:string[]; statistics?:StatSettings; explorer?:Explorer;
 }
 interface Evidence extends Insight { key:string; version:string; filters:Filter[]; chart:Result; kind:string; related:Result }
 interface AnalyticsMetadata { analyses?:SavedAnalysis[]; insights?:Evidence[] }
@@ -63,7 +69,9 @@ export function Analytics() {
 }
 
 function Studio({data}:{data:Dataset}){
-  const {datasets,select}=useDatasets();
+  const {datasets,select,project,refreshAll}=useDatasets();
+  const [explorer,setExplorer]=useState<Explorer>("Grouped analysis");
+  const [statSettings,setStatSettings]=useState<StatSettings>();
   const [section,setSection]=useState<Section>("Overview"),[mapping,setMapping]=useState(()=>recommend(data));
   const [filters,setFilters]=useState<Filter[]>([]),[refresh,setRefresh]=useState(0);
   const [groups,setGroups]=useState<GroupOptions>(()=>({groups:[recommend(data).dimension],measures:[defaultMeasure(data)],limit:10,order:"top",totals:true}));
@@ -100,7 +108,7 @@ function Studio({data}:{data:Dataset}){
   }
   function saveAnalysis(){
     if(!saveName.trim())return;
-    const config={id:crypto.randomUUID(),name:saveName.trim().slice(0,80),section,mapping,filters,groups,timeline,comparison,kpis};
+    const config={id:crypto.randomUUID(),name:saveName.trim().slice(0,80),section,mapping,filters,groups,timeline,comparison,kpis,statistics:statSettings,explorer};
     void persist(previous=>({analyses:[config,...(previous.analyses??[])].slice(0,30)}));
   }
   function reopen(id:string){
@@ -110,6 +118,7 @@ function Studio({data}:{data:Dataset}){
     const compatible=[config.mapping.dimension,config.mapping.measure,config.mapping.second].every(f=>fields.has(f));
     if(!compatible){setError("This analysis uses fields missing from the current source. Reconfigure the mappings.");return;}
     open(config.section);filtered(config.filters.filter(f=>fields.has(f.field)));setMapping(config.mapping);setGroups(config.groups);
+    setExplorer(config.explorer??"Grouped analysis");setStatSettings(config.statistics);
     setTimeline(config.timeline);setComparison(config.comparison);setKpis(config.kpis);setSaveName(config.name);
   }
   async function pin(){
@@ -155,7 +164,13 @@ function Studio({data}:{data:Dataset}){
     <nav className="ws-analytics-tabs" aria-label="Analytics sections">{sections.map(tab=><button key={tab} aria-current={section===tab?"page":undefined} className="ws-tool" onClick={()=>open(tab)}>{tab}</button>)}</nav>
     <Overview key={JSON.stringify([data.id,mapping,filters,refresh])} data={data} mapping={mapping} filters={filters}
       onChange={mapped} onOutput={setOverview} onResult={publish} kpis={kpis} changeKpis={setKpis} show={section==="Overview"}/>
-    {section==="Explore"&&<Grouped key={refresh} data={data} filters={filters} onResult={publish} options={groups} setOptions={value=>{setResult(undefined);setGroups(value);}}/>}
+    {section==="Explore"&&<>
+      <nav className="ws-analytics-tabs" aria-label="Exploration methods">{explorers.map(tab=><button key={tab} className="ws-tool" aria-current={explorer===tab?"page":undefined} onClick={()=>{setExplorer(tab);setResult(undefined);}}>{tab}</button>)}</nav>
+      {explorer==="Grouped analysis"&&<Grouped key={refresh} data={data} filters={filters} onResult={publish} options={groups} setOptions={value=>{setResult(undefined);setGroups(value);}}/>}
+      {explorer==="Business templates"&&<BusinessTemplates key={refresh} data={data} filters={filters} onResult={publish} onFiltersChange={filtered}/>}
+      {explorer==="Related tables"&&project&&<RelatedAnalysis key={refresh} data={data} filters={filters} datasets={datasets} project={project} onResult={publish} refresh={refreshAll}/>}
+    </>}
+    {section==="Statistical Analysis"&&<StatisticalAnalysis key={refresh} data={data} filters={filters} onResult={publish} settings={statSettings} onSettingsChange={settings=>{setResult(undefined);setStatSettings(settings);}}/>}
     {section==="Time Series"&&<TimeAnalysis key={refresh} data={data} filters={filters} onResult={publish} settings={timeline} change={value=>{setResult(undefined);setTimeline(value);}}/>}
     {section==="Compare"&&<Comparisons key={refresh} data={data} datasets={datasets} filters={filters} onResult={publish} settings={comparison} change={value=>{setResult(undefined);setComparison(value);}}/>}
     {section==="Insights"&&<section className="ws-panel ws-data ws-controls"><h2>Insights</h2>

@@ -177,3 +177,9 @@ Final checks passed ESLint and the 18-output production build. The final Edge ru
 The Analytics route now provides automatic typed KPIs, configurable descriptive statistics, grouped exploration, time series, comparisons and deterministic insights. Group totals and contribution denominators use all filtered groups. Leading and trailing partial date periods are identified, and a zero baseline yields an undefined percentage difference. Named configurations persist per dataset in IndexedDB. OpenAI Codex reused DuckDB-Wasm, ECharts, the local catalog and Dashboard Builder.
 
 The Edge `--module7-core` fixture passed with external requests blocked. It verified weighted statistics, grouped totals, drill-down, missing periods and growth, zero baselines, CSV export and reopening saved configurations.
+
+## Module 7 P1 — Business templates, statistics and related tables
+
+Ten business templates suggest typed mappings and require user confirmation. Unavailable metrics identify the missing inputs. The statistical worker provides correlation matrices, regressions, hypothesis tests, normality diagnostics and effect estimates. Model analytics uses the Phase 1 planner for fact measures, dimension drill-down and relationship-aware filters, with an explicit ambiguity check.
+
+Offline Edge tests `--module7-business`, `--module7-statistics` and `--module7-model` passed. The business suite verified one known metric for each sample domain, period comparisons and saved mappings. The statistical suite checked pairwise samples, a constant column, scatter and a known t-test. The model fixture checked fact totals, drill-down, measure persistence and ambiguity rejection.

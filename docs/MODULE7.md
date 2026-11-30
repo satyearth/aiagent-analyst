@@ -5,7 +5,7 @@ Scope is the existing Analytics route, browser-local calculations, and integrati
 ## Implementation and verification
 
 - [x] P0 — Automatic overview, typed descriptive statistics, grouped exploration, time series, comparisons and grounded insights.
-- [ ] P1 — Business templates, correlation and inferential statistics, relationship-aware analytics and saved configurations.
+- [x] P1 — Business templates, correlation and inferential statistics, relationship-aware analytics and saved configurations.
 - [ ] P2 — Forecasting, what-if analysis, and advanced analytical techniques.
 - [ ] Verify deterministic methods and invalid inputs against known results.
 - [ ] Verify all ten sample domains, dataset and version switching, local persistence, filtering, dashboard pinning and export.

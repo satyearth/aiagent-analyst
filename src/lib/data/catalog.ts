@@ -35,6 +35,7 @@ export interface Dataset {
   workbookName?: string;
   qualityRules?: QualityRule[];
   cachedProfile?: ProfileSnapshot;
+  businessAnalyses?: import('./module7-business').SavedBusinessAnalysis[];
   transformStep?: PipelineStep;
   step?: { label: string; affected: number; at: number };
   sheet?: string;

@@ -1,6 +1,7 @@
 import type { Dataset } from "./catalog";
 import type { DataModel, ModelRelationship, ModelMeasure } from "./types";
 import { database, ensureTable, identifier as id, literal, table, inspectWithMeta } from "./engine";
+import { filterPredicate, query, type Filter } from "./analytics";
 import { compileSelect } from "./select";
 
 export const emptyModel:DataModel={positions:{},roles:{},relationships:[],measures:[]};
@@ -50,10 +51,12 @@ export function validateModel(model:DataModel,datasets:Dataset[]){
   }
   return issues;
 }
-export async function queryModel(model:DataModel,datasets:Dataset[],measure:ModelMeasure,dimension:Dataset,group:string,filter?:{datasetId:string;field:string;value:string}){
+export async function queryModel(model:DataModel,datasets:Dataset[],measure:ModelMeasure,dimension:Dataset,group:string|string[],filter?:{datasetId:string;field:string;value:string},options?:{filters:{datasetId:string;filter:Filter}[];signal?:AbortSignal}){
+  const groups=typeof group==="string"?[group]:group;
   const issues=validateModel(model,datasets);if(issues.length)throw new Error(issues.join(" "));
   const fact=datasets.find(d=>d.id===measure.datasetId);
-  if(!fact||!dimension.columns.some(c=>c.name===group))throw new Error("Choose an available measure and group field.");
+  if(!fact||!datasets.some(d=>d.id===dimension.id)||!groups.length||groups.length>4||new Set(groups).size!==groups.length||groups.some(g=>!dimension.columns.some(c=>c.name===g)))throw new Error("Choose an available measure and group field.");
+  if(datasets.some(d=>(d.projectId??"local-workspace")!==(fact.projectId??"local-workspace")))throw new Error("Model tables must be in the same project.");
   const queue=[{data:fact,path:[] as ModelRelationship[]}],seen=new Set([fact.id]);
   let path:ModelRelationship[]|undefined;
   while(queue.length){
@@ -78,18 +81,21 @@ export async function queryModel(model:DataModel,datasets:Dataset[],measure:Mode
     if(live.right.duplicates)throw new Error("The lookup key now contains duplicates. Validate the relationship.");
     from+=" LEFT JOIN "+table(next.id)+" t"+(i+1)+" ON "+keyCondition(current,next,a,b,"t"+i,"t"+(i+1));current=next;
   }
-  let filterSQL="";
-  if(filter){
-    const selected=datasets.find(d=>d.id===filter.datasetId);
-    if(!selected?.columns.some(c=>c.name===filter.field))throw new Error("Choose an available filter column.");
+  const filterGroups=new Map<string,Filter[]>();
+  const filterTerms:string[]=[];
+  const allFilters=[...(options?.filters??[]),...(filter?[{datasetId:filter.datasetId,filter:{field:filter.field,value:filter.value,mode:"equals" as const}}]:[])];
+  for(const item of allFilters)filterGroups.set(item.datasetId,[...(filterGroups.get(item.datasetId)??[]),item.filter]);
+  for(const [datasetId,filters] of filterGroups){
+    const selected=datasets.find(d=>d.id===datasetId);
+    if(!selected||filters.some(f=>!selected.columns.some(c=>c.name===f.field)))throw new Error("Choose an available filter column.");
     const paths=[{d:fact,joins:"",conditions:[] as string[],depth:0}],visited=new Set([fact.id]);
     let found=false;
     while(paths.length){
       const item=paths.shift()!;
       const alias=item.depth?"f"+item.depth:"t0";
       if(item.d.id===selected.id){
-        const match=alias+"."+id(filter.field)+"::VARCHAR = "+literal(filter.value);
-        filterSQL=item.depth?" WHERE EXISTS (SELECT 1 FROM "+item.joins+" WHERE "+[...item.conditions,match].join(" AND ")+")":" WHERE "+match;
+        const predicates=filters.map(f=>filterPredicate(alias+"."+id(f.field),f));
+        filterTerms.push(item.depth?"EXISTS (SELECT 1 FROM "+item.joins+" WHERE "+[...item.conditions,...predicates].join(" AND ")+")":predicates.join(" AND "));
         found=true;break;
       }
       for(const r of model.relationships.filter(r=>r.active)){
@@ -106,14 +112,14 @@ export async function queryModel(model:DataModel,datasets:Dataset[],measure:Mode
     }
     if(!found)throw new Error("No active filter path in the configured direction.");
   }
-  let groupAlias="__model_group";while(fact.columns.some(c=>c.name.toLowerCase()===groupAlias))groupAlias+="_";
+  const aliases=groups.map((_,i)=>{let name="__model_group_"+i;while(fact.columns.some(c=>c.name.toLowerCase()===name))name+="_";return id(name);});
   const expr=compileSelect(fact,measure.expression,table(fact.id),true);
-  const conn=await (await database()).connect();
-  try{
-    const res=await conn.query(`SELECT CAST(${id(groupAlias)} AS VARCHAR), CAST(${expr} AS VARCHAR) FROM (SELECT t0.*, t${path.length}.${id(group)} AS ${id(groupAlias)} FROM ${from}${filterSQL}) model_rows GROUP BY ${id(groupAlias)} ORDER BY 1 LIMIT 500`);
-    return {columns:[group,measure.name],rows:Array.from({length:res.numRows},(_,r)=>[0,1].map(c=>res.getChildAt(c)!.get(r) as string|null))};
-  }finally{await conn.close();}
+  const selections=groups.map((g,i)=>"t"+path.length+"."+id(g)+" AS "+aliases[i]);
+  const filterSQL=filterTerms.length?" WHERE "+filterTerms.join(" AND "):"";
+  const result=await query(fact,"SELECT "+aliases.join(",")+", ("+expr+") FROM (SELECT t0.*, "+selections.join(",")+" FROM "+from+filterSQL+") model_rows GROUP BY "+aliases.join(",")+" ORDER BY "+aliases.join(",")+" LIMIT 500",options?.signal);
+  return {...result,columns:[...groups,measure.name]};
 }
+
 export async function dateTable(start:string,end:string){
   const span=(Date.parse(end)-Date.parse(start))/86400000;
   if(!Number.isFinite(span)||span<0||span>36600)throw new Error("Choose a valid range of up to 100 years.");
