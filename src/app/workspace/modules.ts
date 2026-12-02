@@ -9,6 +9,7 @@ export const modules = [
   { id: "data-model", title: "Data Model", path: "M3 4h7v6H3zM14 4h7v6h-7zM8 14h8v6H8zM10 7h4M6.5 10v4h1.5m9.5-4v4H16" },
   { id: "sql-editor", title: "SQL Editor", path: "M3 6l5 5-5 5m8 1h9" },
   { id: "analytics", title: "Analytics", path: "M3 3v17h18M7 15v-4m5 4V6m5 9V9" },
+  { id: "data-visualization", title: "Data Visualization", path: "M3 3v18h18M7 17v-4m5 4V7m5 10v-7" },
   { id: "dashboard-builder", title: "Dashboard Builder", path: "M3 3h18v18H3zM3 9h18m-7 0v12" },
   { id: "smart-assistant", title: "Smart Assistant", path: "m11 4 2.3 6.7L20 13l-6.7 2.3L11 22l-2.3-6.7L2 13l6.7-2.3zM19 2v5m-2.5-2.5h5" },
   { id: "reports", title: "Reports", path: "M5 3h9l5 5v13H5zM14 3v6h5M8 13h8m-8 4h6" },

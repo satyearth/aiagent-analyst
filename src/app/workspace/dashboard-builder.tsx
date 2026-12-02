@@ -6,6 +6,7 @@ import { Chart } from "./chart";
 import { MapControls, Filters, Choice } from "./analytics";
 import { DashboardGrid } from "./dashboard-grid";
 import { readBoards, updateBoards, readQueries, type Dataset, type SavedQuery } from "@/lib/data/catalog";
+import { PinnedVisualization } from "./pinned-visualization";
 import { newWidget, retailBoard, templateBoard, widgetResult, querySchema } from "@/lib/data/boards";
 import { type Widget, type Board, type Boards } from "@/lib/data/board-types";
 import { compileMeasureExpr, numeric, recommend, type Filter, type Result } from "@/lib/data/analytics";
@@ -147,7 +148,8 @@ function Canvas({ board, data, saved, view, change }: { board: Board; data: Data
               <strong>{w.title || w.mapping.kind + " · " + w.mapping.measure}</strong>
               {!view && <button onClick={() => setSelected(w.id)}>Configure</button>}
             </header>
-            <Visual data={data} w={w} saved={saved.find(q => q.id === w.queryId)} filters={board.filters} cross={cross} drilled={drilled === w.id} pick={v => pick(w, v)} />
+            {w.visualization?<PinnedVisualization pin={w.visualization} filters={board.filters} cross={cross} pick={(field,value)=>setCross({field,value,mode:"equals"})}/>:
+            <Visual data={data} w={w} saved={saved.find(q => q.id === w.queryId)} filters={board.filters} cross={cross} drilled={drilled === w.id} pick={v => pick(w, v)} />}
           </>}
         />
       </section>
@@ -172,7 +174,10 @@ function Canvas({ board, data, saved, view, change }: { board: Board; data: Data
         </details>
 
         <h2>Widget settings</h2>
-        {current ? <Inspector key={current.id} data={data} widget={current} saved={saved} measures={board.measures ?? []}
+        {current?.visualization ? <fieldset><legend>Visualization Studio chart</legend>
+          <Link href="/workspace/data-visualization">Open Visualization Studio</Link><button onClick={()=>add(current)}>Duplicate widget</button>
+          <button onClick={()=>void change(b=>({...b,widgets:b.widgets.filter(w=>w.id!==selected)}))}>Remove widget</button>
+        </fieldset> : current ? <Inspector key={current.id} data={data} widget={current} saved={saved} measures={board.measures ?? []}
           apply={widget => change(b => ({ ...b, widgets: b.widgets.map(w => w.id === widget.id ? { ...widget, x: w.x, y: w.y, w: w.w, h: w.h } : w) }))}
           duplicate={() => add(current)} remove={() => void change(b => ({ ...b, widgets: b.widgets.filter(w => w.id !== selected) }))} /> : <p>Select Configure on a widget.</p>}
       </aside>}

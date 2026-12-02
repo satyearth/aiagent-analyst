@@ -11,6 +11,7 @@ const lazy = {
   "data-model": dynamic(() => import("../data-model").then(m => m.DataModelView)),
   "sql-editor": dynamic(() => import("../sql-editor").then(m => m.SqlEditor)),
   analytics: dynamic(() => import("../analytics").then(m => m.Analytics)),
+  "data-visualization": dynamic(() => import("../visualization-studio").then(m => m.VisualizationStudio)),
   "dashboard-builder": dynamic(() => import("../dashboard-builder").then(m => m.DashboardBuilder)),
   "smart-assistant": dynamic(() => import("../assistant").then(m => m.Assistant)),
   reports: dynamic(() => import("../reports").then(m => m.Reports)),
