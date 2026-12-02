@@ -6,6 +6,7 @@ import { ResultTable } from "./chart";
 import { dateTable, emptyModel, inspectRelationship, queryModel, suggestRelationships, validateModel } from "@/lib/data/modeling";
 import type { DataModel, ModelRelationship } from "@/lib/data/types";
 import type { Result } from "@/lib/data/analytics";
+import { ImportState } from "./workspace-state";
 
 export function DataModelView(){
   const {project}=useDatasets();
@@ -28,7 +29,7 @@ function ModelStudio(){
   const port=useRef<HTMLDivElement>(null);
   const patch=(fn:(m:DataModel)=>Partial<DataModel>)=>updateProject(p=>({model:{...(p.model??emptyModel),...fn(p.model??emptyModel)}}));
   async function task(fn:()=>Promise<unknown>){setBusy(true);setError("");try{await fn();}catch(e){setError(String(e));}finally{setBusy(false);}}
-  if(!left)return <Link href="/workspace/import-data">Import tables</Link>;
+  if(!left)return <ImportState module="data-model" message="Import tables to define relationships and reusable measures." action="Import tables" />;
   const position=(i:number)=>drag?.id===datasets[i].id?drag:model.positions[datasets[i].id]??{x:20+i%3*245,y:20+Math.floor(i/3)*225};
   const a=(ak||left.columns[0].name).split("\n"),b=(bk||right.columns[0].name).split("\n");
   const sample=suggestRelationships(datasets), measure=model.measures.find(m=>m.id===measureId)??model.measures[0];

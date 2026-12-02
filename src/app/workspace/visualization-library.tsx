@@ -1,15 +1,19 @@
 "use client";
 
+import { useWorkspaceDialog } from "./workspace-dialog";
+
 import Image from "next/image";
 import { useRef,useState } from "react";
 import { resultCsv } from "@/lib/data/export";
 import { download } from "@/lib/data/download";
 import { charts,themeSchema,themes,visualizationSchema,type SavedViz,type Visualization,type VizLibrary,type VizTheme } from "@/lib/data/visualization-config";
 import { downloadVisualization,visualizationBlob,type VizExportOptions } from "@/lib/data/visualization-export";
+import { paperChart, workspaceChart } from "@/lib/data/chart-theme";
 import type { VizResult } from "@/lib/data/visualization-query";
 import type { Dataset } from "@/lib/data/catalog";
 
 export function VisualizationLibrary({library,datasets,update,open,report}:{library:VizLibrary;datasets:Dataset[];update:(library:VizLibrary)=>void;open:(config:Visualization,id?:string)=>void;report:(error:unknown)=>void}){
+  const { confirm } = useWorkspaceDialog();
   const [search,setSearch]=useState(""),[sort,setSort]=useState("recent"),[favorites,setFavorites]=useState(false);
   const list=library.items.filter(item=>(!favorites||item.favorite)&&[item.config.title,item.folder,...item.tags].join(" ").toLowerCase().includes(search.toLowerCase()))
     .sort((a,b)=>sort==="name"?a.config.title.localeCompare(b.config.title):sort==="oldest"?a.created-b.created:b.changed-a.changed);
@@ -49,7 +53,7 @@ export function VisualizationLibrary({library,datasets,update,open,report}:{libr
           <label>Tags (comma-separated)<input defaultValue={item.tags.join(", ")} onBlur={e=>revise(item,{tags:e.target.value.split(",").map(x=>x.trim().slice(0,100)).filter(Boolean).slice(0,20)})}/></label>
           <label><input type="checkbox" checked={item.template??false} onChange={e=>revise(item,{template:e.target.checked})}/>Use as template</label>
           {item.history.map((version,index)=><button className="ws-tool" key={index} onClick={()=>open(version.config,item.id)}>Restore {new Date(version.at).toLocaleString()} as draft</button>)}
-          <div className="vz-inline"><button className="ws-tool" onClick={()=>duplicate(item)}>Duplicate saved visualization</button><button className="ws-tool" onClick={()=>{if(window.confirm("Delete "+item.config.title+" from this project?"))update({...library,items:library.items.filter(v=>v.id!==item.id)});}}>Delete visualization</button></div>
+          <div className="vz-inline"><button className="ws-tool" onClick={()=>duplicate(item)}>Duplicate saved visualization</button><button className="ws-tool" onClick={async()=>{if(await confirm("Delete "+item.config.title+" from this project?", "Delete visualization", true))update({...library,items:library.items.filter(v=>v.id!==item.id)});}}>Delete visualization</button></div>
         </details>
       </article>)}
       {!list.length&&<p>{library.items.length?"No saved visualizations match.":"Save a visualization to build your project library."}</p>}
@@ -79,6 +83,7 @@ export function VisualizationTemplates({open}:{open:(kind:Visualization["kind"],
   </div></details>;
 }
 export function VisualizationThemeLibrary({custom,style,update,apply,report}:{custom:VizTheme[];style:Visualization["style"];update:(themes:VizTheme[])=>void;apply:(theme:VizTheme)=>void;report:(error:unknown)=>void}){
+  const { confirm } = useWorkspaceDialog();
   const [name,setName]=useState(""),[current,setCurrent]=useState("");
   const selected=custom.find(theme=>theme.id===current);
   const colors=style.colors??[...(themes[style.theme as keyof typeof themes]??themes.Professional)];
@@ -105,7 +110,7 @@ export function VisualizationThemeLibrary({custom,style,update,apply,report}:{cu
     <button className="ws-tool" disabled={!name.trim()} onClick={()=>save(false)}>{selected?"Update or rename theme":"Save current colors as theme"}</button>
     {selected&&<><button className="ws-tool" onClick={()=>{setName(selected.name+" copy");setCurrent("");}}>Duplicate theme as draft</button>
       <button className="ws-tool" onClick={()=>download(new Blob([JSON.stringify(selected)],{type:"application/json"}),"visualization-theme.json")}>Export theme JSON</button>
-      <button className="ws-tool" onClick={()=>{if(window.confirm("Remove "+selected.name+"?")){update(custom.filter(t=>t.id!==current));setCurrent("");setName("");}}}>Remove theme</button></>}
+      <button className="ws-tool" onClick={async()=>{if(await confirm("Remove "+selected.name+"?", "Remove theme", true)){update(custom.filter(t=>t.id!==current));setCurrent("");setName("");}}}>Remove theme</button></>}
     <label>Import theme JSON<input type="file" accept=".json,application/json" onChange={e=>{const f=e.target.files?.[0];e.target.value="";void upload(f);}}/></label>
   </div></details>;
 }
@@ -114,14 +119,14 @@ export function VisualizationExport({config,data,close,report}:{config:Visualiza
   const [settings,setSettings]=useState<VizExportOptions>({format:"png",width:1200,height:720,ratio:2,title:true,legend:true,background:"",name:config.title});
   const [busy,setBusy]=useState(false),[preview,setPreview]=useState(""),[status,setStatus]=useState("");
   const panel=useRef<HTMLDivElement>(null);
-  const ink=()=>panel.current?getComputedStyle(panel.current).getPropertyValue("--text").trim():"#1b2238";
   const edit=(patch:Partial<VizExportOptions>)=>{setSettings({...settings,...patch});setPreview("");setStatus("");};
   async function perform(mode:"download"|"copy"|"preview"){
     setBusy(true);setStatus("");
     try{
-      if(mode==="download")await downloadVisualization(config,data,settings,ink());
+      const theme=panel.current?workspaceChart(panel.current):paperChart;
+      if(mode==="download")await downloadVisualization(config,data,settings,theme);
       else{
-        const blob=await visualizationBlob(config,data,{...settings,format:"png",ratio:mode==="preview"?1:settings.ratio},ink());
+        const blob=await visualizationBlob(config,data,{...settings,format:"png",ratio:mode==="preview"?1:settings.ratio},theme);
         if(mode==="copy"){
           if(!navigator.clipboard?.write||typeof ClipboardItem==="undefined")throw new Error("Image clipboard is unavailable. Use PNG download.");
           await navigator.clipboard.write([new ClipboardItem({"image/png":blob})]);setStatus("Chart copied as PNG.");

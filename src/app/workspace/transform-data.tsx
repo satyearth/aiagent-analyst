@@ -1,4 +1,6 @@
 "use client";
+
+import { ImportState } from "./workspace-state";
 import Link from "next/link";
 import { useState } from "react";
 import { useDatasets } from "./datasets";
@@ -22,7 +24,7 @@ const functions = (a:string,b:string) => ({
 export function TransformData(){
   const {active}=useDatasets();
   return <><h1>Transform Data</h1><nav className="ws-bar"><Link href="/workspace/import-data">Add data</Link><Link href="/workspace/data-model">Relationships</Link></nav>
-    {active?<Studio key={active.id+active.storageKey} active={active}/>:<p>Import a dataset to begin.</p>}</>;
+    {active?<Studio key={active.id+active.storageKey} active={active}/>:<ImportState module="transform-data" message="Import a dataset to build and preview a transformation recipe." />}</>;
 }
 function Studio({active}:{active:Dataset}){
   const {datasets,project,save,refreshAll,updateProject}=useDatasets();

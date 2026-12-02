@@ -58,8 +58,8 @@ export async function verifyDelivery(page, base, commit) {
   await ask("Chart sales by region");
   await page.getByText("2 result rows.", { exact: true }).waitFor();
   await page.getByRole("cell", { name: "54", exact: true }).first().waitFor();
-  page.once("dialog", (d) => d.accept());
   await button("Add dashboard chart").first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Add chart", exact: true }).click();
   await page.getByText("Chart added to Dashboard Builder.").waitFor();
   await ask("Delete all the data");
   await page.locator("main [role=alert]").waitFor();
@@ -104,8 +104,8 @@ export async function verifyDelivery(page, base, commit) {
   await page.getByLabel("Restore backup").setInputFiles({ name: "corrupt.zip", mimeType: "application/zip", buffer: Buffer.from("not-a-zip") });
   await page.locator("main [role=alert]").waitFor();
 
-  page.once("dialog", (d) => d.accept());
   await button("Delete project").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete project", exact: true }).click();
   await page.getByRole("heading", { name: "My workspace", exact: true }).waitFor();
 
   await page.getByLabel("Restore backup").setInputFiles({ name: backupDl.name, mimeType: "application/zip", buffer: backupDl.bytes });

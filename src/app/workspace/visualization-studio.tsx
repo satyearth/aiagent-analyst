@@ -1,6 +1,8 @@
 "use client";
 
-import Link from "next/link";
+import { useWorkspaceDialog } from "./workspace-dialog";
+import { ImportState, LoadingState } from "./workspace-state";
+
 import { useEffect,useMemo,useRef,useState } from "react";
 import { editProject,readProject,readQueries,type Dataset,type Project,type SavedQuery } from "@/lib/data/catalog";
 import {nextForecastPeriod,type ForecastPeriod} from "@/lib/data/module7-forecast-math";
@@ -23,12 +25,13 @@ export function suggested(data:Dataset){
 
 export function VisualizationStudio(){
   const {project,datasets,active,ready}=useDatasets();
-  if(!ready)return <p role="status">Opening Visualization Studio…</p>;
-  if(!project||!active)return <section className="ws-empty"><h1>Visualization Studio</h1><p>Import data to build your first chart.</p><Link className="ws-primary" href="/workspace/import-data">Import data</Link></section>;
+  if(!ready)return <LoadingState>Opening Visualization Studio…</LoadingState>;
+  if(!project||!active)return <><h1>Visualization Studio</h1><ImportState module="data-visualization" message="Import data to build your first chart." action="Import data" /></>;
   return <Studio key={project.id} project={project} datasets={datasets} active={active}/>;
 }
 
 function Studio({project,datasets,active}:{project:Project;datasets:Dataset[];active:Dataset}){
+  const { confirm } = useWorkspaceDialog();
   const [library,setLibrary]=useState<VizLibrary>(),[message,setMessage]=useState(""),[error,setError]=useState("");
   const [history,setHistory]=useState<{past:Visualization[];future:Visualization[]}>({past:[],future:[]});
   const [tab,setTab]=useState<"build"|"format"|"analysis">("build"),[purpose,setPurpose]=useState("automatic");
@@ -206,7 +209,7 @@ function Studio({project,datasets,active}:{project:Project;datasets:Dataset[];ac
     setPurpose,setTab,setShowData,setShowLibrary,setShowExport,setShowPin,setWorkspaceFilters,clearSelection}}
     drillUp={()=>{setRecords(undefined);clearSelection();setDrill({path:drill.path.slice(0,-1),level:Math.max(0,drill.level-1)});}}
     cancel={()=>{operation.current?.abort();pause(request);}} resetZoom={()=>setZoom(z=>z+1)}
-    refresh={()=>{pause(undefined);if(data&&(versionOf(data)!==config.source.version||config.dependencies?.some(dep=>!datasets.some(d=>d.id===dep.id&&versionOf(d)===dep.version)))){
-      if(window.confirm("Use the current source versions and review the field mappings?"))setDraft({...config,source:{...config.source,version:versionOf(data)},dependencies:undefined});
+    refresh={async()=>{pause(undefined);if(data&&(versionOf(data)!==config.source.version||config.dependencies?.some(dep=>!datasets.some(d=>d.id===dep.id&&versionOf(d)===dep.version)))){
+      if(await confirm("Use the current source versions and review the field mappings?", "Use current sources"))setDraft({...config,source:{...config.source,version:versionOf(data)},dependencies:undefined});
     }else reloadQuery(i=>i+1);}}/>;
 }

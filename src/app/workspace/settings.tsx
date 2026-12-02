@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceDialog } from "./workspace-dialog";
+
 import { useCallback, useEffect, useState } from "react";
 import { useDatasets } from "./datasets";
 import { clearAllWorkspaceData, collectGarbage, storageInventory } from "@/lib/data/catalog";
@@ -52,6 +54,7 @@ async function readDiagnostics() {
 let pendingNotice = "";
 
 export function Settings() {
+  const { confirm } = useWorkspaceDialog();
   const dark = useWorkspaceTheme();
   const { datasets, manage, project } = useDatasets();
   const [estimate, setEstimate] = useState<{ usage?: number; quota?: number }>({});
@@ -101,7 +104,7 @@ export function Settings() {
   }
 
   async function wipeAllData() {
-    if (!confirm("Delete ALL local projects, datasets, dashboards, reports, and conversation history? This cannot be undone.")) return;
+    if (!(await confirm("This permanently removes all local projects, datasets, dashboards, reports, and conversation history.", "Delete all local data", true))) return;
     setBusy(true); setError(""); setStatus("");
     try {
       const engine = await import("@/lib/data/engine");
@@ -116,7 +119,7 @@ export function Settings() {
   }
 
   async function wipeModels() {
-    if (!confirm("Delete locally cached WebLLM model weights from browser storage?")) return;
+    if (!(await confirm("Remove locally cached WebLLM model weights from this browser?", "Clear model cache", true))) return;
     setBusy(true); setError(""); setStatus("");
     try {
       await clearModelCaches();
@@ -130,15 +133,15 @@ export function Settings() {
     <h1>Settings</h1>
     <p className="ws-description">Manage appearance, local storage, optional WebGPU AI caches, and privacy controls.</p>
     <div className="ws-panel ws-data ws-controls">
-      <h2>Appearance</h2>
+      <section className="ws-settings-section"><h2>Appearance</h2>
       <fieldset>
         <legend>Workspace theme</legend>
         <button aria-pressed={!dark} onClick={() => saveTheme("light")}>Light theme</button>
         <button aria-pressed={dark} onClick={() => saveTheme("dark")}>Dark theme</button>
         <span>Active: {dark ? "Dark" : "Light"}</span>
-      </fieldset>
+      </fieldset></section>
 
-      <h2>Local storage management</h2>
+      <section className="ws-settings-section"><h2>Local storage management</h2>
       {inventory && <dl className="ws-statistics">
         <div><dt>Projects</dt><dd>{inventory.projectCount}</dd></div>
         <div><dt>Datasets</dt><dd>{inventory.datasetCount}</dd></div>
@@ -150,23 +153,23 @@ export function Settings() {
       <fieldset disabled={busy || !project}>
         <legend>Storage maintenance</legend>
         <button onClick={() => void runCleanup()}>Clean orphaned files ({inventory?.pendingGarbage ?? 0})</button>
-        <button onClick={() => void wipeAllData()}>Delete all local data</button>
-      </fieldset>
+        <button className="ws-tool ws-danger" onClick={() => void wipeAllData()}>Delete all local data</button>
+      </fieldset></section>
 
-      <h2>Local AI model management</h2>
+      <section className="ws-settings-section"><h2>Local AI model management</h2>
       <p>{gpuInfo}</p>
       <p>Model caches detected: {modelCaches.length ? modelCaches.join(", ") : "None (no model weights downloaded)"}.</p>
       <fieldset disabled={busy}>
         <legend>AI cache</legend>
         <button disabled={!modelCaches.length} onClick={() => void wipeModels()}>Clear cached AI models</button>
-      </fieldset>
+      </fieldset></section>
 
-      <h2>Privacy &amp; network disclosure</h2>
+      <section className="ws-settings-section"><h2>Privacy &amp; network disclosure</h2>
       <ul>
         <li>All dataset parsing, SQL queries, cleaning snapshots, charts, and PDF/XLSX/ZIP exports execute inside your browser using DuckDB-Wasm, IndexedDB, and OPFS.</li>
         <li>Static DuckDB-Wasm worker and extension assets are served from this application origin (<code>/duckdb/</code>); zero user data leaves your device.</li>
         <li>Optional WebLLM model weights are downloaded only after explicit consent in Smart Assistant and cached locally in browser storage.</li>
-      </ul>
+      </ul></section>
       {status && <p role="status">{status}</p>}
       {error && <p role="alert">{error}</p>}
     </div>

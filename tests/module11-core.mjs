@@ -56,8 +56,9 @@ export async function verifyModule11Core(page, base, commit) {
   // 2. Multi-thread Conversation History: new chat, rename, search, switch, delete
   await button("New chat").click();
   await page.getByText("Conversations (2)").waitFor();
-  page.once("dialog", d => d.accept("Q1 Follow-ups"));
   await page.getByRole("button", { name: /^Rename / }).first().click();
+  await page.getByRole("dialog").getByLabel("Name").fill("Q1 Follow-ups");
+  await page.getByRole("dialog").getByRole("button", { name: "Save name", exact: true }).click();
   await page.getByText("Q1 Follow-ups").waitFor();
   await ask("How many rows");
   await page.getByText("rows = 6", { exact: true }).waitFor();

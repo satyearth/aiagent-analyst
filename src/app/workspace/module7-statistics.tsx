@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import type { EChartsOption } from "echarts";
+
+import { useCallback, useEffect, useRef, useState } from "react";
 import { numeric, type Filter, type Result } from "@/lib/data/analytics";
 import type { Dataset } from "@/lib/data/catalog";
 import { categoryType, loadStatRows } from "@/lib/data/module7-stat-query";
 import { statMethods, type StatInput, type StatOutput, type StatSettings } from "@/lib/data/module7-stat-types";
-import { ResultTable } from "./chart";
+import { ChartPlot, ResultTable } from "./chart";
+import { chartAxis, chartChrome, chartLegend, chartNumber, chartTooltip, type ChartTheme } from "@/lib/data/chart-theme";
 
 function defaultSettings(data: Dataset): StatSettings {
   const fields = data.columns.filter(c => numeric(c.type)).map(c => c.name);
@@ -41,44 +44,25 @@ function calculate(input: StatInput, signal: AbortSignal): Promise<StatOutput> {
 }
 
 function Scatter({ points }: { points: NonNullable<StatOutput["points"]> }) {
-  const element = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const host = element.current;
-    if (!host) return;
-    let disposed = false;
-    let release = () => {};
-    void import("echarts").then(ec => {
-      if (disposed) return;
-      const chart = ec.init(host, undefined, { renderer: "svg" });
-      const draw = () => {
-        const text = getComputedStyle(host).getPropertyValue("--text").trim();
-        chart.setOption({
-          animation: false,
-          color: ["#635acb", "#268c83"],
-          textStyle: { color: text },
-          tooltip: { renderMode: "richText", trigger: "item" },
-          legend: { bottom: 0, textStyle: { color: text } },
-          grid: { left: 78, right: 26, top: 24, bottom: 76 },
-          xAxis: { type: "value", scale: true, name: points.x, nameLocation: "middle", nameGap: 30, axisLabel: { color: text } },
-          yAxis: { type: "value", scale: true, name: points.y, nameLocation: "middle", nameGap: 55, axisLabel: { color: text } },
-          series: [
-            { name: "Observed", type: "scatter", data: points.rows, symbolSize: 6 },
-            ...(points.line ? [{ name: "Least-squares trendline", type: "line" as const, data: points.line, showSymbol: false, silent: true }] : []),
-          ],
-        }, true);
-      };
-      draw();
-      const box = new ResizeObserver(() => chart.resize());
-      box.observe(host);
-      const theme = new MutationObserver(draw);
-      const shell = host.closest(".ws");
-      if (shell) theme.observe(shell, { attributes: true, attributeFilter: ["data-dark"] });
-      release = () => { theme.disconnect(); box.disconnect(); chart.dispose(); };
-    });
-    return () => { disposed = true; release(); };
+  const draw = useCallback((theme: ChartTheme): EChartsOption => {
+    const axis = chartAxis(theme);
+    const style = { ...axis, type: "value" as const, scale: true, nameLocation: "middle" as const, axisLabel: { ...axis.axisLabel, formatter: chartNumber } };
+    return {
+      ...chartChrome(theme),
+      tooltip: { ...chartTooltip(theme), trigger: "item" },
+      legend: chartLegend(theme),
+      grid: { left: 48, right: 17, top: 16, bottom: 54, containLabel: true },
+      xAxis: { ...style, name: points.x, nameGap: 29 },
+      yAxis: { ...style, name: points.y, nameGap: 43 },
+      series: [
+        { name: "Observed", type: "scatter", data: points.rows, symbolSize: 6, itemStyle: { opacity: .78 } },
+        ...(points.line ? [{ name: "Least-squares trendline", type: "line" as const, data: points.line, showSymbol: false, silent: true }] : []),
+      ],
+    };
   }, [points]);
-  return <div ref={element} className="ws-chart" role="img" aria-label={points.y + " versus " + points.x + " scatter plot"} />;
+  return <ChartPlot draw={draw} label={points.y + " versus " + points.x + " scatter plot"} />;
 }
+
 
 function Matrix({ result, choose }: { result: Result; choose: (a: string, b: string) => void }) {
   const [metric, setMetric] = useState(2);

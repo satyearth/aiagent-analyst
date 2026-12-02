@@ -3,6 +3,7 @@ import type { Result } from "./analytics";
 import { database, ensureTable, identifier, table, type PageOptions, previewSource } from "./engine";
 import { compileSelect } from "./select";
 import { buildChartOption } from "./chart-option";
+import { chartFont, paperChart } from "./chart-theme";
 import { exportTrustedQuery } from "./export";
 import { multiSheetWorkbookExport, type WorkbookSheetSpec } from "./xlsx";
 import { getReportPages, type Report } from "./reports";
@@ -121,7 +122,7 @@ export async function exportChartSectionAsset(
   document.body.appendChild(host);
   const chart = ec.init(host, undefined, { renderer: format === "svg" ? "svg" : "canvas", devicePixelRatio: 2 });
   try {
-    chart.setOption(buildChartOption(result, kind, "#172038", color, labels), true);
+    chart.setOption({ ...buildChartOption(result, kind, paperChart, color, labels), backgroundColor: paperChart.surface }, true);
     if (format === "svg") {
       const svgEl = host.querySelector("svg");
       const markup = svgEl ? new XMLSerializer().serializeToString(svgEl) : "";
@@ -148,22 +149,22 @@ export async function exportReportPng(data: Dataset, report: Report): Promise<Bl
 
   ctx.fillStyle = report.theme?.palette?.[0] ?? "#5148c3";
   ctx.fillRect(48, 36, canvas.width - 96, 6);
-  ctx.fillStyle = report.theme?.text ?? "#172038";
-  ctx.font = "bold 30px sans-serif";
+  ctx.fillStyle = report.theme?.text ?? paperChart.text;
+  ctx.font = `650 30px ${chartFont}`;
   ctx.fillText(report.title || `${data.name} Report`, 48, 86);
   ctx.fillStyle = "#596479";
-  ctx.font = "16px sans-serif";
+  ctx.font = `16px ${chartFont}`;
   ctx.fillText(`${data.name} · ${data.rowCount.toLocaleString()} rows · ${sections.length} section(s)`, 48, 114);
 
   let y = 160;
   for (const s of sections) {
     ctx.strokeStyle = "#dde1eb";
     ctx.strokeRect(48, y, canvas.width - 96, 115);
-    ctx.fillStyle = "#172038";
-    ctx.font = "bold 20px sans-serif";
+    ctx.fillStyle = report.theme?.text ?? paperChart.text;
+    ctx.font = `650 20px ${chartFont}`;
     ctx.fillText(s.title.slice(0, 70), 68, y + 34);
     ctx.fillStyle = "#4b5563";
-    ctx.font = "15px sans-serif";
+    ctx.font = `15px ${chartFont}`;
     const summary = s.kind === "kpi" && s.result?.rows[0] ? `${s.result.columns[0]} = ${s.result.rows[0][0]}` : (s.text || `${s.result?.rows.length ?? 0} result row(s)`).slice(0, 110);
     ctx.fillText(summary, 68, y + 72);
     y += 132;

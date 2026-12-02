@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import { aiFixture } from "./module11-core.mjs";
 
 export async function verifyModule11Analytics(page, base, commit) {
@@ -39,15 +38,15 @@ export async function verifyModule11Analytics(page, base, commit) {
   // Calculated Measure Formula proposal + confirmation
   await ask("Suggest calculated measure for sales and units");
   await page.getByText(/Validated Formula/).waitFor();
-  page.once("dialog", d => d.accept());
   await button("Save calculated measure").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Save measure", exact: true }).click();
   await page.getByText(/saved to Dashboard Builder/i).waitFor();
 
   // Smart Dashboard generation + explicit confirmation
   await ask("Create dashboard for ai-analytics.csv");
   await page.getByText(/Generated Smart Dashboard:/).waitFor();
-  page.once("dialog", d => d.accept());
   await button("Save generated dashboard").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Create dashboard", exact: true }).click();
   await page.getByText(/Dashboard "Smart · ai-analytics" saved/).waitFor();
 
   // Save chart to Module 9 Visualization Studio & SQL query to Module 8 SQL Editor
@@ -83,10 +82,10 @@ export async function verifyModule11Analytics(page, base, commit) {
   await page.goto(base + "/workspace/smart-assistant");
   await ask("Check missing values and duplicates");
   await page.getByText(/Remove exact duplicate rows \(1 row\(s\) affected\)/).waitFor();
-  page.once("dialog", d => d.accept());
   await button("Apply cleaned snapshot").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Create cleaned snapshot", exact: true }).click();
   await page.getByText(/Created new cleaned dataset snapshot/).waitFor();
-  assert.match(await field("Current dataset").locator("option:checked").textContent(), /cleaned/);
+  await field("Current dataset").locator("option:checked").filter({ hasText: /cleaned/ }).waitFor({ state: "attached" });
 
   console.log("Module 11 Module 7 forecast/Pareto/correlation, domains, measures, Smart Dashboard, cross-module saves & cleaning passed");
 }

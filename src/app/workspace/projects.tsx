@@ -1,12 +1,16 @@
 "use client";
 
+import { useWorkspaceDialog } from "./workspace-dialog";
+
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useDatasets } from "./datasets";
 import type { ProjectAction } from "@/lib/data/catalog";
 import { download } from "@/lib/data/download";
+import { Glyph } from "./glyph";
 
 export function Projects({ recent = false }: { recent?: boolean }) {
+  const { confirm } = useWorkspaceDialog();
   const { projects, project, projectStats, datasets, active, manage, restore } = useDatasets();
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -58,31 +62,31 @@ export function Projects({ recent = false }: { recent?: boolean }) {
   const bytes = datasets.reduce((sum, d) => sum + (d.bytes ?? 0), 0);
   const shown = recent ? projects.slice(0, 5) : projects;
 
-  return <>{!recent && <h1>Projects</h1>}<section className="ws-panel ws-data ws-controls">
-    <div className="ws-bar">
+  return <>{!recent && <h1>Projects</h1>}<section className="ws-panel ws-data ws-controls" aria-label={recent ? "Recently opened projects" : "Local projects"}>
+    {!recent && <div className="ws-bar">
       <div>
         <h2 style={{ border: 0, padding: 0 }}>{project.name}</h2>
         <p>{datasets.length} datasets · {bytes.toLocaleString()} recorded bytes{active && " · " + active.name + " · " + active.rowCount + " rows × " + active.columns.length + " columns"}</p>
       </div>
-      {!recent && usage !== undefined && <span className="ws-badge">Origin storage: {(usage / (1024 * 1024)).toFixed(2)} MB</span>}
-    </div>
+      {usage !== undefined && <span className="ws-badge">Origin storage: {(usage / (1024 * 1024)).toFixed(2)} MB</span>}
+    </div>}
 
-    <div className="ws-card-grid" aria-label={recent ? "Recently opened projects" : "Local projects"}>
+    <ul className="ws-project-list">
       {shown.map(p => {
         const stat = projectStats[p.id] ?? { count: 0, bytes: 0 };
         const isCurrent = p.id === project.id;
         return (
-          <article key={p.id} className={`ws-card ${isCurrent ? "ws-card-active" : ""}`}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-              <button className="ws-tool" disabled={busy} aria-pressed={isCurrent} onClick={() => void run("open", p.id)}>{p.name}</button>
-              {isCurrent && <span className="ws-badge ws-badge-ok">Active</span>}
-            </div>
-            <small>{stat.count} dataset{stat.count === 1 ? "" : "s"} · {stat.bytes.toLocaleString()} B</small>
-            <small>Opened {new Date(p.opened).toLocaleString()}</small>
-          </article>
+          <li key={p.id}>
+            <button className="ws-project-row" disabled={busy} aria-label={p.name} aria-pressed={isCurrent} onClick={() => void run("open", p.id)}>
+              <span className="ws-tile"><Glyph name="projects" /></span><span className="ws-project-name"><strong>{p.name}</strong>
+                <small>{stat.count} {stat.count === 1 ? "dataset" : "datasets"} · {stat.bytes.toLocaleString()} B</small></span>
+              <small className="ws-project-date">Opened {new Date(p.opened).toLocaleString()}</small>
+              <span className="ws-project-end">{isCurrent && <span className="ws-badge ws-badge-ok">Active</span>}<Glyph name="chevron" /></span>
+            </button>
+          </li>
         );
       })}
-    </div>
+    </ul>
 
     {!recent && <>
       <fieldset disabled={busy}><legend>Manage current project</legend>
@@ -90,7 +94,7 @@ export function Projects({ recent = false }: { recent?: boolean }) {
         <button className="ws-primary" disabled={!name.trim()} onClick={() => void run("create", project.id)}>Create project</button>
         <button disabled={!name.trim()} onClick={() => void run("rename", project.id)}>Rename</button>
         <button onClick={() => void run("duplicate", project.id)}>Duplicate</button>
-        <button onClick={() => { if (confirm("Delete " + project.name + " and its " + datasets.length + " datasets?")) void run("delete", project.id); }}>Delete project</button>
+        <button onClick={async () => { if (await confirm("Delete " + project.name + " and its " + datasets.length + " datasets?", "Delete project", true)) void run("delete", project.id); }}>Delete project</button>
       </fieldset>
       <fieldset disabled={busy}><legend>Local project backup and restore</legend>
         <button onClick={() => void exportBackup()}>Export backup (.zip)</button>

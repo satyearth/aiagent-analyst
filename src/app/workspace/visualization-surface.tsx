@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceDialog } from "./workspace-dialog";
+
 import Link from "next/link";
 import { useEffect,useRef,useState,type CSSProperties } from "react";
 import { readBoards,updateBoards,type Dataset,type Project,type SavedQuery } from "@/lib/data/catalog";
@@ -36,6 +38,7 @@ interface Surface {
 }
 
 export function StudioSurface(p:Surface){
+  const { prompt } = useWorkspaceDialog();
   const canvas=useRef<HTMLElement>(null);
   const [peer,setPeer]=useState("");
   const {library,config,data,datasets,fields,result,renderConfig,update,setDraft}=p;
@@ -58,8 +61,8 @@ export function StudioSurface(p:Surface){
   function apply(rec:typeof recommendations[number]){
     setDraft({...config,kind:rec.kind,bindings:{...config.bindings,...rec.bindings},title:config.title==="Untitled visualization"?rec.label:config.title});
   }
-  function rename(){
-    const title=window.prompt("Visualization name",config.title)?.trim();
+  async function rename(){
+    const title=(await prompt("Visualization name",config.title))?.trim();
     if(title)setDraft({...config,title:title.slice(0,300)});
   }
   return <section className="vz-studio" aria-label="Visualization Studio">

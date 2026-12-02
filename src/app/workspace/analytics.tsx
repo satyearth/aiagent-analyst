@@ -1,4 +1,6 @@
 "use client";
+
+import { ImportState, LoadingState } from "./workspace-state";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { editDataset, readDataset, updateBoards, type Dataset } from "@/lib/data/catalog";
@@ -69,7 +71,7 @@ interface OverviewOutput { stats:Result; chart:Result; insights:Evidence[] }
 export function Analytics() {
   const { active,ready }=useDatasets();
   return <><h1>Analytics</h1>{active?<Studio key={active.id+"::"+(active.storageKey??"")} data={active}/>:ready?
-    <Link className="ws-primary" href="/workspace/import-data">Import a dataset to explore</Link>:<p role="status">Opening local workspace…</p>}</>;
+    <ImportState module="analytics" message="Explore distributions, trends, comparisons and forecasts with local data." action="Import a dataset to explore" />:<LoadingState>Opening local workspace…</LoadingState>}</>;
 }
 
 function Studio({data}:{data:Dataset}){

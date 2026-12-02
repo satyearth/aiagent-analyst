@@ -1,6 +1,8 @@
 "use client";
 
-import Link from "next/link";
+import { useWorkspaceDialog } from "./workspace-dialog";
+import { ImportState } from "./workspace-state";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDatasets } from "./datasets";
 import { editDataset, readDataset, type Dataset } from "@/lib/data/catalog";
@@ -53,12 +55,13 @@ export function Reports() {
   return (
     <>
       <h1>Reports</h1>
-      {active ? <Editor key={active.id} data={active} /> : <Link href="/workspace/import-data">Import a dataset to create reports</Link>}
+      {active ? <Editor key={active.id} data={active} /> : <ImportState module="reports" message="Build a multi-page report with tables, charts and analysis from your data." action="Import a dataset to create reports" />}
     </>
   );
 }
 
 function Editor({ data }: { data: Dataset }) {
+  const { confirm, prompt } = useWorkspaceDialog();
   const { datasets, project, updateProject } = useDatasets();
   const [saved, setSaved] = useState<Report[]>([]);
   const [report, setReport] = useState<Report>(() => freshReport(data));
@@ -171,8 +174,8 @@ function Editor({ data }: { data: Dataset }) {
     change(withActiveReportPage(report, p => ({ ...p, sections: arr })));
   }
 
-  function open(r: Report) {
-    if (!dirty || confirm("Discard unsaved report edits?")) {
+  async function open(r: Report) {
+    if (!dirty || await confirm("The unsaved edits to this report will be lost.", "Discard edits", true)) {
       setReport(r);
       setDirty(false);
       clearDraftStorage();
@@ -338,7 +341,7 @@ function Editor({ data }: { data: Dataset }) {
           reports={saved}
           activeId={report.id}
           report={report}
-          onSelect={r => { open(r); setDrawer(""); }}
+          onSelect={async r => { await open(r); setDrawer(""); }}
           onSaveSnapshot={label => {
             const snap = { id: crypto.randomUUID(), label, savedAt: Date.now(), sectionsCount: report.sections.length, snapshotSections: report.sections };
             const next = { ...report, versions: [snap, ...(report.versions ?? [])].slice(0, 20) };
@@ -477,8 +480,8 @@ function Editor({ data }: { data: Dataset }) {
             <button
               type="button"
               className="ws-tool"
-              onClick={() => {
-                const nextName = window.prompt("Rename page", curPage.name)?.trim();
+              onClick={async () => {
+                const nextName = (await prompt("Rename page", curPage.name))?.trim();
                 if (nextName) change(withActiveReportPage(report, p => ({ ...p, name: nextName })));
               }}
             >

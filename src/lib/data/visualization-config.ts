@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { numeric, temporal } from "./analytics";
 import type { Dataset } from "./catalog";
+import { chartPalette } from "./chart-theme";
 
 export const chartKinds = ["bar","column","line","area","pie","donut","scatter","bubble","histogram","heatmap","treemap","funnel","waterfall","box","radar","gauge","sankey","kpi","stacked","combo","candlestick","pareto","bullet","table"] as const;
 export type ChartKind = typeof chartKinds[number];
@@ -54,7 +55,7 @@ export const predicateSchema = z.strictObject({id,field:id,datasetId:id.optional
 export type VizFilter = z.infer<typeof predicateSchema>;
 
 export const themes = {
-  Professional:["#5048c6","#168080","#d27737","#ac498a","#356abd","#728931"],
+  Professional:chartPalette,
   Corporate:["#26527f","#16775d","#b9771f","#536d95","#7b5784","#676f7c"],
   Minimal:["#293649","#6a7e95","#a87e5a","#6d8790","#8d8398","#47566a"],
   Dark:["#a79cff","#59d4c3","#ffae69","#ec91c4","#75bbff","#bddb75"],

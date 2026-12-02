@@ -7,7 +7,7 @@ export const modules = [
   { id: "cleaning-studio", title: "Cleaning Studio", path: "M3 6h7m4 0h7M3 12h12m4 0h2M3 18h3m4 0h11M10 3v6m5 0v6m-9 0v6" },
   { id: "transform-data", title: "Transform Data", path: "M4 7h10m0 0-3-3m3 3-3 3M20 17H10m0 0 3-3m-3 3 3 3" },
   { id: "data-model", title: "Data Model", path: "M3 4h7v6H3zM14 4h7v6h-7zM8 14h8v6H8zM10 7h4M6.5 10v4h1.5m9.5-4v4H16" },
-  { id: "sql-editor", title: "SQL Editor", path: "M3 6l5 5-5 5m8 1h9" },
+  { id: "sql-editor", title: "SQL Studio", path: "M3 6l5 5-5 5m8 1h9" },
   { id: "analytics", title: "Analytics", path: "M3 3v17h18M7 15v-4m5 4V6m5 9V9" },
   { id: "data-visualization", title: "Data Visualization", path: "M3 3v18h18M7 17v-4m5 4V7m5 10v-7" },
   { id: "dashboard-builder", title: "Dashboard Builder", path: "M3 3h18v18H3zM3 9h18m-7 0v12" },
@@ -17,6 +17,14 @@ export const modules = [
 ] as const;
 
 export type ModuleId = typeof modules[number]["id"];
+
+export const moduleGroups: { name: string; items: ModuleId[] }[] = [
+  { name: "Workspace", items: ["overview", "projects"] },
+  { name: "Prepare data", items: ["import-data", "data-preview", "data-profiling", "cleaning-studio", "transform-data", "data-model"] },
+  { name: "Analyze", items: ["analytics", "sql-editor", "data-visualization"] },
+  { name: "Publish & share", items: ["dashboard-builder", "smart-assistant", "reports"] },
+  { name: "Preferences", items: ["settings"] },
+];
 
 export function moduleUrl(id: ModuleId) {
   return id === "overview" ? "/workspace" : `/workspace/${id}`;
@@ -30,5 +38,6 @@ const controls = {
   database: "M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0m0 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0",
   menu: "M3 6h18M3 12h18M3 18h18",
   chevron: "m9 6 6 6-6 6",
+  close: "m6 6 12 12M18 6 6 18",
 };
 export const iconPaths = { ...controls, ...Object.fromEntries(modules.map(m => [m.id, m.path])) } as Record<ModuleId | keyof typeof controls, string>;

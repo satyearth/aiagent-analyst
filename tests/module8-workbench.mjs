@@ -44,8 +44,8 @@ export async function verifyStudioWorkbench(page,base,commit){
   await page.getByRole("heading",{name:"Worked fixture",exact:true}).waitFor();
   await page.getByText("Derived datasets",{exact:true}).click();
   await field("Derived dataset name").fill("Studio output");
-  page.once("dialog",dialog=>dialog.accept());
   await button("Create derived dataset").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Create dataset", exact: true }).click();
   const output=page.getByLabel("Current dataset").locator("option:checked").filter({hasText:"Studio output"});
   const createError=page.locator("main [role=alert]").first();
   await output.or(createError).first().waitFor({state:"attached"});
@@ -54,8 +54,8 @@ export async function verifyStudioWorkbench(page,base,commit){
   await page.getByRole("cell",{name:"7",exact:true}).waitFor();
   await page.goto(base+"/workspace/sql-editor");
   await page.getByText("Derived datasets",{exact:true}).click();
-  page.once("dialog",dialog=>dialog.accept());
   await button("Refresh derived dataset").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Refresh dataset", exact: true }).click();
   await button("Refresh derived dataset").waitFor({state:"hidden"});
   await page.goto(base+"/workspace/data-preview");
   await page.getByRole("cell",{name:"7",exact:true}).waitFor();

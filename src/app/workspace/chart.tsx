@@ -1,13 +1,45 @@
 "use client";
 import { useEffect,useRef,useState } from "react";
 import type { Result } from "@/lib/data/analytics";
+import type { EChartsOption } from "echarts";
 import { buildChartOption } from "@/lib/data/chart-option";
+import { workspaceChart, type ChartTheme } from "@/lib/data/chart-theme";
 import {createChart,observeChart} from "@/lib/data/chart-renderer";
 
-export function ResultTable({result}:{result:Result}) {
-  return <div className="ws-grid-scroll"><table><thead><tr>{result.columns.map((c,i)=><th key={i}>{c}</th>)}</tr></thead><tbody>{result.rows.map((r,i)=><tr key={i}>{r.map((v,j)=><td key={j}>{v??"NULL"}</td>)}</tr>)}</tbody></table></div>;
+type DrawPlot = (theme: ChartTheme) => EChartsOption;
+
+export function ChartPlot({ draw, label }: { draw: DrawPlot; label: string }) {
+  const host = useRef<HTMLDivElement>(null);
+  const [failure, setFailure] = useState<{ draw: DrawPlot }>();
+  useEffect(() => {
+    const element = host.current;
+    if (!element) return;
+    const controller = new AbortController();
+    let release = () => {};
+    void createChart(element, "svg", undefined, undefined, controller.signal).then(chart => {
+      release = () => chart.dispose();
+      release = observeChart(element, chart, () => draw(workspaceChart(element)));
+    }).catch(() => {
+      if (!controller.signal.aborted) {
+        release();
+        release = () => {};
+        setFailure({ draw });
+      }
+    });
+    return () => { controller.abort(); release(); };
+  }, [draw]);
+  if (failure?.draw === draw) return <p role="alert">The chart could not render.</p>;
+  return <div className="ws-chart" role="img" aria-label={label} ref={host} />;
 }
-export function Chart({result,kind,color="#625acb",labels=false,legend=false,onPick}:{result:Result;kind:string;color?:string;labels?:boolean;legend?:boolean;onPick?:(value:string)=>void}) {
+
+export function ResultTable({result}:{result:Result}) {
+  const numeric = result.columns.map((_, index) => {
+    const values = result.rows.flatMap(row => row[index] == null ? [] : [row[index]]);
+    return values.length > 0 && values.every(value => value.trim() !== "" && Number.isFinite(Number(value)));
+  });
+  return <div className="ws-grid-scroll" tabIndex={0} role="region" aria-label="Result table"><table><thead><tr>{result.columns.map((c,i)=><th scope="col" key={i}>{c}</th>)}</tr></thead><tbody>{result.rows.map((r,i)=><tr key={i}>{r.map((v,j)=><td key={j} data-numeric={numeric[j] || undefined}>{v??"NULL"}</td>)}</tr>)}</tbody></table></div>;
+}
+export function Chart({result,kind,color,labels=false,legend=false,onPick}:{result:Result;kind:string;color?:string;labels?:boolean;legend?:boolean;onPick?:(value:string)=>void}) {
   const ref=useRef<HTMLDivElement>(null);
   const [failure,setFailure]=useState<Result>();
   useEffect(()=>{
@@ -18,10 +50,7 @@ export function Chart({result,kind,color="#625acb",labels=false,legend=false,onP
     void createChart(el,"svg",undefined,undefined,controller.signal).then(chart=>{
       if(controller.signal.aborted){chart.dispose();return;}
       release=()=>chart.dispose();
-      release=observeChart(el,chart,()=>{
-        const ink=getComputedStyle(el).getPropertyValue("--text").trim();
-        return buildChartOption(result,kind,ink,color,labels,legend);
-      });
+      release=observeChart(el,chart,()=>buildChartOption(result,kind,workspaceChart(el),color,labels,legend));
       chart.on("click",p=>{const xs=Array.from(new Set(result.rows.map(r=>r[0]??"NULL")));const val=kind==="heatmap"?xs[(p.value as number[])[0]]:result.rows[p.dataIndex]?.[0]; if(val!=null)onPick?.(val);});
     }).catch(()=>{if(!controller.signal.aborted){release();setFailure(result);}});
     return ()=>{controller.abort();release();};

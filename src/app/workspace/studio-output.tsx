@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceDialog } from "./workspace-dialog";
+
 import {useRef,useEffect,useState} from "react";
 import {exportStudio,type StudioResult} from "@/lib/data/studio-sql";
 import {inspectWithMeta,discard} from "@/lib/data/engine";
@@ -7,6 +9,7 @@ import {replaceDatasetFile,type Dataset} from "@/lib/data/catalog";
 import {useDatasets} from "./datasets";
 
 export function StudioOutput({result,data,datasets}:{result?:StudioResult;data:Dataset;datasets:Dataset[]}){
+  const { confirm } = useWorkspaceDialog();
   const {save,refreshAll}=useDatasets();
   const [name,setName]=useState(""),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState("");
   const controllerRef=useRef<AbortController>(null);
@@ -17,7 +20,7 @@ export function StudioOutput({result,data,datasets}:{result?:StudioResult;data:D
     const definition=refresh?stored:result?.query;
     if(!definition)return;
     const title=refresh?data.name:name.trim();
-    if(!title||!window.confirm((refresh?"Refresh ":"Create ")+title+" from the complete local query result?"))return;
+    if(!title||!(await confirm((refresh?"Refresh ":"Create ")+title+" from the complete local query result?", refresh ? "Refresh dataset" : "Create dataset")))return;
     const controller=new AbortController();controllerRef.current=controller;setBusy(true);setError("");setMessage("");
     const timer=setTimeout(()=>controller.abort(),45000);
     let draft:Dataset|undefined;

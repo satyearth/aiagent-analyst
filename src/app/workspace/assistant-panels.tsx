@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceDialog } from "./workspace-dialog";
+
 import type { AssistantPreferences, AssistantThread } from "@/lib/data/assistant-schema";
 import { ASSISTANT_DOMAIN_LIBRARIES } from "@/lib/data/assistant-domains";
 import type { Dataset } from "@/lib/data/catalog";
@@ -63,6 +65,7 @@ export function ConversationSidebar({
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
 }) {
+  const { prompt, confirm } = useWorkspaceDialog();
   const q = search.trim().toLowerCase();
   const visible = q
     ? threads.filter(
@@ -95,8 +98,8 @@ export function ConversationSidebar({
               type="button"
               title="Rename chat"
               aria-label={`Rename ${t.title}`}
-              onClick={() => {
-                const next = window.prompt("Rename conversation", t.title)?.trim();
+              onClick={async () => {
+                const next = (await prompt("Rename conversation", t.title))?.trim();
                 if (next) onRename(t.id, next);
               }}
             >
@@ -107,8 +110,8 @@ export function ConversationSidebar({
                 type="button"
                 title="Delete chat"
                 aria-label={`Delete ${t.title}`}
-                onClick={() => {
-                  if (window.confirm(`Delete conversation "${t.title}"?`)) onDelete(t.id);
+                onClick={async () => {
+                  if (await confirm(`Delete conversation "${t.title}"?`, "Delete conversation", true)) onDelete(t.id);
                 }}
               >
                 ×

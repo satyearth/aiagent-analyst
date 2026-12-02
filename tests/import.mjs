@@ -220,8 +220,8 @@ try {
   await page.getByRole("heading",{name:"Copy",exact:true}).waitFor();
   await page.reload();
   await page.getByRole("heading",{name:"Copy",exact:true}).waitFor();
-  page.once("dialog", dialog => dialog.accept());
   await action("Delete project");
+  await page.getByRole("dialog").getByRole("button", { name: "Delete project", exact: true }).click();
   await action("My workspace");
   await page.goto(base+"/workspace/data-preview");
   await page.getByRole("cell",{name:"O'Brien, West"}).waitFor();

@@ -1,6 +1,8 @@
 "use client";
 
-import Link from "next/link";
+import { useWorkspaceDialog } from "./workspace-dialog";
+import { ImportState, LoadingState } from "./workspace-state";
+
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {emptyBook,readQueries,updateBoards,updateQueries,type Dataset,type Project,type SavedQuery,type StudioHistory} from "@/lib/data/catalog";
 import {identifier} from "@/lib/data/engine";
@@ -27,7 +29,7 @@ const timestamp=()=>Date.now();
 export function SqlEditor(){
   const {active,datasets,project}=useDatasets();
   return <><h1>SQL Studio</h1>{active?<StudioTabs key={active.id+"::"+(active.storageKey??"")} data={active} datasets={datasets} project={project}/>:
-    <Link className="ws-primary" href="/workspace/import-data">Import a dataset to query</Link>}</>;
+    <ImportState module="sql-editor" message="Open a dataset to browse its schema and run read-only SQL in DuckDB." action="Import a dataset to query" />}</>;
 }
 
 function StudioTabs(props:{data:Dataset;datasets:Dataset[];project?:Project}){
@@ -59,9 +61,10 @@ function StudioTabs(props:{data:Dataset;datasets:Dataset[];project?:Project}){
       parameters:original?.parameters??{},savedSql:original?.savedSql??(source?undefined:initialSql)};
     commit(s=>({...s,active:id,drafts:[...s.drafts,draft]}));
   }
-  function close(id:string){
+  const { confirm } = useWorkspaceDialog();
+  async function close(id:string){
     const current=state.current,selected=current.drafts.find(d=>d.id===id)!;
-    if(selected.sql!==selected.savedSql&&!window.confirm("Close this tab and discard its working draft?"))return;
+    if(selected.sql!==selected.savedSql&&!(await confirm("The working draft in this tab will be lost.", "Close query tab", true)))return;
     const drafts=current.drafts.filter(d=>d.id!==id);
     commit(s=>drafts.length?{...s,drafts,active:s.active===id?drafts[0].id:s.active}:{...defaultSession,wrap:s.wrap,fontSize:s.fontSize,showSchema:s.showSchema});
   }
@@ -72,7 +75,7 @@ function StudioTabs(props:{data:Dataset;datasets:Dataset[];project?:Project}){
       return {...s,drafts};
     });
   }
-  if(!session)return <p role="status">Restoring local query drafts…</p>;
+  if(!session)return <LoadingState>Restoring local query drafts…</LoadingState>;
   const selected=session.drafts.find(d=>d.id===session.active)!;
   const index=session.drafts.indexOf(selected);
   return <div className="ws-controls">
@@ -101,6 +104,7 @@ function Studio({data,datasets,project,draft,visible,layout,updateLayout,updateD
   updateLayout:(patch:Partial<StudioSession>)=>void;updateDraft:(patch:Partial<StudioDraft>)=>void;
   canOpen:boolean;openQuery:(source:string)=>void;claim:()=>boolean;release:()=>void;
 }){
+  const { confirm } = useWorkspaceDialog();
   const {sql,parameters}=draft;
   const [name,setName]=useState(""),[book,setBook]=useState(emptyBook);
   const [querySearch,setQuerySearch]=useState(""),[historyStatus,setHistoryStatus]=useState("all"),[after,setAfter]=useState("");
@@ -183,7 +187,7 @@ function Studio({data,datasets,project,draft,visible,layout,updateLayout,updateD
     if(!result||result.plan||results.length!==1||result.query.parameters.length)return;
     const alias=viewName.trim().toLowerCase();
     if(!/^[a-z][a-z0-9_]{0,47}$/.test(alias)||/^(data_|duckdb_|sqlite_)/.test(alias)||names.has(alias)){report("Use a unique view name with letters, numbers and underscores.");return;}
-    if(!window.confirm("Save the executed query as local view "+alias+"?"))return;
+    if(!(await confirm("Save the executed query as local view "+alias+"?", "Save view")))return;
     await changeBook(b=>{
       if((b.studioViews??[]).some(v=>v.name===alias)||(b.studioViews??[]).length>=20)throw new Error("Use a unique name and keep at most 20 local views.");
       return {...b,studioViews:[...b.studioViews??[],{id:crypto.randomUUID(),name:alias,sql:result.query.source,columns:result.columns,dependencies:result.query.dependencies.map(d=>({id:d.id,version:d.storageKey}))}]};
@@ -234,7 +238,7 @@ function Studio({data,datasets,project,draft,visible,layout,updateLayout,updateD
           <strong>{v.name}</strong><button className="ws-tool" onClick={()=>insert(identifier(v.name))}>Insert view</button>
           <button className="ws-tool" onClick={()=>change("SELECT * FROM "+identifier(v.name))}>Preview view SQL</button>
           <button className="ws-tool" onClick={()=>change(v.sql)}>Open definition</button>
-          <button className="ws-tool" onClick={()=>{if(window.confirm("Delete "+v.name+"? Queries that use it may stop working."))void changeBook(b=>({...b,studioViews:(b.studioViews??[]).filter(item=>item.id!==v.id)}));}}>Delete view</button>
+          <button className="ws-tool" onClick={async()=>{if(await confirm("Delete "+v.name+"? Queries that use it may stop working.", "Delete view", true))void changeBook(b=>({...b,studioViews:(b.studioViews??[]).filter(item=>item.id!==v.id)}));}}>Delete view</button>
           {v.dependencies.some(dep=>!datasets.some(d=>d.id===dep.id&&d.storageKey===dep.version))&&<small>Source version changed.</small>}
         </div>)}
       </details>
@@ -244,14 +248,14 @@ function Studio({data,datasets,project,draft,visible,layout,updateLayout,updateD
         <button className="ws-tool" onClick={()=>openSaved(q)}>{q.name}</button>
         <button className="ws-tool" onClick={()=>void changeBook(b=>({...b,saved:b.saved.map(item=>item.id===q.id?{...item,favorite:!item.favorite}:item)}))}>{q.favorite?"Remove favorite":"Favorite"}</button>
         <button className="ws-tool" onClick={()=>openSaved({...q,id:crypto.randomUUID(),name:q.name+" copy",versions:[]})}>Duplicate</button>
-        <button className="ws-tool" onClick={()=>{if(window.confirm("Delete "+q.name+"?"))void changeBook(b=>({...b,saved:b.saved.filter(item=>item.id!==q.id)}));}}>Delete</button>
+        <button className="ws-tool" onClick={async()=>{if(await confirm("Delete "+q.name+"?", "Delete query", true))void changeBook(b=>({...b,saved:b.saved.filter(item=>item.id!==q.id)}));}}>Delete</button>
         {q.folder&&<small>{q.folder}</small>}{q.dependencies?.some(dep=>!datasets.some(d=>d.id===dep.id&&d.storageKey===dep.version))&&<small> Source version changed.</small>}
         {!!q.versions?.length&&<details><summary>Versions</summary>{q.versions.map((v,i)=><button key={i} onClick={()=>openSaved({...q,sql:v.sql})}>{new Date(v.at).toLocaleString()}</button>)}</details>}
       </div>)}</details>
       <details><summary>Query history ({book.studioHistory?.length??book.history.length})</summary>
         <fieldset><label>Status<select aria-label="History status" value={historyStatus} onChange={e=>setHistoryStatus(e.target.value)}>{["all","success","failure","cancelled"].map(s=><option key={s}>{s}</option>)}</select></label>
         <label>On or after<input type="date" value={after} onChange={e=>setAfter(e.target.value)}/></label>
-        <button onClick={()=>{if(window.confirm("Clear the local query history?"))void changeBook(b=>({...b,history:[],studioHistory:[]}));}}>Clear history</button></fieldset>
+        <button onClick={async()=>{if(await confirm("Clear the local query history?", "Clear history", true))void changeBook(b=>({...b,history:[],studioHistory:[]}));}}>Clear history</button></fieldset>
         {(book.studioHistory??[]).filter(item=>(historyStatus==="all"||item.status===historyStatus)&&(!after||item.at>=new Date(after+"T00:00:00").getTime())&&item.sql.toLowerCase().includes(querySearch.toLowerCase())).map(item=><div key={item.id} className="ws-studio-saved"><small>{new Date(item.at).toLocaleString()} · {item.status} · {Math.round(item.elapsed)} ms</small><button className="ws-tool" onClick={()=>change(item.sql)}>{item.sql.slice(0,90)}</button></div>)}
         {!book.studioHistory&&book.history.map(q=><button key={q} onClick={()=>change(q)}>{q}</button>)}
       </details>

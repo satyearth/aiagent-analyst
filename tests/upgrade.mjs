@@ -115,8 +115,8 @@ export async function verifyUpgrade(page, base) {
   await page.locator(".ws-answer").first().waitFor();
   console.log("SQL schema chips + pin and Smart Assistant prompt chips passed");
 
-  // 6. Projects card grid
+  // 6. Projects list
   await page.goto(base + "/workspace/projects");
-  await page.getByLabel("Local projects").locator("article.ws-card").first().waitFor();
-  console.log("Projects cards view passed");
+  await page.getByRole("region", { name: "Local projects" }).getByRole("button", { name: "My workspace", exact: true }).waitFor();
+  console.log("Projects list view passed");
 }

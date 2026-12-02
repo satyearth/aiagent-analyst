@@ -106,7 +106,13 @@ export async function verifySecurityAndSettings(page, base, commit) {
   await page.getByRole("button", { name: /Clean orphaned files/ }).click();
   await page.getByRole("status").waitFor();
 
-  await page.getByRole("button", { name: "Delete all local data", exact: true }).click();
+  const deleteData = page.getByRole("button", { name: "Delete all local data", exact: true });
+  const confirmation = page.getByRole("dialog", { name: "Delete all local data" });
+  await deleteData.click();
+  await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.equal(await page.getByLabel("Current dataset").isDisabled(), false);
+  await deleteData.click();
+  await confirmation.getByRole("button", { name: "Delete all local data", exact: true }).click();
   await page.getByText("All local workspace data has been cleared.").waitFor();
   assert.equal(await page.getByLabel("Current dataset").isDisabled(), true);
   console.log("Guided sample project, Settings theme/cleanup, and confirmed full wipe passed");

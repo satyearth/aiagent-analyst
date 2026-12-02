@@ -3,6 +3,7 @@
 import { useEffect,useMemo,useRef,useState } from "react";
 import type { ECharts } from "echarts";
 import { createChart,observeChart } from "@/lib/data/chart-renderer";
+import { paperChart, workspaceChart } from "@/lib/data/chart-theme";
 import { charts,type Visualization } from "@/lib/data/visualization-config";
 import { visualizationOption } from "@/lib/data/visualization-option";
 import type { VizResult } from "@/lib/data/visualization-query";
@@ -34,11 +35,11 @@ export function VisualizationTable({data,select}:{data:VizResult;select?:(row:nu
 export function VisualizationCanvas({data,config,selection,onSelect,zoomKey=0,ready}:{data:VizResult;config:Visualization;selection?:ReadonlySet<string>;onSelect?:(rows:number[],multiple:boolean)=>void;zoomKey?:number;ready?:(instance:ECharts)=>void}){
   const host=useRef<HTMLDivElement>(null);
   const callbacks=useRef({onSelect,ready}); 
-  const [failure,setFailure]=useState<string>();
+  const [failure,setFailure]=useState<{config:Visualization;data:VizResult;message:string}>();
   useEffect(()=>{callbacks.current={onSelect,ready};},[onSelect,ready]);
   const check=useMemo(()=>{
     if(config.kind==="table"||!data.result.rows.length)return "";
-    try{visualizationOption(data,config,"#1b2238",selection);return "";}
+    try{visualizationOption(data,config,paperChart,selection);return "";}
     catch(error){return error instanceof Error?error.message:String(error);}
   },[data,config,selection]);
   useEffect(()=>{
@@ -47,10 +48,8 @@ export function VisualizationCanvas({data,config,selection,onSelect,zoomKey=0,re
     const controller=new AbortController();
     void createChart(element,"svg",undefined,undefined,controller.signal).then(chart=>{
       if(cancelled){chart.dispose();return;}
-      dispose=observeChart(element,chart,()=>{
-        const ink=getComputedStyle(element).getPropertyValue("--text").trim();
-        return visualizationOption(data,config,ink,selection);
-      });
+      dispose=()=>chart.dispose();
+      dispose=observeChart(element,chart,()=>visualizationOption(data,config,workspaceChart(element),selection));
       chart.on("click",params=>{
         const hit=(params.data as {rowIndex?:number}|undefined)?.rowIndex;
         if(hit===undefined||hit<0)return;
@@ -67,10 +66,11 @@ export function VisualizationCanvas({data,config,selection,onSelect,zoomKey=0,re
         if(selected.length)callbacks.current.onSelect?.([...new Set(selected)],true);
       });
       callbacks.current.ready?.(chart);
-    }).catch(error=>{if(!cancelled)setFailure(String(error));});
+    }).catch(error=>{if(!cancelled){dispose();dispose=()=>{};setFailure({config,data,message:String(error)});}});
     return ()=>{cancelled=true;controller.abort();dispose();};
   },[data,config,selection,check,zoomKey]);
-  if(check||failure)return <p className="vz-state" role="alert">{check||failure}</p>;
+  const error=check||(failure?.config===config&&failure.data===data?failure.message:"");
+  if(error)return <p className="vz-state" role="alert">{error}</p>;
   if(!data.result.rows.length)return <p className="vz-state">No records match the current mappings and filters.</p>;
   if(config.kind==="table")return <VisualizationTable data={data} select={onSelect?(row)=>onSelect([row],false):undefined}/>;
   return <div className="vz-chart" ref={host} role="img" aria-label={charts[config.kind].label+" visualization of "+data.result.rows.length+" results"}/>;

@@ -4,6 +4,7 @@ import {useMemo,useRef,useState} from "react";
 import {download} from "@/lib/data/download";
 import {resultCsv} from "@/lib/data/export";
 import type {StudioResult} from "@/lib/data/studio-sql";
+import { numeric } from "@/lib/data/analytics";
 
 export function StudioResults({result}:{result:StudioResult}){
   const [search,setSearch]=useState(""),[page,setPage]=useState(0),[pageSize,setPageSize]=useState(25);
@@ -91,7 +92,7 @@ export function StudioResults({result}:{result:StudioResult}){
       <tbody>{start>0&&<tr aria-hidden="true"><td colSpan={order.length+1} style={{height:start*rowHeight,padding:0,border:0}}/></tr>}
       {pageRows.slice(start,end).map(item=><tr key={item.index} style={windowed?{height:rowHeight}:undefined}>
         <th scope="row" className="ws-studio-row-number"><button className="ws-tool" aria-label={"Select result row "+(item.index+1)} aria-pressed={row===item.index} onClick={()=>{setRow(item.index);setCell(undefined);}}>{item.index+1}</button></th>
-        {order.map(c=><td tabIndex={0} key={c} data-selected={row===item.index&&cell===c} style={{left:positions.get(c)}} className={positions.has(c)?"ws-studio-pinned":undefined}
+        {order.map(c=><td tabIndex={0} key={c} data-numeric={numeric(result.types[c]) || undefined} data-selected={row===item.index&&cell===c} style={{left:positions.get(c)}} className={positions.has(c)?"ws-studio-pinned":undefined}
           onClick={()=>{setRow(item.index);setCell(c);}} onKeyDown={e=>{if(e.key==="Enter"){setRow(item.index);setCell(c);}}}>{display(item.values[c],c)}</td>)}
       </tr>)}{end<pageRows.length&&<tr aria-hidden="true"><td colSpan={order.length+1} style={{height:(pageRows.length-end)*rowHeight,padding:0,border:0}}/></tr>}</tbody>
     </table></div>

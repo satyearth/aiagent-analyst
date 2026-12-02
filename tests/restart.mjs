@@ -38,8 +38,8 @@ export async function verifyRestart(chromium, base) {
     await page.goto(base+"/workspace/projects");
     await page.getByRole("heading",{name:"My workspace (copy)"}).waitFor();
     for (let i=0;i<2;i++) {
-      page.once("dialog", dialog=>dialog.accept());
       await page.getByRole("button",{name:"Delete project"}).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Delete project", exact: true }).click();
       if (!i) await page.getByRole("heading",{name:"My workspace",exact:true}).waitFor();
     }
     await page.getByText("This project is empty.",{exact:false}).waitFor();

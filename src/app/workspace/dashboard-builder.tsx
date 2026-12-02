@@ -1,5 +1,8 @@
 "use client";
 
+import { useWorkspaceDialog } from "./workspace-dialog";
+import { ImportState } from "./workspace-state";
+
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { useDatasets } from "./datasets";
@@ -82,10 +85,9 @@ export function DashboardBuilder() {
     {active ? (
       <Workspace key={active.id} data={active} datasets={datasets} project={project} sample={sample} saveDatasetFile={save} />
     ) : (
-      <section className="ws-empty ws-placeholder">
-        <p><Link href="/workspace/import-data">Import a dataset</Link> or explore the retail sample.</p>
-        <button className="ws-primary" disabled={!!status} onClick={sample}>Open sample dashboards</button>
-      </section>
+      <ImportState module="dashboard-builder" message="Import a dataset or explore dashboards built from the local retail sample." action="Import a dataset">
+        <button className="ws-tool" disabled={!!status} onClick={sample}>Open sample dashboards</button>
+      </ImportState>
     )}
     {status && <p role="status">{status}</p>}
     {error && <p role="alert">{error}</p>}
@@ -416,6 +418,7 @@ function Canvas({
   onSaveBrandKit: (kit: BrandTheme) => void;
   change: (fn: (b: Board) => Board, recordHistory?: boolean) => void;
 }) {
+  const { prompt } = useWorkspaceDialog();
   const [selected, setSelected] = useState("");
   const [multiSelected, setMultiSelected] = useState<string[]>([]);
   const [copiedWidget, setCopiedWidget] = useState<Widget>();
@@ -623,7 +626,7 @@ function Canvas({
   } as CSSProperties;
   const frameStyle = {
     ...(board.theme?.background ? { "--db-bg": board.theme.background, "--bg": board.theme.background } : {}),
-    ...(board.theme?.surface ? { "--surface": board.theme.surface } : {}),
+    ...(board.theme?.surface ? { "--surface": board.theme.surface, "--db-surface": board.theme.surface } : {}),
     ...(board.theme?.text ? { "--db-text": board.theme.text, "--text": board.theme.text } : {}),
     "--db-font": board.theme?.font,
   } as CSSProperties;
@@ -732,8 +735,8 @@ function Canvas({
       ))}
       {!view && <>
         <button className="ws-tool" onClick={addPage}>+ Page</button>
-        <button className="ws-tool" onClick={() => {
-          const next = window.prompt("Rename page", curPage.name)?.trim();
+        <button className="ws-tool" onClick={async () => {
+          const next = (await prompt("Rename page", curPage.name))?.trim();
           if (next) change(b => withActivePage(b, p => ({ ...p, name: next })));
         }}>Rename page</button>
         <button className="ws-tool" onClick={() => duplicatePage(curPage)}>Duplicate page</button>
@@ -766,7 +769,7 @@ function Canvas({
       style={shellStyle}
     >
       {!view && showLeft && (
-        <aside className="ws-panel db-side" aria-label="Fields and selection">
+        <aside className="ws-panel db-side db-fields" aria-label="Fields and selection">
           <div className="db-group" style={{ justifyContent: "space-between" }}>
             <h2 style={{ border: 0, padding: 0, fontSize: ".95rem" }}>Fields &amp; Selection</h2>
             <label style={{ fontSize: ".74rem" }}>W<input type="range" min={180} max={320} value={leftPx} onChange={e => setLeftPx(Number(e.target.value))} style={{ width: 64 }} /></label>
@@ -906,7 +909,7 @@ function Canvas({
       </div>
 
       {!view && showRight && (
-        <aside className="ws-panel ws-inspector db-side" aria-label="Widget and design inspector">
+        <aside className="ws-panel ws-inspector db-side db-inspector" aria-label="Widget and design inspector">
           <div className="db-group" style={{ justifyContent: "space-between" }}>
             <h2 style={{ border: 0, padding: 0, fontSize: ".95rem" }}>Inspector &amp; Theme</h2>
             <label style={{ fontSize: ".74rem" }}>W<input type="range" min={240} max={420} value={rightPx} onChange={e => setRightPx(Number(e.target.value))} style={{ width: 64 }} /></label>

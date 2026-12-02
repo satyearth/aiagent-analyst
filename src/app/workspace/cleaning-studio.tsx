@@ -8,12 +8,12 @@ import { useDatasets } from "./datasets";
 import type { Dataset } from "@/lib/data/catalog";
 import type { Operation, Step, profile, review } from "@/lib/data/cleaning";
 import { operations, castTypes } from "@/lib/data/cleaning-options";
+import { ImportState, LoadingState } from "./workspace-state";
 
 export function CleaningStudio() {
   const { active, ready } = useDatasets();
   return <><h1>Cleaning Studio</h1>{active ? <Studio key={active.id+(active.storageKey??"")} data={active} /> :
-    <section className="ws-empty ws-placeholder"><p>{ready ? "Choose a dataset to inspect its quality." : "Opening workspace…"}</p>
-      <Link className="ws-primary" href="/workspace/import-data">Import dataset</Link></section>}</>;
+    ready ? <ImportState module="cleaning-studio" message="Choose a dataset to inspect its quality and review cleaning operations." /> : <LoadingState>Opening workspace…</LoadingState>}</>;
 }
 
 function Studio({ data }: { data: Dataset }) {
@@ -131,7 +131,7 @@ function Studio({ data }: { data: Dataset }) {
         <details><summary>How the score is calculated</summary><p>Each cell receives four checks for missing values, surrounding whitespace, mixed types and IQR outliers. Each row receives one duplicate check. The score is the percentage of checks passed. Mixed types flag exceptions to a majority numeric, date or boolean pattern in text.</p></details>
         <div className="ws-grid-scroll"><table><thead><tr>{["Column", "Type", "Distinct", "Missing", "Whitespace", "Mixed type", "IQR outliers"].map(h => <th key={h}>{h}</th>)}</tr></thead>
           <tbody>{report.columns.map(c => <tr key={c.name}><th>{c.name}</th><td>{c.type}</td><td>{c.unique}</td><td>{c.absent}</td><td>{c.whitespace}</td><td>{c.inconsistent}{c.inconsistent > 0 && " (" + c.expected + " expected)"}</td><td>{c.outliers}</td></tr>)}</tbody></table></div>
-      </> : !error && <p role="status">Profiling columns…</p>}
+      </> : !error && <LoadingState>Profiling columns…</LoadingState>}
       {data.step && report && <p role="status">Reprofiled {data.rowCount} rows after {data.step.label}. {data.step.affected} affected in the reviewed operation.</p>}
       {suggestions.length > 0 && <fieldset disabled={!!busy}><legend>Suggested operations</legend>{suggestions.map(s => <button key={s.op + "-" + (s.column ?? "")} onClick={() => {
         const candidate = { ...step, ...s }; setStep(candidate); void inspect(candidate);

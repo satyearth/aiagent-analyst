@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { Brand } from "./brand";
 import { Icon, type IconName } from "./icon";
+import { SiteThemeButton } from "./site-theme";
 
 export function Navbar() {
   return <header className="site-header"><nav className="shell nav" aria-label="Main navigation">
     <Brand /><div className="nav-links"><a href="#features">Features</a><a href="#workflow">How It Works</a><a href="#privacy">Privacy</a></div>
-    <Link className="button launch" href="/workspace">Launch App</Link>
+    <div className="nav-actions"><SiteThemeButton /><Link className="button launch" href="/workspace">Launch App</Link></div>
   </nav></header>;
 }
 
@@ -20,7 +21,7 @@ const features: { icon: IconName; title: string; description: string }[] = [
 
 export function FeatureSection() {
   return <section className="features section" id="features"><div className="shell">
-    <p className="eyebrow">Capabilities</p><h2>Everything you expect from modern BI—without the cloud.</h2>
+    <h2>Analytics and reporting tools</h2>
     <div className="feature-grid">{features.map(feature => <article className="feature-card" key={feature.title}>
       <span className="icon-tile"><Icon name={feature.icon} /></span><h3>{feature.title}</h3><p>{feature.description}</p>
     </article>)}</div>
@@ -35,7 +36,7 @@ const steps = [
 ];
 
 export function Workflow() {
-  return <section className="shell section" id="workflow"><p className="eyebrow">How it works</p><h2>From raw spreadsheet to executive report in minutes.</h2>
-    <ol className="steps">{steps.map(([title, description], i) => <li key={title}><span>{String(i + 1).padStart(2, "0")}</span><h3>{title}</h3><p>{description}</p></li>)}</ol>
+  return <section className="shell section" id="workflow"><h2>From spreadsheet to report</h2>
+    <ol className="steps">{steps.map(([title, description], i) => <li key={title}><h3><span>{i + 1}</span>{title}</h3><p>{description}</p></li>)}</ol>
   </section>;
 }

@@ -1,5 +1,8 @@
 "use client";
 
+import { useWorkspaceDialog } from "./workspace-dialog";
+import { ImportState } from "./workspace-state";
+
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDatasets } from "./datasets";
@@ -70,9 +73,7 @@ export function Assistant() {
           onGlobalNotice={setGlobalNotice}
         />
       ) : (
-        <Link className="ws-primary" href="/workspace/import-data">
-          Import a dataset to ask a question
-        </Link>
+        <ImportState module="smart-assistant" message="Ask questions about an imported dataset using the local assistant." action="Import a dataset to ask a question" />
       )}
     </>
   );
@@ -91,6 +92,7 @@ function Conversation({
   saveCleanedDataset: (d: Dataset, file: File) => Promise<void>;
   onGlobalNotice: (msg: string) => void;
 }) {
+  const { confirm } = useWorkspaceDialog();
   const [threads, setThreads] = useState<AssistantThread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState("");
   const [searchChats, setSearchChats] = useState("");
@@ -320,7 +322,7 @@ function Conversation({
   }
 
   async function pinToDashboard(m: Message) {
-    if (!m.sql || !confirm("Add this query and chart to the current dashboard?")) return;
+    if (!m.sql || !(await confirm("Add this query and chart to the current dashboard?", "Add chart"))) return;
     try {
       const q = { id: crypto.randomUUID(), name: m.question, sql: m.sql };
       const schema = await querySchema(data, q);
@@ -395,7 +397,7 @@ function Conversation({
   }
 
   async function confirmSaveDashboard(m: Message) {
-    if (!m.dashboardProposal || !confirm(`Create dashboard "${m.dashboardProposal.board.name}" in Dashboard Builder?`)) return;
+    if (!m.dashboardProposal || !(await confirm(`Create dashboard "${m.dashboardProposal.board.name}" in Dashboard Builder?`, "Create dashboard"))) return;
     try {
       const newBoard = m.dashboardProposal.board;
       await editDataset(data.id, d => {
@@ -409,7 +411,7 @@ function Conversation({
   }
 
   async function confirmSaveMeasure(m: Message) {
-    if (!m.formulaProposal || !confirm(`Save calculated measure "${m.formulaProposal.name}" to dashboards?`)) return;
+    if (!m.formulaProposal || !(await confirm(`Save calculated measure "${m.formulaProposal.name}" to dashboards?`, "Save measure"))) return;
     try {
       const f = m.formulaProposal;
       await editDataset(data.id, d => {
@@ -427,15 +429,15 @@ function Conversation({
 
   async function confirmApplyCleaning(m: Message) {
     if (!m.cleaningProposal) return;
-    if (!confirm(`Create a new cleaned dataset version applying: ${m.cleaningProposal.summary}`)) return;
+    if (!(await confirm(`Create a new cleaned dataset version applying: ${m.cleaningProposal.summary}`, "Create cleaned snapshot"))) return;
     setBusy("Creating cleaned snapshot locally…");
     try {
       const step = m.cleaningProposal.step;
       const engine = await import("@/lib/data/engine");
       const file = await snapshot(data, step);
       const { dataset: draft } = await engine.inspectWithMeta(file, undefined, undefined, true);
-      onGlobalNotice(`Created new cleaned dataset snapshot for "${step.op}". Original preserved.`);
       await saveCleanedDataset(buildCleanedRecord(draft, data, step.op, m.cleaningProposal.affectedCount), file);
+      onGlobalNotice(`Created new cleaned dataset snapshot for "${step.op}". Original preserved.`);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -534,7 +536,7 @@ function Conversation({
           )}
         </fieldset>
         {typeof loadProgress === "number" && (
-          <div className="ai-progress-track" aria-label="Model download progress">
+          <div className="ai-progress-track" role="progressbar" aria-label="Model download progress" aria-valuenow={Math.min(100, Math.max(0, loadProgress))}>
             <div className="ai-progress-bar" style={{ width: `${Math.min(100, loadProgress)}%` }} />
           </div>
         )}
@@ -564,7 +566,7 @@ function Conversation({
         ))}
       </div>
 
-      <fieldset>
+      <fieldset className="ai-composer">
         <label>
           Dataset question
           <input
@@ -583,8 +585,8 @@ function Conversation({
         {busy && <button onClick={stop}>Cancel</button>}
         {!!messages.length && (
           <button
-            onClick={() => {
-              if (confirm("Clear this dataset’s conversation?")) void remove();
+            onClick={async () => {
+              if (await confirm("Clear this dataset’s conversation?", "Clear conversation", true)) void remove();
             }}
           >
             Clear history

@@ -21,7 +21,7 @@
 .vz-workbench > *, .vz-main > * { min-width:0; }
 .vz-main { display:grid; gap:12px; }
 .vz-side { overflow:auto; max-height:calc(100dvh - 148px); scrollbar-color:var(--line) var(--surface); }
-.vz-panel-head { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:44px; border-bottom:1px solid var(--line); padding:6px 12px; }
+.vz-panel-head { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:6px; min-height:37px; border-bottom:1px solid var(--line); padding:6px 10px; }
 .vz-panel-head h2, .vz-panel-head h3 { font-size:.86rem; margin:0; padding:0; border:0; letter-spacing:0; }
 .vz-panel-head > button:not(.ws-tool) { width:26px; height:26px; border-radius:5px; border:1px solid var(--line); }
 .vz-panel-head label { display:flex; align-items:center; gap:6px; font-size:.76rem; }
@@ -37,7 +37,7 @@
 .vz-field-list button:hover { background:var(--tint); }
 .vz-field-list button span:last-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.78rem; }
 .vz-field-type { font-size:.66rem; min-width:26px; color:var(--accent); font-weight:650; font-variant-numeric:tabular-nums; }
-.vz-tabs { display:flex; border-bottom:1px solid var(--line); }
+.vz-tabs { display:flex; border-bottom:1px solid var(--line); background:var(--surface-alt); }
 .vz-tabs button { flex:1; min-height:34px; font-size:.76rem; border-bottom:2px solid transparent; }
 .vz-tabs button[aria-pressed=true] { border-bottom:2px solid var(--accent); }
 .vz-disclosure { padding-block:6px; border-top:1px solid var(--line); }
@@ -61,7 +61,7 @@
 .vz-canvas:fullscreen .vz-chart { height:calc(100dvh - 170px); }
 .vz-canvas-footer { display:grid; gap:5px; padding:0 11px 10px; font-size:.76rem; color:var(--soft); font-variant-numeric:tabular-nums; }
 .vz-canvas-footer > .vz-inline { min-height:26px; }
-.vz-state { display:grid; place-content:center; justify-items:center; min-height:240px; padding:24px; text-align:center; gap:6px; }
+.vz-state { display:grid; place-content:center; justify-items:center; min-height:clamp(150px,26vh,225px); padding:16px; text-align:center; gap:6px; }
 .vz-error { border:1px solid var(--line); border-radius:6px; padding:10px; }
 .vz-recommendations { padding-bottom:10px; }
 .vz-recommendations > .ws-tool, .vz-recommendations > details { margin:8px 10px 0; }
@@ -79,7 +79,7 @@
 .vz-palette input[type=color] { border:0; padding:0; width:24px; height:25px; }
 .vz-export { border:1px solid var(--line); background:var(--surface); border-radius:7px; min-width:0; }
 .vz-export > .vz-inline, .vz-export > p, .vz-export > figure { padding:8px 10px; }
-.vz-export img { max-width:100%; max-height:45vh; }
+.vz-export img { max-width:100%; max-height:45vh; height:auto; object-fit:contain; }
 .vz-export input[type=number] { width:75px; }
 .vz-library-controls, .vz-library-items { padding:8px 11px; }
 .vz-library-items { display:grid; grid-template-columns:repeat(auto-fit,minmax(205px,1fr)); gap:7px; }
@@ -96,7 +96,7 @@
   .vz-workbench[data-settings=false] { grid-template-columns:min(25%,var(--vz-left)) minmax(0,1fr); }
 }
 @media(max-width:950px) {
-  .vz-workbench[data-fields], .vz-workbench[data-settings] { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:9px; }
+  .vz-workbench[data-fields], .vz-workbench[data-settings] { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:9px; reading-flow:grid-rows; }
   .vz-main { grid-column:1/-1; grid-row:1; }
   .vz-side { max-height:none; }
   .vz-workbench:is([data-fields=false],[data-settings=false]) > .vz-side { grid-column:1/-1; }

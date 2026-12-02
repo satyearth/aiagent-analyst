@@ -46,8 +46,8 @@ export async function verifyStudioAdvanced(chromium,base,options){
 
     await page.getByText("Local views (0)",{exact:true}).click();
     await label("View name").fill("totals");
-    page.once("dialog",dialog=>dialog.accept());
     await button("Save result as view").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Save view", exact: true }).click();
     await button("Preview view SQL").click();
     await run();await result("14");
 

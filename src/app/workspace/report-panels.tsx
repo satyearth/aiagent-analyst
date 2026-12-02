@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceDialog } from "./workspace-dialog";
+
 import { useState } from "react";
 import type { Dataset, Project } from "@/lib/data/catalog";
 import type { Board, BrandTheme } from "@/lib/data/board-types";
@@ -36,6 +38,7 @@ export function ReportLibraryDrawer({
   onUpdateMeta: (id: string, patch: Partial<Report>) => void;
   onClose: () => void;
 }) {
+  const { confirm } = useWorkspaceDialog();
   const [search, setSearch] = useState("");
   const [snapLabel, setSnapLabel] = useState("");
   const q = search.trim().toLowerCase();
@@ -91,8 +94,8 @@ export function ReportLibraryDrawer({
                 <button
                   type="button"
                   className="ws-tool"
-                  onClick={() => {
-                    if (window.confirm(`Delete saved report "${r.title}"?`)) onDelete(r.id);
+                  onClick={async () => {
+                    if (await confirm(`Delete saved report "${r.title}"?`, "Delete report", true)) onDelete(r.id);
                   }}
                 >
                   Delete

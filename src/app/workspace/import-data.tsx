@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceDialog } from "./workspace-dialog";
+
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { replaceDatasetFile, type Dataset } from "@/lib/data/catalog";
@@ -24,6 +26,7 @@ function formatBytes(bytes: number) {
 }
 
 export function ImportData() {
+  const { confirm } = useWorkspaceDialog();
   const store = useDatasets();
   const router = useRouter();
   const [tab, setTab] = useState<ImportTab>("upload");
@@ -148,7 +151,7 @@ export function ImportData() {
   }
 
   async function prepare(file: File, sheet?: WorkbookSheet, customOpts?: ImportOptions, preserveSheets = false) {
-    if (customized && draft && !confirm("Replace the current staged import preview?")) return;
+    if (customized && draft && !(await confirm("Replace the current staged import preview?", "Replace preview"))) return;
     const token = ++generation.current;
     const ac = new AbortController();
     abortRef.current = ac;
@@ -250,7 +253,7 @@ export function ImportData() {
       const schemaEdited = configs.some(c => !c.include || c.name.trim() !== c.source || c.type !== draft.columns.find(col => col.name === c.source)?.type);
 
       if (replaceTargetId) {
-        if (compatReport && !compatReport.compatible && !confirm(`New file is missing ${compatReport.missingColumns.length} column(s). Replace source anyway?`)) {
+        if (compatReport && !compatReport.compatible && !(await confirm(`The new file is missing ${compatReport.missingColumns.length} column(s).`, "Replace source", true))) {
           setProgress(""); return;
         }
         let fileToStore = source;

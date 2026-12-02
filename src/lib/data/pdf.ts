@@ -1,6 +1,7 @@
 import type { Dataset } from "./catalog";
 import type { Result } from "./analytics";
 import { buildChartOption } from "./chart-option";
+import { paperChart } from "./chart-theme";
 import { getReportPages, resolveReportTokens, type Report } from "./reports";
 
 export interface PdfExportOptions {
@@ -10,7 +11,7 @@ export interface PdfExportOptions {
 
 function hexToRgb(hex?: string): [number, number, number] {
   const clean = (hex ?? "").replace("#", "");
-  if (!/^[0-9a-f]{6}$/i.test(clean)) return [80, 72, 198];
+  if (!/^[0-9a-f]{6}$/i.test(clean)) return [40, 100, 203];
   return [
     parseInt(clean.slice(0, 2), 16),
     parseInt(clean.slice(2, 4), 16),
@@ -43,7 +44,7 @@ async function renderChartPng(result: Result, kind: string, dpr: number, color?:
   document.body.appendChild(host);
   const chart = ec.init(host, undefined, { renderer: "canvas", devicePixelRatio: dpr });
   try {
-    chart.setOption(buildChartOption(result, kind, "#172038", color, labels), true);
+    chart.setOption(buildChartOption(result, kind, paperChart, color, labels), true);
     return chart.getDataURL({ type: "png", pixelRatio: dpr, backgroundColor: "#ffffff" });
   } finally {
     chart.dispose();

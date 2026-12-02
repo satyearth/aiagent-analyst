@@ -1,5 +1,7 @@
 "use client";
 
+import { ImportState, LoadingState } from "./workspace-state";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -221,10 +223,7 @@ function ProfileView() {
   if (!active) {
     return <>
       <h1>Data Profiling</h1>
-      <section className="ws-empty ws-placeholder">
-        <p>{ready ? "Select or import a dataset to inspect automated data quality profiling." : "Opening local workspace…"}</p>
-        <Link className="ws-primary" href="/workspace/import-data">Import dataset</Link>
-      </section>
+      {ready ? <ImportState module="data-profiling" message="Select or import a dataset to inspect its quality and column distributions." /> : <LoadingState>Opening local workspace…</LoadingState>}
     </>;
   }
 
@@ -260,7 +259,7 @@ function ProfileView() {
     {error && <p className="ws-data-error" role="alert">{error}</p>}
 
     {!snapshot ? (
-      <section className="ws-panel ws-data"><p role="status" style={{ padding: 16 }}>Running read-only DuckDB profiling across all columns…</p></section>
+      <section className="ws-panel ws-data"><LoadingState>Running read-only DuckDB profiling across all columns…</LoadingState></section>
     ) : (
       <>
         <section className="ws-card-grid" aria-label="Dataset quality metrics">
@@ -303,7 +302,7 @@ function ProfileView() {
         <section className="ws-split-grid">
           <div className="ws-panel ws-data">
             <h2 style={{ padding: "12px 16px" }}>Column issues breakdown</h2>
-            <Chart result={issueChartResult} kind="bar" color="#625acb" />
+            <Chart result={issueChartResult} kind="bar" />
           </div>
           <div className="ws-panel ws-data">
             <div className="ws-bar">

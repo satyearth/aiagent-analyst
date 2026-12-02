@@ -1,5 +1,6 @@
 import type { EChartsOption } from "echarts";
 import type { Result } from "./analytics";
+import { chartAxis, chartChrome, chartLegend, chartNumber, chartTooltip, type ChartTheme } from "./chart-theme";
 
 export interface ChartVisualOptions {
   color?: string;
@@ -10,8 +11,8 @@ export interface ChartVisualOptions {
 export function buildChartOption(
   result: Result,
   kind: string,
-  ink: string,
-  color = "#625acb",
+  theme: ChartTheme,
+  color = theme.palette[0],
   labels = false,
   legend = false,
 ): EChartsOption {
@@ -29,31 +30,33 @@ export function buildChartOption(
         type: "treemap",
         roam: false,
         breadcrumb: { show: false },
+        itemStyle: { gapWidth: 2, borderColor: theme.surface },
         data: rows.map((_, i) => ({ name: cats[i], value: Math.max(0, values[i] ?? 0) })),
       }
     : pie
-      ? { type: "pie", radius: kind === "donut" ? ["42%", "70%"] : "70%", data: rows.map((_, i) => ({ name: cats[i], value: values[i] })) }
+      ? { type: "pie", center: ["50%", legend ? "46%" : "50%"], radius: kind === "donut" ? ["48%", "72%"] : "72%", itemStyle: { borderWidth: 1, borderColor: theme.surface }, data: rows.map((_, i) => ({ name: cats[i], value: values[i] })) }
       : mixed
         ? { type: "heatmap", data: rows.filter(r => r[2] !== null).map(r => [xs.indexOf(r[0] ?? "NULL"), ys.indexOf(r[1] ?? "NULL"), Number(r[2])]) }
         : kind === "scatter"
           ? { type: "scatter", data: rows.map(r => r.map(Number)) }
           : kind === "box"
             ? { type: "boxplot", data: rows.map(r => r.slice(1).map(v => (v === null ? null : Number(v)))) }
-            : { name: result.columns[1] ?? "Value", type: ["line", "area"].includes(kind) ? "line" : "bar", areaStyle: kind === "area" ? {} : undefined, data: values };
+            : { name: result.columns[1] ?? "Value", type: ["line", "area"].includes(kind) ? "line" : "bar", areaStyle: kind === "area" ? { opacity: .17 } : undefined, lineStyle: { width: 2 }, symbolSize: 5, showSymbol: values.length <= 30, barMaxWidth: 38, data: values };
 
   const cartesian = !pie && !treemap;
+  const xCategory = kind !== "scatter";
+  const xTheme = chartAxis(theme, xCategory), yTheme = chartAxis(theme, mixed);
   return {
-    animation: false,
-    tooltip: { renderMode: "richText" },
-    legend: legend ? { show: true, bottom: 0, textStyle: { color: ink } } : undefined,
-    color: [color, "#398788", "#d58c47", "#8b65ad", "#67945d"],
-    textStyle: { color: ink },
-    grid: { left: 55, right: 24, top: 25, bottom: legend ? 64 : 48 },
-    xAxis: cartesian ? { type: kind === "scatter" ? "value" : "category", data: mixed ? xs : cats, axisLabel: { color: ink } } : undefined,
-    yAxis: cartesian ? { type: mixed ? "category" : "value", data: mixed ? ys : undefined, axisLabel: { color: ink } } : undefined,
+    ...chartChrome(theme),
+    tooltip: { ...chartTooltip(theme), trigger: pie || treemap || mixed || kind === "scatter" ? "item" : "axis" },
+    legend: legend ? chartLegend(theme) : undefined,
+    color: [color, ...theme.palette.slice(1)],
+    grid: { left: 12, right: 16, top: 14, bottom: legend ? 30 : 10, containLabel: true },
+    xAxis: cartesian ? { ...xTheme, type: xCategory ? "category" : "value", data: xCategory ? mixed ? xs : cats : undefined, axisLabel: { ...xTheme.axisLabel, formatter: xCategory ? undefined : chartNumber, overflow: "truncate", width: 85 } } : undefined,
+    yAxis: cartesian ? { ...yTheme, type: mixed ? "category" : "value", data: mixed ? ys : undefined, axisLabel: { ...yTheme.axisLabel, formatter: mixed ? undefined : chartNumber, overflow: "truncate", width: mixed ? 85 : undefined } } : undefined,
     visualMap: mixed
-      ? { show: false, min: Math.min(...rows.map(r => Number(r[2]))), max: Math.max(...rows.map(r => Number(r[2]))), inRange: { color: ["#efedff", color] } }
+      ? { show: false, min: Math.min(...rows.map(r => Number(r[2]))), max: Math.max(...rows.map(r => Number(r[2]))), inRange: { color: [theme.tint, color] } }
       : undefined,
-    series: [{ ...series, label: { show: labels, color: ink } }],
+    series: [{ ...series, label: { show: labels, color: theme.text, fontSize: 11 }, labelLayout: { hideOverlap: true } }],
   } as EChartsOption;
 }

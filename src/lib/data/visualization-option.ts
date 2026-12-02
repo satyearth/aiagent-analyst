@@ -1,6 +1,7 @@
 import type { EChartsOption } from "echarts";
 import { charts, themes, type Visualization, type VizOverlay, type VizStyle, type Zone } from "./visualization-config";
 import type { VizResult } from "./visualization-query";
+import { chartAxis, chartChrome, chartFont, chartLegend, chartTooltip, paperChart, type ChartTheme } from "./chart-theme";
 import {defaultForecastOptions,forecast,nextForecastPeriod,regularForecastSeries,type ForecastPeriod} from "./module7-forecast-math";
 
 type Cell=string|null;
@@ -27,8 +28,8 @@ export function formatVizNumber(value:number,style:VizStyle){
 function withOpacity(hex:string,value:number){
   return hex+Math.round(value*255).toString(16).padStart(2,"0");
 }
-function paletteFor(style:VizStyle){
-  return style.colors?.length?style.colors:themes[style.theme as keyof typeof themes]??themes.Professional;
+function paletteFor(style:VizStyle, theme:ChartTheme){
+  return style.colors?.length ? style.colors : style.theme === "Professional" ? theme.palette : themes[style.theme as keyof typeof themes] ?? theme.palette;
 }
 function linear(values:{x:number;y:number}[]){
   const mx=values.reduce((s,v)=>s+v.x,0)/values.length,my=values.reduce((s,v)=>s+v.y,0)/values.length;
@@ -113,7 +114,7 @@ function flow(rows:Row[],source:number,target:number,value:number){
   return {data:[...nodes].map(name=>({name})),links:[...links.values()]};
 }
 
-export function visualizationOption(input:VizResult,config:Visualization,ink:string,selected:ReadonlySet<string>=new Set()):EChartsOption{
+export function visualizationOption(input:VizResult,config:Visualization,theme:ChartTheme=paperChart,selected:ReadonlySet<string>=new Set()):EChartsOption{
   const {style,kind}=config, {columns,result}=input, rows=result.rows;
   const at=(role:Zone)=>columns.findIndex(c=>c.zone===role), all=(role:Zone)=>columns.flatMap((c,i)=>c.zone===role?[i]:[]);
   const first=at("category"),value=at("value"),legend=at("series"),facet=at("facet"),detail=at("detail"),target=at("target"),secondary=at("secondary");
@@ -123,7 +124,8 @@ export function visualizationOption(input:VizResult,config:Visualization,ink:str
     return label;
   };
   const labelOf=(r:Row)=>all("category").map(i=>str(r[i])).join(" / ")||"Value";
-  const labels=uniq(rows.map(labelOf)),colors=paletteFor(style),text=style.text??ink;
+  const labels=uniq(rows.map(labelOf)),colors=paletteFor(style,theme),text=style.text??theme.text;
+  const chartStyle={...theme,text,muted:style.text??theme.muted,surface:style.background??theme.surface};
   const sums=rows.map(r=>numericCell(r[value])),finite=sums.filter(n=>n!==null);
   const order=[...finite].sort((a,b)=>b-a);
   for(const rule of config.rules){
@@ -161,8 +163,9 @@ export function visualizationOption(input:VizResult,config:Visualization,ink:str
     if(style.gradient&&!valueFound)return {type:"linear",x:0,y:0,x2:0,y2:1,colorStops:[{offset:0,color:withOpacity(selectedColor,alpha)},{offset:1,color:withOpacity(selectedColor,alpha*.32)}]};
     return withOpacity(selectedColor,alpha);
   };
-  const dataLabel={show:style.labels,color:style.labelColor??text,fontSize:style.labelSize,
+  const dataLabel={show:style.labels,color:style.labelColor??text,fontSize:style.labelSize??11,
     position:style.labelPosition==="outside"?"outside":style.labelPosition??"top",
+    ...(kind!=="treemap"&&!style.labelColor&&style.labelPosition==="inside"?{backgroundColor:chartStyle.surface,borderRadius:3,padding:[2,4]}:{}),
     overflow:"truncate",formatter:(p:{name:string;value:unknown;percent?:number})=>{
       if(style.labelKind==="category")return safe(p.name??"");
       if(style.labelKind==="percent"&&p.percent!==undefined)return p.percent.toFixed(style.digits??1)+"%";
@@ -175,20 +178,22 @@ export function visualizationOption(input:VizResult,config:Visualization,ink:str
       }
       return fmt(v);
     }};
+  const insideLabel={...dataLabel,show:true,position:"inside",...(!style.labelColor?{backgroundColor:chartStyle.surface,borderRadius:3,padding:[2,4]}:{})};
   const legendPos=style.legendPosition??"bottom", axes:{x?:Payload|Payload[];y?:Payload|Payload[]}={};
-  const legends:Payload={show:style.legend,[legendPos]:0,orient:style.legendOrientation??(["left","right"].includes(legendPos)?"vertical":"horizontal"),type:"scroll",
-    textStyle:{color:style.legendColor??text,fontSize:style.legendSize}};
+  const legends:Payload={...chartLegend(chartStyle),show:style.legend,bottom:undefined,[legendPos]:5,orient:style.legendOrientation??(["left","right"].includes(legendPos)?"vertical":"horizontal"),
+    textStyle:{color:style.legendColor??text,fontSize:style.legendSize??11}};
   const g=(axis:"x"|"y"|"y2",type:string,name:string,items?:string[],axisValues:number[]=[])=>{
     const s=style[axis];
     if(s?.min!==undefined&&s.max!==undefined&&s.min>=s.max)throw new Error("Axis minimum must be smaller than maximum.");
     if(s?.log&&(type!=="value"||!axisValues.length||axisValues.some(v=>v<=0)||(s.min??1)<=0||(s.max??1)<=0))throw new Error("A logarithmic scale requires strictly positive values and bounds.");
-    return {type:s?.log?"log":type,show:s?.show??true,data:items,name:s?.title??name,nameLocation:"middle",
-      nameGap:axis==="x"?35:50,min:s?.min,max:s?.max,interval:s?.interval,inverse:s?.inverse,
-      axisLabel:{color:text,rotate:s?.rotation??0,hideOverlap:true,formatter:type==="value"?fmt:dateLabels},
-      splitLine:{show:s?.grid??type==="value",lineStyle:{color:s?.gridColor??(ink==="#f1f2fb"?"#374056":"#e4e7ef"),type:s?.gridStyle}}};
+    const axisChrome=chartAxis(chartStyle,type==="category");
+    return {...axisChrome,type:s?.log?"log":type,show:s?.show??true,data:items,name:s?.title??name,nameLocation:"middle",
+      nameGap:axis==="x"?35:32,min:s?.min,max:s?.max,interval:s?.interval,inverse:s?.inverse,
+      axisLabel:{...axisChrome.axisLabel,rotate:s?.rotation??0,formatter:type==="value"?fmt:dateLabels,overflow:"truncate",width:type==="category"?95:undefined},
+      splitLine:{show:s?.grid??type==="value",lineStyle:{color:s?.gridColor??chartStyle.line,type:s?.gridStyle}}};
   };
   let series:Payload[]=[], visualMap:Payload|undefined,radar:Payload|undefined,grid:Payload|Payload[]|undefined, zoom:Payload[]|undefined,brush:Payload|undefined;
-  const baseGrid={left:72,right:35,top:(style.margin??0)+35,bottom:(style.margin??0)+(style.legend?60:48),containLabel:true};
+  const baseGrid={left:style.legend&&legendPos==="left"?75:30,right:style.legend&&legendPos==="right"?75:29,top:(style.margin??0)+(style.legend&&legendPos==="top"?36:18),bottom:(style.margin??0)+(style.legend&&legendPos==="bottom"?56:35),containLabel:true};
   const ordinary=["bar","column","line","area","stacked","combo"].includes(kind);
   const horizontal=kind==="bar"||kind==="stacked";
   const valueColumns=all("value");
@@ -198,19 +203,20 @@ export function visualizationOption(input:VizResult,config:Visualization,ink:str
   };
   switch(kind){
     case "pie":case "donut":
-      series=[{type:"pie",name:columns[value]?.name,radius:kind==="donut"?[(style.inner??46)+"%","74%"]:"74%",
+      series=[{type:"pie",name:columns[value]?.name,center:[legendPos==="left"&&style.legend?"60%":legendPos==="right"&&style.legend?"40%":"50%",legendPos==="bottom"&&style.legend?"46%":legendPos==="top"&&style.legend?"55%":"50%"],radius:kind==="donut"?[(style.inner??46)+"%","72%"]:"72%",
         data:rows.flatMap((r,i)=>numericCell(r[value])===null?[]:[colored(r,i)]),label:dataLabel,stillShowZeroSum:false,avoidLabelOverlap:true}];break;
     case "treemap":{
       const nodes=new Map<string,Payload[]>();
       rows.forEach((r,i)=>{if(numericCell(r[value])===null)return;const parent=labelOf(r);nodes.set(parent,[...(nodes.get(parent)??[]),{...colored(r,i),name:detail>=0?str(r[detail]):parent}]);});
-      series=[{type:"treemap",breadcrumb:{show:detail>=0},roam:true,label:{...dataLabel,show:true,position:"inside"},
-        data:detail>=0?[...nodes].map(([name,children])=>({name,children})):[...nodes.values()].flat(),levels:[{itemStyle:{borderColor:style.background??"#ffffff",gapWidth:1}},{upperLabel:{show:detail>=0,height:20}}]}];break;
+      series=[{type:"treemap",breadcrumb:{show:detail>=0,itemStyle:{color:chartStyle.surface,borderColor:chartStyle.line,textStyle:{color:text}}},roam:true,
+        label:{...dataLabel,show:true,position:"inside",...(!style.labelColor?{textBorderColor:chartStyle.surface,textBorderWidth:2}:{})},
+        data:detail>=0?[...nodes].map(([name,children])=>({name,children})):[...nodes.values()].flat(),levels:[{itemStyle:{borderColor:chartStyle.surface,gapWidth:2}},{upperLabel:{show:detail>=0,height:20,color:paperChart.text}}]}];break;
     }
     case "funnel":{
       const stages=rows.flatMap((r,i)=>numericCell(r[value])===null?[]:[colored(r,i)]);
       const ordered=config.options.sort==="ascending"?"ascending":config.options.sort==="descending"?"descending":"none";
       if(ordered==="none"&&stages.some((point,i)=>i>0&&(point.value??0)>(stages[i-1].value??0)))throw new Error("Funnel stages must be non-increasing in the selected order. Change the stage order or review values.");
-      series=[{type:"funnel",name:columns[value]?.name,left:"12%",width:"76%",gap:3,sort:ordered,label:{...dataLabel,show:true,position:"inside"},data:stages}];break;
+      series=[{type:"funnel",name:columns[value]?.name,left:"12%",width:"76%",gap:3,sort:ordered,label:insideLabel,itemStyle:{borderColor:chartStyle.surface},data:stages}];break;
     }
     case "sankey":series=[{type:"sankey",...flow(rows,at("source"),at("destination"),value),nodeWidth:style.width??16,nodeGap:style.gap??10,
       label:{color:text},lineStyle:{color:"gradient",opacity:style.opacity??.45},emphasis:{focus:"adjacency"}}];break;
@@ -220,17 +226,18 @@ export function visualizationOption(input:VizResult,config:Visualization,ink:str
       const bands=(style.thresholds??[]).filter(v=>v>min&&v<max).sort((a,b)=>a-b);
       const goal=target>=0?numericCell(rows[0][target]):null;
       if(goal!==null&&(goal<min||goal>max))throw new Error("The gauge target must be within its configured scale.");
-      series=[{type:"gauge",min,max,data:[{value:n,name:columns[value]?.name},...goal===null?[]:[{value:goal,name:"Target",itemStyle:{color:colors[2]},detail:{show:false},title:{show:false}}]],axisLine:{lineStyle:{color:[...bands,max].map((v,i)=>[(v-min)/(max-min),colors[i%colors.length]])}},
-        detail:{formatter:fmt,color:text},title:{color:text},progress:{show:!bands.length}}];break;
+      series=[{type:"gauge",min,max,data:[{value:n,name:columns[value]?.name},...goal===null?[]:[{value:goal,name:"Target",itemStyle:{color:colors[2]},detail:{show:false},title:{show:false}}]],axisLine:{lineStyle:{width:9,color:[...bands,max].map((v,i)=>[(v-min)/(max-min),colors[i%colors.length]])}},
+        axisLabel:{color:chartStyle.muted,fontSize:10,formatter:fmt},axisTick:{lineStyle:{color:chartStyle.muted}},splitLine:{lineStyle:{color:chartStyle.muted}},
+        detail:{formatter:fmt,color:text,fontSize:23},title:{color:text,fontSize:12},progress:{show:!bands.length}}];break;
     }
     case "kpi":{
       const n=finite[0];
       if(rows.length!==1||n===undefined)throw new Error("A KPI needs a single finite result. Choose an aggregation or filter to one row.");
       const goal=target>=0?numericCell(rows[0][target]):null;
       return {animation:false,backgroundColor:style.background,graphic:[
-        {type:"text",left:"center",top:"34%",style:{text:fmt(n),fontSize:48,fontWeight:700,fill:text}},
-        {type:"text",left:"center",top:"57%",style:{text:safe(columns[value]?.name??"Value"),fontSize:15,fill:text}},
-        ...(goal===null?[]:[{type:"text" as const,left:"center",top:"68%",style:{text:"Target "+fmt(goal)+"  ·  Difference "+fmt(n-goal),fontSize:13,fill:text}}]),
+        {type:"text",left:"center",top:"32%",style:{text:fmt(n),fontFamily:chartFont,fontSize:34,fontWeight:650,fill:text}},
+        {type:"text",left:"center",top:"55%",style:{text:safe(columns[value]?.name??"Value"),fontFamily:chartFont,fontSize:13,fill:chartStyle.muted}},
+        ...(goal===null?[]:[{type:"text" as const,left:"center",top:"68%",style:{text:"Target "+fmt(goal)+"  ·  Difference "+fmt(n-goal),fontFamily:chartFont,fontSize:12,fill:chartStyle.muted}}]),
       ]};
     }
     case "radar":{
@@ -238,7 +245,7 @@ export function visualizationOption(input:VizResult,config:Visualization,ink:str
       const groups=uniq(rows.map(r=>legend<0?"":str(r[legend])));
       if(groups.length>20)throw new Error("Radar supports up to 20 series.");
       const maximum=Math.max(...finite),minimum=Math.min(...finite);
-      radar={indicator:labels.map(name=>({name,max:maximum===minimum?maximum+1:maximum,min:Math.min(0,minimum)})),axisName:{color:text}};
+      radar={indicator:labels.map(name=>({name,max:maximum===minimum?maximum+1:maximum,min:Math.min(0,minimum)})),axisName:{color:text,fontSize:11},axisLine:{lineStyle:{color:chartStyle.line}},splitLine:{lineStyle:{color:chartStyle.line}},splitArea:{areaStyle:{color:[chartStyle.surface,chartStyle.tint]}}};
       series=[{type:"radar",data:groups.flatMap(group=>valueColumns.map(i=>({name:group||columns[i].name,value:labels.map(label=>numericCell(rows.find(r=>labelOf(r)===label&&(legend<0||str(r[legend])===group))?.[i]))}))),label:dataLabel}];break;
     }
     case "scatter":case "bubble":{
@@ -268,7 +275,7 @@ export function visualizationOption(input:VizResult,config:Visualization,ink:str
       if(labels.length*ys.length>5000)throw new Error("The heatmap grid exceeds 5,000 cells. Reduce category counts.");
       axes.x=g("x","category",columns[first].name,labels);axes.y=g("y","category",columns[detail].name,ys);
       visualMap={min:style.min??Math.min(...finite),max:style.max??Math.max(...finite),calculable:true,orient:"horizontal",bottom:0,left:"center",textStyle:{color:text},
-        inRange:{color:[style.low??"#eeedff",style.high??colors[0]]}};
+        inRange:{color:[style.low??chartStyle.tint,style.high??colors[0]]}};
       series=[{type:"heatmap",data:rows.flatMap((r,i)=>{const v=numericCell(r[value]);return v===null?[]:[{value:[labels.indexOf(labelOf(r)),ys.indexOf(str(r[detail])),v],rowIndex:i}];}),label:dataLabel}];break;
     }
     case "box":
@@ -373,7 +380,7 @@ export function visualizationOption(input:VizResult,config:Visualization,ink:str
           const ys=labels.map(label=>numericCell(grouped.get(JSON.stringify(["","",label]))?.r[value]));
           const overlays=config.overlays.filter(o=>o.kind!=="forecast");
           const over=planOverlays(overlays,ys,numericCell(rows[0]?.[target]),cats);
-          Object.assign(series[0],{markLine:{silent:true,symbol:"none",data:over.line},markArea:{silent:true,data:over.area},markPoint:{data:over.points}});
+          Object.assign(series[0],{markLine:{silent:true,symbol:"none",data:over.line,label:{position:"insideEndTop",color:text,backgroundColor:chartStyle.surface,padding:[2,4]}},markArea:{silent:true,data:over.area},markPoint:{data:over.points}});
           series.push(...over.series);
           if(projection?.labels&&projection.future){
             const pad=labels.map(()=>null);
@@ -389,7 +396,7 @@ export function visualizationOption(input:VizResult,config:Visualization,ink:str
       }
   }
   if(zoom?.some(o=>o.type==="slider")&&!horizontal)baseGrid.bottom+=25;
-  const tooltip={renderMode:"richText",confine:true,trigger:"item",
+  const tooltip={...chartTooltip(chartStyle),trigger:"item",
     formatter:(p:{name?:string;seriesName?:string;data?:{rowIndex?:number};value?:unknown})=>{
       const row=p.data?.rowIndex===undefined?undefined:rows[p.data.rowIndex];
       const title=safe(style.tooltipTitle||p.name||p.seriesName||"Value");
@@ -399,6 +406,6 @@ export function visualizationOption(input:VizResult,config:Visualization,ink:str
       }
       return [title,...columns.map((c,i)=>safe(c.name)+": "+safe(numericCell(row[i])!==null&&/INT|DOUBLE|FLOAT|DECIMAL/.test(c.type)?fmt(Number(row[i])):str(row[i])))].join("\n");
     }};
-  return {animation:false,backgroundColor:style.background,color:[...colors],tooltip,legend:legends,textStyle:{color:text,fontFamily:style.font==="inherit"?undefined:style.font,fontWeight:style.weight,fontSize:style.size},grid:grid??baseGrid,
+  return {...chartChrome(chartStyle),backgroundColor:style.background,color:[...colors],tooltip,legend:legends,textStyle:{color:text,fontFamily:!style.font||style.font==="inherit"?chartFont:style.font,fontWeight:style.weight,fontSize:style.size??12},grid:grid??baseGrid,
     xAxis:axes.x,yAxis:axes.y,series,radar,visualMap,dataZoom:zoom,brush} as EChartsOption;
 }

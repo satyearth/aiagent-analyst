@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { EChartsOption } from "echarts";
 import { numeric, temporal, type Filter, type Result } from "@/lib/data/analytics";
 import { editDataset, readDataset, type Dataset } from "@/lib/data/catalog";
@@ -9,7 +9,8 @@ import {
   defaultForecastOptions, forecastMethods, forecastPeriods, nextForecastPeriod,
   regularForecastSeries, type ForecastOptions, type ForecastPeriod, type forecast,
 } from "@/lib/data/module7-forecast-math";
-import { ResultTable } from "./chart";
+import { ChartPlot, ResultTable } from "./chart";
+import { chartAxis, chartChrome, chartLegend, chartNumber, chartTooltip, type ChartTheme } from "@/lib/data/chart-theme";
 
 interface ForecastSettings {
   date: string;
@@ -45,52 +46,29 @@ function runForecast(values: number[], options: ForecastOptions, signal: AbortSi
 }
 
 function ForecastChart({ result }: { result: Result }) {
-  const host = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const element = host.current;
-    if (!element) return;
-    let active = true;
-    let dispose = () => {};
-    void import("echarts").then(echarts => {
-      if (!active) return;
-      const chart = echarts.init(element, undefined, { renderer: "svg" });
-      const values = (col: number) => result.rows.map(row => row[col] === null ? null : Number(row[col]));
-      const draw = () => {
-        const theme = getComputedStyle(element);
-        const ink = theme.getPropertyValue("--text");
-        const actual = values(1);
-        const future = values(3);
-        const first = future.findIndex(value => value !== null);
-        if (first > 0) future[first - 1] = actual[first - 1];
-        const option: EChartsOption = {
-          animation: false,
-          legend: { bottom: 0, textStyle: { color: ink } },
-          textStyle: { color: ink },
-          tooltip: { trigger: "axis", renderMode: "richText" },
-          grid: { left: 68, right: 22, bottom: 64, top: 18 },
-          xAxis: { type: "category", data: result.rows.map(row => row[0] ?? "") },
-          yAxis: { type: "value", scale: true },
-          color: ["#625acb", "#398788", "#d58c47"],
-          series: [
-            { name: "History", type: "line", showSymbol: false, data: actual },
-            { name: "Holdout prediction", type: "line", showSymbol: false, data: values(2), lineStyle: { type: "dotted", width: 3 } },
-            { name: "Forecast", type: "line", showSymbol: false, data: future, lineStyle: { type: "dashed", width: 3 } },
-          ],
-        };
-        chart.setOption(option);
-      };
-      const size = new ResizeObserver(() => chart.resize());
-      size.observe(element);
-      const theme = new MutationObserver(draw);
-      const workspace = element.closest(".ws");
-      if (workspace) theme.observe(workspace, { attributes: true, attributeFilter: ["data-dark"] });
-      draw();
-      dispose = () => { size.disconnect(); theme.disconnect(); chart.dispose(); };
-    });
-    return () => { active = false; dispose(); };
+  const draw = useCallback((theme: ChartTheme): EChartsOption => {
+    const values = (col: number) => result.rows.map(row => row[col] === null ? null : Number(row[col]));
+    const actual = values(1), future = values(3);
+    const first = future.findIndex(value => value !== null);
+    if (first > 0) future[first - 1] = actual[first - 1];
+    const axis = chartAxis(theme);
+    return {
+      ...chartChrome(theme),
+      legend: chartLegend(theme),
+      tooltip: { ...chartTooltip(theme), trigger: "axis" },
+      grid: { left: 12, right: 18, bottom: 30, top: 15, containLabel: true },
+      xAxis: { ...chartAxis(theme, true), type: "category", data: result.rows.map(row => row[0] ?? "") },
+      yAxis: { ...axis, type: "value", scale: true, axisLabel: { ...axis.axisLabel, formatter: chartNumber } },
+      series: [
+        { name: "History", type: "line", showSymbol: false, data: actual, lineStyle: { width: 2 } },
+        { name: "Holdout prediction", type: "line", showSymbol: false, data: values(2), lineStyle: { type: "dotted", width: 2 } },
+        { name: "Forecast", type: "line", showSymbol: false, data: future, lineStyle: { type: "dashed", width: 2 } },
+      ],
+    };
   }, [result]);
-  return <div ref={host} className="ws-chart" role="img" aria-label="Observed history, holdout predictions and future forecast" />;
+  return <ChartPlot draw={draw} label="Observed history, holdout predictions and future forecast" />;
 }
+
 
 function defaults(data: Dataset): ForecastSettings {
   const measure = data.columns.find(column => numeric(column.type))?.name ?? "";

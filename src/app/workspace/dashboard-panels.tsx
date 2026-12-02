@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceDialog } from "./workspace-dialog";
+
 import { useState } from "react";
 import type { Dataset, Project, SavedQuery } from "@/lib/data/catalog";
 import type {
@@ -67,6 +69,7 @@ export function DashboardLibraryDrawer({
   onUpdateMeta: (id: string, patch: Partial<Board>) => void;
   onClose: () => void;
 }) {
+  const { prompt, confirm } = useWorkspaceDialog();
   const [search, setSearch] = useState("");
   const [favOnly, setFavOnly] = useState(false);
   const [newName, setNewName] = useState("");
@@ -122,13 +125,13 @@ export function DashboardLibraryDrawer({
                   defaultValue={(b.tags ?? []).join(", ")}
                   onBlur={e => onUpdateMeta(b.id, { tags: e.target.value.split(",").map(s => s.trim()).filter(Boolean) })}
                 />
-                <button className="ws-tool" onClick={() => {
-                  const next = window.prompt("Rename dashboard", b.name)?.trim();
+                <button className="ws-tool" onClick={async () => {
+                  const next = (await prompt("Rename dashboard", b.name))?.trim();
                   if (next) onRename(b.id, next);
                 }}>Rename</button>
                 <button className="ws-tool" onClick={() => onDuplicate(b.id)}>Duplicate</button>
-                <button className="ws-tool" onClick={() => {
-                  if (window.confirm(`Delete dashboard "${b.name}"?`)) onDelete(b.id);
+                <button className="ws-tool" onClick={async () => {
+                  if (await confirm(`Delete dashboard "${b.name}"?`, "Delete dashboard", true)) onDelete(b.id);
                 }}>Delete</button>
               </div>
             </div>

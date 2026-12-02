@@ -1,5 +1,8 @@
 "use client";
 
+import { ImportState, LoadingState } from "./workspace-state";
+import { numeric } from "@/lib/data/analytics";
+
 import { ExportControls } from "./export-controls";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -171,10 +174,7 @@ export function DataPreview() {
         onSaveVersion={commitVersion}
       />
     ) : (
-      <section className="ws-empty ws-placeholder">
-        <p>{ready ? "Select a dataset to explore its rows." : "Opening local workspace…"}</p>
-        <Link className="ws-primary" href="/workspace/import-data">Import dataset</Link>
-      </section>
+      ready ? <ImportState module="data-preview" message="Select a dataset to explore its rows and columns." /> : <LoadingState>Opening local workspace…</LoadingState>
     )}
   </>;
 }
@@ -804,6 +804,7 @@ export function DataGrid({
                         key={cell.id}
                         className={pinnedCol === cell.column.id ? "ws-sticky-col" : undefined}
                         data-tone={tone}
+                        data-numeric={numeric(meta.type) || undefined}
                         data-selected={isSelected || undefined}
                         onClick={!sample ? () => {
                           setSelectedCell({ rowPos: absRowPos, colIdx, rowId });
@@ -823,7 +824,7 @@ export function DataGrid({
         </table>
       </div>
 
-      {current?.error ? <p role="alert">{current.error}</p> : !current ? <p role="status">Reading rows…</p> : !current.count && <p>No matching rows.</p>}
+      {current?.error ? <p role="alert">{current.error}</p> : !current ? <LoadingState>Reading rows…</LoadingState> : !current.count && <p>No matching rows.</p>}
       {!sample && <ExportControls data={data} options={options} />}
       {!sample && (
         <footer>

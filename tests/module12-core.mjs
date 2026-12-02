@@ -36,8 +36,9 @@ export async function verifyModule12Core(page, base, commit) {
   // Add second page & rename page
   await button("+ Page").click();
   await page.getByRole("tab", { name: /2\. Page 2/ }).waitFor();
-  page.once("dialog", d => d.accept("Appendix"));
   await button("Rename page").click();
+  await page.getByRole("dialog").getByLabel("Name").fill("Appendix");
+  await page.getByRole("dialog").getByRole("button", { name: "Save name", exact: true }).click();
   await page.getByRole("tab", { name: /2\. Appendix/ }).waitFor();
   await field("Section source").selectOption("Conclusion");
   await button("Add section").click();
