@@ -72,6 +72,10 @@ Run `npm run test:import -- --module9-core`, `--module9-charts`, `--module9-calc
 
 Run `npm run test:import -- --module10-core`, `--module10-advanced`, and `--bench10`. Keep strict Zod validation on imported dashboards & Brand Kits (`dashboard-schema.ts`), read-only DuckDB/Model queries (`dashboard-engine.ts`), clean JSON/PNG/PDF exports (`dashboard-export.ts`), and backwards-compatible `Dataset.boards` remapping (`backup.ts` / `catalog.ts`). See `docs/MODULE10.md`.
 
+## Module 11 handoff
+
+Run `npm run test:import -- --module11-core`, `--module11-analytics`, and `--module11-safety`. Keep untrusted schema/cell sanitization & Zod validation (`assistant-schema.ts`), read-only DuckDB SQL + explicit confirmation for cleaning snapshots/measures/dashboards (`assistant.ts`, `assistant.tsx`), WebLLM worker graceful GPU fallback (`model.worker.ts`), and conversation remapping (`catalog.ts`, `backup.ts`). See `docs/MODULE11.md`.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
