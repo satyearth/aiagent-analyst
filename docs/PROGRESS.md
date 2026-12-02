@@ -250,3 +250,9 @@ Edge and Playwright Chromium passed the core, workbench and advanced fixtures ag
   - `npm run lint`, `npm run build` (19 static/SSG outputs), and `npm audit` (`0` vulnerabilities) passed.
   - **Microsoft Edge (offline, `external === []`)**: All 33 suites passed (`test:import`, `--phase1-*`, `--bi`, `--upgrade`, `--delivery`, `--security`, `--module7-*`, `--module8-*`, `--module9-*`, `--module10-*`, `--module11-*`, `--module12-*`) plus `--bench12` (`10K`: `2952 ms` gen / `452 ms` PDF; `100K`: `4401 ms` gen / `369 ms` PDF; `1M`: `18340 ms` gen / `350 ms` PDF).
   - **Playwright Chromium (`chromium-1248`, offline, `external === []`)**: `--module12-core`, `--module12-templates`, and `--module12-exports` passed; desktop/tablet/dark-mobile screenshots verified cleanly.
+
+## UI redesign
+
+OpenAI Codex implemented a shared light/dark design system, compact workspace navigation, native workspace dialogs, updated data surfaces and an original landing page using the public Stacks Inference preview as a visual reference. ECharts options and exports share typography, palette and axis treatments. The redesign uses the existing React, Next.js, DuckDB-Wasm, ECharts, Gridstack, CodeMirror and browser storage tooling.
+
+Edge verified the 16-page empty and populated route matrix at three widths in both themes, inspected nested workflows and exercised all Visualization Studio chart kinds and nine variants. The 33 offline functional suites passed across production verification runs, including affected dialog and snapshot reruns. Dashboard and Report benchmarks passed through 1M rows. See [REDESIGN.md](REDESIGN.md) for coverage, timings and limits.

@@ -20,7 +20,7 @@ Cleanlytics is a privacy-first, browser-native analytics and business intelligen
 | Layer | Technology | Status | Notes |
 |---|---|---|---|
 | App Framework | Next.js 16 (App Router, webpack), React 19, TypeScript (`strict`) | Installed | Static/SSG workspace routes; client-heavy data runtime |
-| Styling & Icons | Tailwind CSS v4 + CSS Custom Properties + Inline SVG (`Icon`, `Glyph`) | Installed | Light/dark theme tokens in `src/app/workspace/workspace.css` |
+| Styling & Icons | Tailwind CSS v4 + CSS custom properties + inline SVG (`Icon`, `Glyph`) | Installed | Shared light and dark tokens in `src/app/globals.css`, workspace primitives in `src/app/workspace/workspace.css` |
 | Analytical SQL Engine | DuckDB-Wasm (`@duckdb/duckdb-wasm`) in Web Worker | Installed | Powers import, profiling, cleaning SQL, aggregations, anomalies |
 | Local Persistence | OPFS + IndexedDB (`idb` or native wrapper) + `localStorage` (theme/UI prefs) | Dataset catalog and originals implemented | Raw/Parquet files in OPFS; metadata/layouts/pipelines in IDB |
 | Data Grid | TanStack Table (`@tanstack/react-table`) | Installed | Paginated DuckDB-backed data preview |
@@ -95,7 +95,7 @@ Cleaning Studio profiles the selected immutable table with DuckDB. Version histo
 - `src/app/layout.tsx`, `src/app/page.tsx`, `src/app/globals.css`: Root layout and marketing landing page.
 - `src/components/brand.tsx`, `src/components/icon.tsx`, `src/components/landing.tsx`, `src/components/dashboard-preview.tsx`: Landing UI and shared brand mark.
 - `src/app/workspace/layout.tsx`, `src/app/workspace/workspace-shell.tsx`, `src/app/workspace/workspace.css`: Responsive shell, collapsible sidebar, mobile drawer, breadcrumb, light/dark theme toggle (`cleanlytics.workspace.theme`), dataset toolbar slot, `"Local only"` privacy pill.
-- `src/app/workspace/modules.ts`, `src/app/workspace/glyph.tsx`: Canonical 10-module navigation registry and icons.
+- `src/app/workspace/modules.ts`, `src/app/workspace/glyph.tsx`: Navigation registry for 15 workspace pages, organized into five groups, and shared icons.
 - `src/app/workspace/page.tsx`, `src/app/workspace/[module]/page.tsx`, `src/app/workspace/views.tsx`: Static routes for `/workspace` and `/workspace/[module]`.
 
 ### Target Modular Additions (`src/lib/` & `src/components/workspace/`)
@@ -246,3 +246,9 @@ The `/workspace/smart-assistant` route (`assistant.tsx`, `assistant-panels.tsx`,
 ### Module 12 Reports & Export
 
 The `/workspace/reports` route (`reports.tsx`, `report-panels.tsx`, `reports.css`) and reusable `<ExportControls>` (`export-controls.tsx`) are powered by `report-schema.ts`, `reports.ts`, `pdf.ts`, `xlsx.ts`, `export.ts`, and `report-export.ts`. Multi-page structured reports combine DuckDB summaries, KPIs, ECharts figures, Module 7/8/9/10 linked artifacts, 10 domain-mapped templates, brand themes, and version snapshots. Exports run 100% locally via `jsPDF` (A4/Letter/Custom sizes, repeated headers, page ranges), multi-worksheet OOXML `.xlsx` (`fflate` streaming with frozen headers, auto-filters, widths, and numeric formats), Chart PNG/JPEG/SVG, Scoped CSV/TSV/JSON/Parquet, Portable Report JSON (Zod-validated), and full project ZIP backups.
+
+### Presentation architecture
+
+`globals.css` owns the shared surface, text, accent, feedback and focus tokens. The landing page and `WorkspaceShell` subscribe to the existing `cleanlytics.workspace.theme` preference. The compact rail and native mobile navigation dialog use the same module registry, and the project and dataset selectors still use `DatasetProvider`. `workspace-state.tsx` supplies consistent dataset entry points and loading states. `workspace-dialog.tsx` uses the browser's modal focus management for confirmations and name prompts.
+
+`chart-theme.ts` supplies palette, typography, axes, legends and tooltip defaults for ECharts through `chart.tsx`, `chart-renderer.ts` and the Visualization Studio option builder. The report and visualization exporters reuse those defaults for local files. Existing explicit chart and Brand Kit settings still take precedence. Dashboard PNG export renders the visible page's mounted widgets and fits chart graphics proportionally. Dashboard PDF includes rendered graphics from the active canvas and uses the existing summary export for other pages. See [REDESIGN.md](REDESIGN.md) for route coverage and verification.
