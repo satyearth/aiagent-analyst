@@ -12,6 +12,7 @@ import type {
   QualityRule,
 } from "./types";
 import { openDB, type DBSchema } from "idb";
+import {remapDependencies,remapVisualization,remapVizFilters,remapVizLibrary,type Versions} from "./visualization-reference";
 
 export interface Dataset {
   id: string;
@@ -64,6 +65,7 @@ export interface Project {
   cleaningRecipes?: CleaningRecipe[];
   pipelines?: PipelineDefinition[];
   model?: DataModel;
+  visualizations?:import("./visualization-config").VizLibrary;
 }
 const home = "local-workspace";
 interface Catalog extends DBSchema {
@@ -83,15 +85,25 @@ function remapStep(step:PipelineStep, ids:Map<string,string>):PipelineStep {
   }
   return {...step,datasetId:ids.get(step.datasetId)??"",dependsOn:step.dependsOn?.flatMap(k=>ids.get(k)??[]),params:mappedParams(step.params)};
 }
-function remapDataset(d:Dataset,ids:Map<string,string>){
-  return {parentId:d.parentId&&ids.get(d.parentId),rootOriginalId:d.rootOriginalId&&ids.get(d.rootOriginalId),
+function remapDataset(d:Dataset,ids:Map<string,string>,versions:Versions,projectId:string){
+  const boards=d.boards&&{...d.boards,items:d.boards.items.map(board=>({...board,widgets:board.widgets.map(widget=>{
+    const viz=widget.visualization;
+    if(!viz)return widget;
+    return {...widget,visualization:{...viz,config:remapVisualization(viz.config,ids,versions),filters:remapVizFilters(viz.filters,ids),projectId}};
+  })}))};
+  const remapViews=(views:import("./studio-sql").StudioView[]|undefined)=>views?.map(v=>({...v,dependencies:remapDependencies(v.dependencies,ids,versions)??[]}));
+  const queries=d.queries&&{...d.queries,saved:d.queries.saved.map(query=>({...query,dependencies:remapDependencies(query.dependencies,ids,versions)})),studioViews:remapViews(d.queries.studioViews)};
+  const studioSource=d.studioSource&&{...d.studioSource,active:ids.get(d.studioSource.active)??d.studioSource.active,
+    dependencies:remapDependencies(d.studioSource.dependencies,ids,versions)??[],views:remapViews(d.studioSource.views)};
+  return {boards,queries,studioSource,parentId:d.parentId&&ids.get(d.parentId),rootOriginalId:d.rootOriginalId&&ids.get(d.rootOriginalId),
     dependsOn:d.dependsOn?.flatMap(k=>ids.get(k)??[]),transformStep:d.transformStep&&remapStep(d.transformStep,ids)};
 }
-function remapProject(p:Project,ids:Map<string,string>):Partial<Project>{
+function remapProject(p:Project,ids:Map<string,string>,versions:Versions):Partial<Project>{
   const mapKeys=<T,>(obj:Record<string,T>)=>Object.fromEntries(Object.entries(obj).flatMap(([k,v])=>ids.has(k)?[[ids.get(k)!,v]]:[]));
   const model=p.model;
   return {
     importTemplates:p.importTemplates,cleaningRecipes:p.cleaningRecipes,
+    visualizations:p.visualizations&&remapVizLibrary(p.visualizations,ids,versions),
     importHistory:p.importHistory?.flatMap(h=>ids.has(h.datasetId)?[{...h,datasetId:ids.get(h.datasetId)!}]:[]),
     pipelines:p.pipelines?.map(r=>({...r,rootDatasetIds:r.rootDatasetIds.flatMap(k=>ids.get(k)??[]),targetDatasetId:ids.get(r.targetDatasetId)??"",steps:r.steps.map(s=>remapStep(s,ids))})),
     model:model&&{positions:mapKeys(model.positions),roles:mapKeys(model.roles),
@@ -186,9 +198,10 @@ export async function changeProject(action: ProjectAction, id: string, name = ""
       if (action === "duplicate") {
         const records = (await datasets.getAll()).filter(d => (d.projectId ?? home) === id);
         const ids = new Map(records.map(d => [d.id,crypto.randomUUID()]));
+        const versions:Versions=new Map(records.map(d=>[d.id,{before:d.storageKey??d.id,after:d.storageKey??d.id}]));
         for (const d of records) await datasets.add({ ...d, id: ids.get(d.id)!, projectId: project.id,
-          ...remapDataset(d,ids), storageKey: d.storageKey ?? d.id });
-        project = {...project,...remapProject(source,ids),active:ids.get(source.active??"")};
+          ...remapDataset(d,ids,versions,project.id), storageKey: d.storageKey ?? d.id });
+        project = {...project,...remapProject(source,ids,versions),active:ids.get(source.active??"")};
       }
     }
     await projects.put(project);
@@ -299,8 +312,12 @@ export async function restoreProjectState(sourceProject: Project, sourceDatasets
       const written = await writeStoredBlob(blob, idbKey);
       storedFiles.set(oldKey, { ...written, blob });
     }
+    const versions:Versions=new Map(sourceDatasets.flatMap(d=>{
+      const before=d.storageKey??d.id,after=storedFiles.get(before)?.storageKey;
+      return after?[[d.id,{before,after}]]:[];
+    }));
     const project: Project = {
-      ...remapProject(sourceProject,idMap),
+      ...remapProject(sourceProject,idMap,versions),
       id: projectId,
       name: sourceProject.name,
       opened: now,
@@ -318,7 +335,7 @@ export async function restoreProjectState(sourceProject: Project, sourceDatasets
         ...d,
         id: newId,
         projectId,
-        ...remapDataset(d,idMap), cachedProfile:undefined,
+        ...remapDataset(d,idMap,versions,projectId), cachedProfile:undefined,
         storageKey: stored.storageKey,
         backend: stored.backend,
         bytes: stored.blob.size,
@@ -379,6 +396,8 @@ export async function editDataset(id:string,change:(record:Dataset)=>Partial<Dat
   const updated={...record,...patch,id:record.id,backend:record.backend};
   await tx.store.put(updated);await tx.done;return updated;
 }
+export async function readProject(projectId:string){ return (await catalog()).get("projects",projectId); }
+
 export async function editProject(projectId: string, change: (project: Project) => Partial<Project>) {
   const db = await catalog();
   const tx = db.transaction("projects", "readwrite");

@@ -1,5 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { z } from "zod";
+import {librarySchema,visualizationPinSchema} from "./visualization-config";
 import { exportProjectState, restoreProjectState, type Dataset, type Project } from "./catalog";
 
 const ColumnSchema = z.object({
@@ -82,6 +83,7 @@ const DatasetSchema = z.object({
         labels: z.boolean(),
         legend: z.boolean().optional(),
         customExpr: z.string().optional(),
+        visualization:visualizationPinSchema.optional(),
         queryId: z.string(),
         drill: z.string(),
         x: z.number(),
@@ -114,6 +116,7 @@ const BackupManifestSchema = z.object({
     name: z.string().trim().min(1).max(200),
     opened: z.number(),
     active: z.string().optional(),
+    visualizations:librarySchema.optional(),
   }).passthrough(),
   datasets: z.array(DatasetSchema),
   files: z.record(z.string(), z.object({

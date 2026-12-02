@@ -12,6 +12,7 @@ export interface Widget extends Position {
   customExpr?: string;
   queryId: string;
   drill: string;
+  visualization?:import("./visualization-config").VisualizationPin;
 }
 export interface Board {
   id: string;
