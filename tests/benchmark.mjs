@@ -136,3 +136,24 @@ export async function runVisualizationBenchmarks(page,base,commit){
     console.log("VIZ_BENCHMARK",JSON.stringify({rows,queryMs,svgAfterRowsMs:Math.round(rendered-rowsVisible),firstChartMs:Math.round(rendered-start),interactionMs}));
   }
 }
+
+export async function runDashboardBenchmarks(page,base,commit){
+  for(const rows of [10000,100000,1000000]){
+    await page.goto(base+"/workspace/import-data");
+    await page.locator("input[type=file]").setInputFiles({name:"dash-benchmark-"+rows+".csv",mimeType:"text/csv",buffer:buildSyntheticCsv(rows)});
+    await commit();
+    const start=performance.now();
+    await page.goto(base+"/workspace/dashboard-builder");
+    await page.getByRole("button",{name:"Apply template",exact:true}).click();
+    await page.locator(".ws-kpi").first().waitFor({timeout:40000});
+    await page.locator(".ws-widget svg").first().waitFor({timeout:40000});
+    const loadMs=Math.round(performance.now()-start);
+    const fStart=performance.now();
+    await page.getByLabel("Filter field",{exact:true}).selectOption("region");
+    await page.getByLabel("Equals",{exact:true}).fill("North");
+    await page.getByRole("button",{name:"Apply filter",exact:true}).click();
+    await page.waitForFunction(()=>Number(document.querySelector(".ws-kpi")?.textContent||"0")>0);
+    const filterMs=Math.round(performance.now()-fStart);
+    console.log("DASHBOARD_BENCHMARK",JSON.stringify({rows,loadMs,filterMs}));
+  }
+}

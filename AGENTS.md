@@ -68,6 +68,10 @@ Run `npm run test:import -- --module8-studio`, `--module8-workbench`, `--module8
 
 Run `npm run test:import -- --module9-core`, `--module9-charts`, `--module9-calculations`, `--module9-sources` and `--module9-recovery`. The `--bench9` fixture covers 10K, 100K and 1M rows. Keep strict Zod validation on imported configs/themes (`visualization-config.ts`), project-scoped DuckDB queries (`visualization-query.ts`), and versioned Dashboard Builder pins (`pinned-visualization.tsx`). See `docs/MODULE9.md`.
 
+## Module 10 handoff
+
+Run `npm run test:import -- --module10-core`, `--module10-advanced`, and `--bench10`. Keep strict Zod validation on imported dashboards & Brand Kits (`dashboard-schema.ts`), read-only DuckDB/Model queries (`dashboard-engine.ts`), clean JSON/PNG/PDF exports (`dashboard-export.ts`), and backwards-compatible `Dataset.boards` remapping (`backup.ts` / `catalog.ts`). See `docs/MODULE10.md`.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

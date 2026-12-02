@@ -51,6 +51,12 @@ try {
     await page.locator(".ws-answer,main [role=alert]").first().waitFor({timeout:90000});
     if(await page.locator("main [role=alert]").count())throw new Error(await page.locator("main [role=alert]").innerText());
     assert.match(await page.locator(".ws-answer").innerText(),/32/);console.log("Real local WebLLM returned the correct sample row count");
+  } else if (process.argv.includes("--module10-core")) {
+    await (await import("./module10-core.mjs")).verifyModule10Core(page,base,commit);
+  } else if (process.argv.includes("--module10-advanced")) {
+    await (await import("./module10-advanced.mjs")).verifyModule10Advanced(page,base,commit);
+  } else if (process.argv.includes("--bench10")) {
+    await (await import("./benchmark.mjs")).runDashboardBenchmarks(page,base,commit);
   } else if (process.argv.includes("--module9-calculations")) {
     await (await import("./module9-calculations.mjs")).verifyVizCalculations(page,base,commit);
   } else if (process.argv.includes("--bench9")) {
