@@ -16,9 +16,9 @@ The Studio route is `/workspace/data-visualization`. It uses the existing local 
 
 ## Verification summary & measured benchmarks
 
-- **Build & Audit**: `npm run lint` and `npm run build` passed (19 static/SSG outputs); `/workspace/data-visualization` and `/` returned HTTP `200` on `localhost:3000`. `npm audit --omit=dev` reported `0` runtime vulnerabilities (`npm audit` reported 1 critical dev-only advisory `cross-spawn@7.0.6` under `eslint@9.39.5`).
+- **Build & Audit**: `npm run lint` and `npm run build` passed (19 static/SSG outputs); `/workspace/data-visualization` and `/` returned HTTP `200` on `localhost:3000`. Updated `cross-spawn` to `7.1.2` under `eslint@9.39.5` via compatible lockfile update (`npm audit fix`, without `--force`); `npm audit` reported `0` vulnerabilities across all 465 packages.
 - **Offline Browser Suites (`external === []` with non-local network requests aborted)**:
-  - **Microsoft Edge**: `--module9-core`, `--module9-charts`, `--module9-calculations`, `--module9-sources`, `--module9-recovery`, `test:import`, `--bi`, `--delivery`, `--security`, and `--upgrade` all passed.
+  - **Microsoft Edge**: `--module9-core`, `--module9-charts` (including independent and linked Dashboard pins), `--module9-calculations`, `--module9-sources`, `--module9-recovery`, `--phase1-preview`, `--phase1-profiling`, `--phase1-operations`, `--phase1-workflow`, `--module7-core`, `--module7-business`, `--module7-model`, `--module7-statistics`, `--module7-advanced`, `--module7-techniques`, `--module8-studio`, `--module8-workbench`, `--module8-advanced`, `--module8-worker`, `test:import`, `--bi`, `--delivery`, `--security`, and `--upgrade` all passed.
   - **Playwright Chromium (`chromium-1248`)**: `--module9-core`, `--module9-charts`, `--module9-calculations`, `--module9-sources`, and `--module9-recovery` all passed.
   - **Visual inspection**: Verified desktop light and 390px dark mobile screenshots (`scrollWidth <= innerWidth`).
 - **Edge `--bench9` measurements (milliseconds)**:

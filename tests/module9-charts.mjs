@@ -110,5 +110,16 @@ export async function verifyVizCharts(page,base,commit){
   await page.getByRole("heading",{name:"Studio integration",exact:true}).waitFor();
   await page.getByRole("img",{name:/Column visualization/}).locator("svg").first().waitFor();
   await page.goto(base+route);
+  await button("Add to Dashboard").click();
+  await field("Link to saved visualization").check();
+  await button("Pin visualization").click();
+  await page.getByText(/Added to dashboard/).waitFor();
+  await button("Format").click();
+  await field("Chart title").fill("Linked edition");
+  await button("Save visualization").click();
+  await page.getByText("Draft saved locally.",{exact:true}).waitFor();
+  await page.goto(base+"/workspace/dashboard-builder");
+  await page.getByText("Linked edition",{exact:true}).waitFor();
+  await page.goto(base+route);
   console.log("24 visualization types, nine variants, drag-and-drop, conditional colors, overlays, strict import, six exports and Dashboard Builder passed");
 }
