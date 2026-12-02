@@ -51,6 +51,18 @@ try {
     await page.locator(".ws-answer,main [role=alert]").first().waitFor({timeout:90000});
     if(await page.locator("main [role=alert]").count())throw new Error(await page.locator("main [role=alert]").innerText());
     assert.match(await page.locator(".ws-answer").innerText(),/32/);console.log("Real local WebLLM returned the correct sample row count");
+  } else if (process.argv.includes("--module9-calculations")) {
+    await (await import("./module9-calculations.mjs")).verifyVizCalculations(page,base,commit);
+  } else if (process.argv.includes("--bench9")) {
+    await (await import("./benchmark.mjs")).runVisualizationBenchmarks(page,base,commit);
+  } else if (process.argv.includes("--module9-sources")) {
+    await (await import("./module9-sources.mjs")).verifyVizSources(page,base,commit);
+  } else if (process.argv.includes("--module9-recovery")) {
+    await (await import("./module9-recovery.mjs")).verifyVizRecovery(chromium,base,{ ...(executablePath ? { executablePath } : {}), ...(channel ? { channel } : {}), headless: true });
+  } else if (process.argv.includes("--module9-charts")) {
+    await (await import("./module9-charts.mjs")).verifyVizCharts(page,base,commit);
+  } else if (process.argv.includes("--module9-core")) {
+    await (await import("./module9-core.mjs")).verifyVizCore(page,base,commit);
   } else if (process.argv.includes("--module8-worker")) {
     await (await import("./module8-worker.mjs")).verifyStudioWorkerRecovery(page,base,commit);
   } else if (process.argv.includes("--module8-advanced")) {

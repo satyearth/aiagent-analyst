@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-function buildSyntheticCsv(rows) {
+export function buildSyntheticCsv(rows) {
   const lines = new Array(rows + 1);
   lines[0] = "id,region,product,sales,order_date";
   const regions = ["North", "South", "East", "West"];
@@ -114,4 +114,25 @@ export async function runStudioBenchmarks(page, base, commit) {
     }
   }
   return result;
+}
+
+export async function runVisualizationBenchmarks(page,base,commit){
+  for(const rows of [10000,100000,1000000]){
+    await page.goto(base+"/workspace/import-data");
+    await page.locator("input[type=file]").setInputFiles({name:"viz-benchmark-"+rows+".csv",mimeType:"text/csv",buffer:buildSyntheticCsv(rows)});
+    await commit();
+    const start=performance.now();
+    await page.goto(base+"/workspace/data-visualization");
+    const canvas=page.getByRole("region",{name:"Chart canvas",exact:true});
+    const status=canvas.getByText(/4 rows · .* ms local query/);
+    await status.waitFor({timeout:25000});
+    const queryMs=Number(/([\d.]+) ms/.exec(await status.innerText())?.[1]);
+    const rowsVisible=performance.now();
+    await canvas.getByRole("img",{name:/Bar visualization/}).locator("svg").first().waitFor();
+    const rendered=performance.now();
+    await page.getByRole("button",{name:"Chart data",exact:true}).click();
+    await canvas.getByRole("cell",{name:"North",exact:true}).waitFor();
+    const interactionMs=Math.round(performance.now()-rendered);
+    console.log("VIZ_BENCHMARK",JSON.stringify({rows,queryMs,svgAfterRowsMs:Math.round(rendered-rowsVisible),firstChartMs:Math.round(rendered-start),interactionMs}));
+  }
 }
