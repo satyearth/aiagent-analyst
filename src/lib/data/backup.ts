@@ -1,6 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { z } from "zod";
-import {librarySchema,visualizationPinSchema} from "./visualization-config";
+import {librarySchema} from "./visualization-config";
+import { BoardSchema, BrandThemeSchema } from "./dashboard-schema";
 import { exportProjectState, restoreProjectState, type Dataset, type Project } from "./catalog";
 
 const ColumnSchema = z.object({
@@ -60,39 +61,9 @@ const DatasetSchema = z.object({
   })).optional(),
   boards: z.object({
     active: z.string(),
-    items: z.array(z.object({
-      id: z.string(),
-      name: z.string(),
-      filters: z.array(z.object({
-        field: z.string(),
-        value: z.string(),
-        mode: z.enum(["equals", "from", "until","contains","at least","at most","missing"]),
-      })),
-      widgets: z.array(z.object({
-        id: z.string(),
-        title: z.string(),
-        mapping: z.object({
-          dimension: z.string(),
-          measure: z.string(),
-          second: z.string(),
-          aggregation: z.string(),
-          kind: z.string(),
-          sort: z.string(),
-        }),
-        color: z.string(),
-        labels: z.boolean(),
-        legend: z.boolean().optional(),
-        customExpr: z.string().optional(),
-        visualization:visualizationPinSchema.optional(),
-        queryId: z.string(),
-        drill: z.string(),
-        x: z.number(),
-        y: z.number(),
-        w: z.number(),
-        h: z.number(),
-      })),
-      measures: z.array(z.object({ id: z.string(), name: z.string(), expression: z.string() })).optional(),
-    })),
+    items: z.array(BoardSchema),
+    brandKits: z.array(BrandThemeSchema).max(20).optional(),
+    draft: BoardSchema.optional(),
   }).optional(),
   retailDemo: z.boolean().optional(),
   parentId: z.string().optional(),

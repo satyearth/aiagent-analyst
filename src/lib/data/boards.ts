@@ -2,7 +2,60 @@ import type { Dataset, SavedQuery } from "./catalog";
 import { aggregate, numeric, query, recommend, temporal, where, type Filter } from "./analytics";
 import { table } from "./engine";
 import { compileSelect } from "./select";
-import type { Board, Widget } from "./board-types";
+import type { Board, BoardPage, Widget } from "./board-types";
+
+export function getBoardPages(board: Board): BoardPage[] {
+  if (!board.pages?.length) {
+    return [{
+      id: board.activePageId || `${board.id}-page-1`,
+      name: "Page 1",
+      widgets: board.widgets,
+      filters: board.filters,
+      nestedFilters: board.nestedFilters,
+    }];
+  }
+  const pageWidgetIds = new Set(board.pages.flatMap(p => p.widgets.map(w => w.id)));
+  const externalPins = board.widgets.filter(w => !pageWidgetIds.has(w.id));
+  if (!externalPins.length) return board.pages;
+  const activeId = board.activePageId && board.pages.some(p => p.id === board.activePageId)
+    ? board.activePageId
+    : board.pages[0].id;
+  return board.pages.map(p => p.id === activeId ? { ...p, widgets: [...p.widgets, ...externalPins] } : p);
+}
+
+export function activeBoardPage(board: Board): BoardPage {
+  const pages = getBoardPages(board);
+  return pages.find(p => p.id === board.activePageId) ?? pages[0];
+}
+
+export function withActivePage(board: Board, updater: (page: BoardPage) => BoardPage): Board {
+  const pages = getBoardPages(board);
+  const active = pages.find(p => p.id === board.activePageId) ?? pages[0];
+  const nextPage = updater(active);
+  const nextPages = pages.map(p => p.id === active.id ? nextPage : p);
+  return {
+    ...board,
+    activePageId: nextPage.id,
+    pages: nextPages,
+    widgets: nextPage.widgets,
+    filters: nextPage.filters,
+    nestedFilters: nextPage.nestedFilters,
+    updatedAt: Date.now(),
+  };
+}
+
+export function selectBoardPage(board: Board, pageId: string): Board {
+  const pages = getBoardPages(board);
+  const target = pages.find(p => p.id === pageId) ?? pages[0];
+  return {
+    ...board,
+    activePageId: target.id,
+    pages,
+    widgets: target.widgets,
+    filters: target.filters,
+    nestedFilters: target.nestedFilters,
+  };
+}
 
 export function newWidget(data: Dataset, position: number): Widget {
   return {

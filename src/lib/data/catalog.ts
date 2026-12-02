@@ -85,12 +85,44 @@ function remapStep(step:PipelineStep, ids:Map<string,string>):PipelineStep {
   }
   return {...step,datasetId:ids.get(step.datasetId)??"",dependsOn:step.dependsOn?.flatMap(k=>ids.get(k)??[]),params:mappedParams(step.params)};
 }
+function remapWidget(widget:import("./board-types").Widget,ids:Map<string,string>,versions:Versions,projectId:string){
+  const viz=widget.visualization;
+  const mappedModel=widget.modelDimensionId?ids.get(widget.modelDimensionId)??widget.modelDimensionId:undefined;
+  const nestedFilters=widget.nestedFilters?remapVizFilters(widget.nestedFilters,ids):undefined;
+  return {
+    ...widget,
+    modelDimensionId:mappedModel,
+    nestedFilters,
+    visualization:viz?{...viz,config:remapVisualization(viz.config,ids,versions),filters:remapVizFilters(viz.filters,ids),projectId}:undefined,
+  };
+}
 function remapDataset(d:Dataset,ids:Map<string,string>,versions:Versions,projectId:string){
-  const boards=d.boards&&{...d.boards,items:d.boards.items.map(board=>({...board,widgets:board.widgets.map(widget=>{
-    const viz=widget.visualization;
-    if(!viz)return widget;
-    return {...widget,visualization:{...viz,config:remapVisualization(viz.config,ids,versions),filters:remapVizFilters(viz.filters,ids),projectId}};
-  })}))};
+  const boards=d.boards&&{
+    ...d.boards,
+    items:d.boards.items.map(board=>({
+      ...board,
+      widgets:board.widgets.map(w=>remapWidget(w,ids,versions,projectId)),
+      nestedFilters:board.nestedFilters?remapVizFilters(board.nestedFilters,ids):undefined,
+      pages:board.pages?.map(page=>({
+        ...page,
+        widgets:page.widgets.map(w=>remapWidget(w,ids,versions,projectId)),
+        nestedFilters:page.nestedFilters?remapVizFilters(page.nestedFilters,ids):undefined,
+      })),
+      bookmarks:board.bookmarks?.map(bm=>({
+        ...bm,
+        nestedFilters:bm.nestedFilters?remapVizFilters(bm.nestedFilters,ids):undefined,
+      })),
+      snapshots:board.snapshots?.map(snap=>({
+        ...snap,
+        sourceDatasetId:ids.get(snap.sourceDatasetId)??snap.sourceDatasetId,
+        sourceVersion:versions.get(snap.sourceDatasetId)?.after??snap.sourceVersion,
+      })),
+      sourceDeps:board.sourceDeps?.map(dep=>({
+        datasetId:ids.get(dep.datasetId)??dep.datasetId,
+        version:versions.get(dep.datasetId)?.after??dep.version,
+      })),
+    })),
+  };
   const remapViews=(views:import("./studio-sql").StudioView[]|undefined)=>views?.map(v=>({...v,dependencies:remapDependencies(v.dependencies,ids,versions)??[]}));
   const queries=d.queries&&{...d.queries,saved:d.queries.saved.map(query=>({...query,dependencies:remapDependencies(query.dependencies,ids,versions)})),studioViews:remapViews(d.queries.studioViews)};
   const studioSource=d.studioSource&&{...d.studioSource,active:ids.get(d.studioSource.active)??d.studioSource.active,
