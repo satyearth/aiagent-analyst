@@ -69,6 +69,8 @@ export interface Project {
   assistantConversations?: import("./assistant-schema").AssistantThread[];
   assistantActiveThreads?: Record<string, string>;
   assistantPreferences?: import("./assistant-schema").AssistantPreferences;
+  reportBrandKits?: import("./board-types").BrandTheme[];
+  reportDrafts?: Record<string, Report>;
 }
 const home = "local-workspace";
 interface Catalog extends DBSchema {
@@ -130,7 +132,11 @@ function remapDataset(d:Dataset,ids:Map<string,string>,versions:Versions,project
   const queries=d.queries&&{...d.queries,saved:d.queries.saved.map(query=>({...query,dependencies:remapDependencies(query.dependencies,ids,versions)})),studioViews:remapViews(d.queries.studioViews)};
   const studioSource=d.studioSource&&{...d.studioSource,active:ids.get(d.studioSource.active)??d.studioSource.active,
     dependencies:remapDependencies(d.studioSource.dependencies,ids,versions)??[],views:remapViews(d.studioSource.views)};
-  return {boards,queries,studioSource,parentId:d.parentId&&ids.get(d.parentId),rootOriginalId:d.rootOriginalId&&ids.get(d.rootOriginalId),
+  const reports=d.reports?.map(rep=>({
+    ...rep,
+    sourceDeps:rep.sourceDeps?.map(dep=>({datasetId:ids.get(dep.datasetId)??dep.datasetId,version:versions.get(dep.datasetId)?.after??dep.version})),
+  }));
+  return {boards,reports,queries,studioSource,parentId:d.parentId&&ids.get(d.parentId),rootOriginalId:d.rootOriginalId&&ids.get(d.rootOriginalId),
     dependsOn:d.dependsOn?.flatMap(k=>ids.get(k)??[]),transformStep:d.transformStep&&remapStep(d.transformStep,ids)};
 }
 function remapProject(p:Project,ids:Map<string,string>,versions:Versions):Partial<Project>{
@@ -142,6 +148,8 @@ function remapProject(p:Project,ids:Map<string,string>,versions:Versions):Partia
     assistantConversations:p.assistantConversations?.flatMap(t=>ids.has(t.datasetId)?[{...t,datasetId:ids.get(t.datasetId)!}]:[]),
     assistantActiveThreads:p.assistantActiveThreads&&mapKeys(p.assistantActiveThreads),
     assistantPreferences:p.assistantPreferences,
+    reportBrandKits:p.reportBrandKits,
+    reportDrafts:p.reportDrafts&&Object.fromEntries(Object.entries(p.reportDrafts).flatMap(([k,rep])=>ids.has(k)?[[ids.get(k)!,{...rep,sourceDeps:rep.sourceDeps?.map(dep=>({datasetId:ids.get(dep.datasetId)??dep.datasetId,version:versions.get(dep.datasetId)?.after??dep.version}))}]]:[])),
     importHistory:p.importHistory?.flatMap(h=>ids.has(h.datasetId)?[{...h,datasetId:ids.get(h.datasetId)!}]:[]),
     pipelines:p.pipelines?.map(r=>({...r,rootDatasetIds:r.rootDatasetIds.flatMap(k=>ids.get(k)??[]),targetDatasetId:ids.get(r.targetDatasetId)??"",steps:r.steps.map(s=>remapStep(s,ids))})),
     model:model&&{positions:mapKeys(model.positions),roles:mapKeys(model.roles),
