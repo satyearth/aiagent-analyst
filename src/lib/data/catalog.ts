@@ -66,6 +66,9 @@ export interface Project {
   pipelines?: PipelineDefinition[];
   model?: DataModel;
   visualizations?:import("./visualization-config").VizLibrary;
+  assistantConversations?: import("./assistant-schema").AssistantThread[];
+  assistantActiveThreads?: Record<string, string>;
+  assistantPreferences?: import("./assistant-schema").AssistantPreferences;
 }
 const home = "local-workspace";
 interface Catalog extends DBSchema {
@@ -136,6 +139,9 @@ function remapProject(p:Project,ids:Map<string,string>,versions:Versions):Partia
   return {
     importTemplates:p.importTemplates,cleaningRecipes:p.cleaningRecipes,
     visualizations:p.visualizations&&remapVizLibrary(p.visualizations,ids,versions),
+    assistantConversations:p.assistantConversations?.flatMap(t=>ids.has(t.datasetId)?[{...t,datasetId:ids.get(t.datasetId)!}]:[]),
+    assistantActiveThreads:p.assistantActiveThreads&&mapKeys(p.assistantActiveThreads),
+    assistantPreferences:p.assistantPreferences,
     importHistory:p.importHistory?.flatMap(h=>ids.has(h.datasetId)?[{...h,datasetId:ids.get(h.datasetId)!}]:[]),
     pipelines:p.pipelines?.map(r=>({...r,rootDatasetIds:r.rootDatasetIds.flatMap(k=>ids.get(k)??[]),targetDatasetId:ids.get(r.targetDatasetId)??"",steps:r.steps.map(s=>remapStep(s,ids))})),
     model:model&&{positions:mapKeys(model.positions),roles:mapKeys(model.roles),

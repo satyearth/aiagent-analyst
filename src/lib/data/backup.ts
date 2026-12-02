@@ -2,6 +2,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { z } from "zod";
 import {librarySchema} from "./visualization-config";
 import { BoardSchema, BrandThemeSchema } from "./dashboard-schema";
+import { AssistantMessageSchema, AssistantPreferencesSchema, AssistantThreadSchema } from "./assistant-schema";
 import { exportProjectState, restoreProjectState, type Dataset, type Project } from "./catalog";
 
 const ColumnSchema = z.object({
@@ -39,26 +40,7 @@ const DatasetSchema = z.object({
       labels: z.boolean().optional(),
     })),
   })).optional(),
-  conversation: z.array(z.object({
-    id: z.string(),
-    question: z.string(),
-    mode: z.string(),
-    answer: z.string(),
-    sql: z.string().optional(),
-    result: z.object({
-      columns: z.array(z.string()),
-      rows: z.array(z.array(z.string().nullable())),
-    }).optional(),
-    mapping: z.object({
-      dimension: z.string(),
-      measure: z.string(),
-      second: z.string(),
-      aggregation: z.string(),
-      kind: z.string(),
-      sort: z.string(),
-    }).optional(),
-    cleaning: z.boolean().optional(),
-  })).optional(),
+  conversation: z.array(AssistantMessageSchema).optional(),
   boards: z.object({
     active: z.string(),
     items: z.array(BoardSchema),
@@ -88,6 +70,9 @@ const BackupManifestSchema = z.object({
     opened: z.number(),
     active: z.string().optional(),
     visualizations:librarySchema.optional(),
+    assistantConversations: z.array(AssistantThreadSchema).max(100).optional(),
+    assistantActiveThreads: z.record(z.string(), z.string()).optional(),
+    assistantPreferences: AssistantPreferencesSchema.optional(),
   }).passthrough(),
   datasets: z.array(DatasetSchema),
   files: z.record(z.string(), z.object({
