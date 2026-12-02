@@ -1,0 +1,100 @@
+.rp-shell {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.rp-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.rp-pages-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface, var(--card));
+}
+
+.rp-drawer {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface, var(--card));
+}
+
+.rp-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.rp-list-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.rp-section-half {
+  grid-column: span 1;
+}
+
+.rp-section-full {
+  grid-column: 1 / -1;
+}
+
+.rp-cover {
+  border-left: 4px solid var(--accent, #5148c3);
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: var(--tint);
+}
+
+.rp-divider {
+  border: 0;
+  border-top: 2px solid var(--line);
+  margin: 8px 0;
+}
+
+.rp-page-break {
+  border: 1px dashed var(--line);
+  padding: 6px 10px;
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--soft);
+}
+
+.rp-page-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: var(--soft);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 8px;
+}
+
+@media print {
+  .rp-page-break {
+    border: 0;
+    padding: 0;
+    color: transparent;
+    break-after: page;
+    page-break-after: always;
+  }
+}

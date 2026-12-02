@@ -26,7 +26,7 @@ import { techniqueConfigurations } from "@/lib/data/module7-techniques";
 import { chartKinds, charts, type VizFilter } from "@/lib/data/visualization-config";
 import { VisualizationFilters } from "./visualization-fields";
 
-const BUILTIN_BRAND_THEMES: BrandTheme[] = [
+export const BUILTIN_BRAND_THEMES: BrandTheme[] = [
   { id: "cleanlytics", name: "Cleanlytics Adaptive", palette: ["#625acb", "#168080", "#d27737", "#ac498a", "#356abd", "#728931"], font: "inherit", radius: 10 },
   { id: "executive", name: "Executive Slate", palette: ["#26527f", "#16775d", "#b9771f", "#536d95", "#7b5784", "#676f7c"], font: "sans-serif", radius: 8 },
   { id: "dark-slate", name: "Dark Midnight", palette: ["#a79cff", "#59d4c3", "#ffae69", "#ec91c4", "#75bbff", "#bddb75"], background: "#111625", surface: "#1a2136", text: "#f1f2fb", font: "sans-serif", radius: 10 },
