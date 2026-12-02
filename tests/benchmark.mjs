@@ -157,3 +157,24 @@ export async function runDashboardBenchmarks(page,base,commit){
     console.log("DASHBOARD_BENCHMARK",JSON.stringify({rows,loadMs,filterMs}));
   }
 }
+
+export async function runReportBenchmarks(page,base,commit){
+  for(const rows of [10000,100000,1000000]){
+    await page.goto(base+"/workspace/import-data");
+    await page.locator("input[type=file]").setInputFiles({name:"report-bench-"+rows+".csv",mimeType:"text/csv",buffer:buildSyntheticCsv(rows)});
+    await commit();
+    const start=performance.now();
+    await page.goto(base+"/workspace/reports");
+    await page.getByRole("button",{name:"Templates & Auto",exact:true}).click();
+    await page.getByRole("button",{name:"Auto Executive Summary",exact:true}).click();
+    await page.getByText(/Preview ready:/).waitFor({timeout:45000});
+    await page.getByRole("button",{name:"Apply generated report",exact:true}).click();
+    await page.locator(".ws-report svg").first().waitFor({timeout:45000});
+    const genMs=Math.round(performance.now()-start);
+    const pdfStart=performance.now();
+    const [pdfDl]=await Promise.all([page.waitForEvent("download"),page.getByRole("button",{name:"Download PDF",exact:true}).click()]);
+    await pdfDl.path();
+    const pdfMs=Math.round(performance.now()-pdfStart);
+    console.log("REPORT_BENCHMARK",JSON.stringify({rows,genMs,pdfMs}));
+  }
+}

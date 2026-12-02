@@ -76,6 +76,10 @@ Run `npm run test:import -- --module10-core`, `--module10-advanced`, and `--benc
 
 Run `npm run test:import -- --module11-core`, `--module11-analytics`, and `--module11-safety`. Keep untrusted schema/cell sanitization & Zod validation (`assistant-schema.ts`), read-only DuckDB SQL + explicit confirmation for cleaning snapshots/measures/dashboards (`assistant.ts`, `assistant.tsx`), WebLLM worker graceful GPU fallback (`model.worker.ts`), and conversation remapping (`catalog.ts`, `backup.ts`). See `docs/MODULE11.md`.
 
+## Module 12 handoff
+
+Run `npm run test:import -- --module12-core`, `--module12-templates`, `--module12-exports`, and `--bench12`. Keep strict Zod validation on portable reports (`report-schema.ts`), multi-page & PDF/XLSX/PNG exports (`pdf.ts`, `xlsx.ts`, `report-export.ts`), CSV formula-injection neutralization (`export.ts`), and report/brand-kit remapping (`catalog.ts`, `backup.ts`). See `docs/MODULE12.md`.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
