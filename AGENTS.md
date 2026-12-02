@@ -64,6 +64,10 @@ Run the `--module7-core`, `--module7-business`, `--module7-model`, `--module7-st
 
 Run `npm run test:import -- --module8-studio`, `--module8-workbench`, `--module8-advanced` and `--module8-worker`. The `--bench8` fixture covers 10K, 100K and 1M rows. Keep advanced queries behind the project-scoped DuckDB tree validator and preserve the smaller shared SELECT compiler used by other modules. See `docs/MODULE8.md`.
 
+## Module 9 handoff
+
+Run `npm run test:import -- --module9-core`, `--module9-charts`, `--module9-calculations`, `--module9-sources` and `--module9-recovery`. The `--bench9` fixture covers 10K, 100K and 1M rows. Keep strict Zod validation on imported configs/themes (`visualization-config.ts`), project-scoped DuckDB queries (`visualization-query.ts`), and versioned Dashboard Builder pins (`pinned-visualization.tsx`). See `docs/MODULE9.md`.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
