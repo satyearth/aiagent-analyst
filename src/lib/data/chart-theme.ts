@@ -1,11 +1,16 @@
 import type { EChartsOption } from "echarts";
 
-export const chartFont = '"Inter", "Segoe UI", system-ui, sans-serif';
-export const chartPalette = ["#2864cb", "#16847b", "#b56b24", "#8a55b6", "#b34269", "#657b2a"];
-const darkChartPalette = ["#79aaff", "#58c4b8", "#e3a162", "#bb96e0", "#ec87aa", "#abc66d"];
+export const chartFont = 'var(--font-sans), "Geist", system-ui, -apple-system, sans-serif';
+export const chartPalette = ["#5b92dd", "#ff4700", "#47a8a2", "#9179d6", "#dca84f", "#12b76a"];
+const darkChartPalette = ["#6ea1e5", "#ff6830", "#5cc1ba", "#a38ce0", "#e5b869", "#32d583"];
 
 export const paperChart = {
-  text: "#20252e", muted: "#596375", line: "#dce1e8", surface: "#ffffff", tint: "#eaf1fe", palette: chartPalette,
+  text: "#141414",
+  muted: "#78716a",
+  line: "#e7e5e1",
+  surface: "#ffffff",
+  tint: "#f5f4f2",
+  palette: chartPalette,
 };
 export type ChartTheme = typeof paperChart;
 
@@ -13,13 +18,18 @@ export function workspaceChart(element: HTMLElement): ChartTheme {
   const styles = getComputedStyle(element);
   const tile = element.closest<HTMLElement>(".ws-widget");
   const customText = tile?.style.color || styles.getPropertyValue("--db-text").trim();
+  const isDark = Boolean(element.closest('.ws[data-dark="true"]'));
   return {
     text: customText || styles.getPropertyValue("--text").trim() || paperChart.text,
     muted: customText || styles.getPropertyValue("--soft").trim() || paperChart.muted,
     line: styles.getPropertyValue("--line").trim() || paperChart.line,
-    surface: tile?.style.backgroundColor || styles.getPropertyValue("--db-surface").trim() || styles.getPropertyValue("--surface").trim() || paperChart.surface,
+    surface:
+      tile?.style.backgroundColor ||
+      styles.getPropertyValue("--db-surface").trim() ||
+      styles.getPropertyValue("--surface").trim() ||
+      paperChart.surface,
     tint: styles.getPropertyValue("--tint").trim() || paperChart.tint,
-    palette: element.closest('.ws[data-dark="true"]') ? darkChartPalette : chartPalette,
+    palette: isDark ? darkChartPalette : chartPalette,
   };
 }
 
@@ -33,30 +43,48 @@ export function chartNumber(value: number) {
 }
 
 export function chartChrome(theme: ChartTheme): Pick<EChartsOption, "animation" | "color" | "textStyle"> {
-  return { animation: false, color: [...theme.palette], textStyle: { color: theme.text, fontFamily: chartFont, fontSize: 12 } };
+  return {
+    animation: false,
+    color: [...theme.palette],
+    textStyle: { color: theme.text, fontFamily: chartFont, fontSize: 12 },
+  };
 }
 
 export function chartTooltip(theme: ChartTheme) {
   return {
-    renderMode: "richText" as const, confine: true, backgroundColor: theme.surface, borderColor: theme.line,
-    borderWidth: 1, padding: [7, 10], textStyle: { color: theme.text, fontFamily: chartFont, fontSize: 12 },
+    renderMode: "richText" as const,
+    confine: true,
+    backgroundColor: theme.surface,
+    borderColor: theme.line,
+    borderWidth: 1,
+    padding: [8, 12],
+    textStyle: { color: theme.text, fontFamily: chartFont, fontSize: 12 },
     axisPointer: { lineStyle: { color: theme.muted, type: "dashed" as const } },
   };
 }
 
 export function chartLegend(theme: ChartTheme) {
   return {
-    type: "scroll" as const, bottom: 3, itemWidth: 11, itemHeight: 7, itemGap: 12,
-    textStyle: { color: theme.text, fontSize: 11 }, pageTextStyle: { color: theme.text },
-    pageIconColor: theme.muted, pageIconInactiveColor: theme.line, inactiveColor: theme.muted,
+    type: "scroll" as const,
+    bottom: 2,
+    icon: "circle" as const,
+    itemWidth: 8,
+    itemHeight: 8,
+    itemGap: 14,
+    textStyle: { color: theme.muted, fontSize: 11, fontFamily: chartFont },
+    pageTextStyle: { color: theme.text },
+    pageIconColor: theme.muted,
+    pageIconInactiveColor: theme.line,
+    inactiveColor: theme.muted,
   };
 }
 
 export function chartAxis(theme: ChartTheme, category = false) {
   return {
-    nameTextStyle: { color: theme.muted, fontSize: 11 },
-    axisTick: { show: false }, axisLine: { show: category, lineStyle: { color: theme.line } },
-    axisLabel: { color: theme.muted, fontSize: 11, hideOverlap: true, margin: 8 },
-    splitLine: { show: !category, lineStyle: { color: theme.line } },
+    nameTextStyle: { color: theme.muted, fontSize: 11, fontFamily: chartFont },
+    axisTick: { show: false },
+    axisLine: { show: false },
+    axisLabel: { color: theme.muted, fontSize: 11, fontFamily: chartFont, hideOverlap: true, margin: 10 },
+    splitLine: { show: !category, lineStyle: { color: theme.line, type: "dashed" as const } },
   };
 }

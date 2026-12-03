@@ -1,18 +1,46 @@
-const paths = {
-  clean: "M3 6h18M3 12h18M3 18h18M8 3v6m8 0v6m-6 0v6",
-  dashboard: "M3 3h7v8H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 15h7v6H3z",
-  ai: "m12 3 2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z",
-  shield: "M12 2.5 20 6v6c0 5-4 8-8 10-4-2-8-5-8-10V6z M8.5 12l2.5 2.5 4.5-5",
-  lock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3",
-  calendar: "M3 5h18v16H3zM7 3v4m10-4v4M3 10h18",
-} as const;
+const paths: Record<string, string[]> = {
+  clean: [
+    "M4 6h16",
+    "M4 12h16",
+    "M4 18h16",
+    "M8 4v4",
+    "M15 10v4",
+    "M10 16v4",
+  ],
+  dashboard: [
+    "M4 4h6v7H4z",
+    "M14 4h6v5h-6z",
+    "M14 13h6v7h-6z",
+    "M4 15h6v5H4z",
+  ],
+  ai: [
+    "M12 3l2.1 5.9L20 11l-5.9 2.1L12 19l-2.1-5.9L4 11l5.9-2.1z",
+    "M19 3v3",
+    "M17.5 4.5h3",
+  ],
+  shield: [
+    "M12 3l7.5 3v5.5c0 4.8-3.4 8-7.5 9.5-4.1-1.5-7.5-4.7-7.5-9.5V6z",
+    "M9 12l2 2 4-4",
+  ],
+  lock: [
+    "M5 11h14v9H5z",
+    "M8 11V7.5a4 4 0 0 1 8 0V11",
+    "M12 15v2",
+  ],
+  calendar: [
+    "M4 5h16v15H4z",
+    "M8 3v4",
+    "M16 3v4",
+    "M4 10h16",
+  ],
+};
 
-export type IconName = keyof typeof paths;
+export type IconName = "clean" | "dashboard" | "ai" | "shield" | "lock" | "calendar";
 
 export function Icon({ name }: { name: IconName }) {
   return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={paths[name]} />
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {(paths[name] ?? []).map((d, i) => <path key={i} d={d} />)}
     </svg>
   );
 }

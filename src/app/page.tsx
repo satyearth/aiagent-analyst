@@ -13,13 +13,14 @@ export default function Home() {
       <main id="main">
         <section className="shell hero">
           <div className="hero-copy">
+            <span className="hero-kicker"><i aria-hidden="true" />100% browser-local BI engine</span>
             <h1>Analyze data on <em>your device.</em></h1>
             <p className="intro">Clean, profile, query, and build Power BI-grade dashboards right in your browser. Zero cloud uploads, zero API keys, and zero telemetry.</p>
             <div className="cta-row">
               <Link className="button primary" href="/workspace">Start Analyzing</Link>
               <Link className="button secondary" href="/workspace/import-data">Import Local File</Link>
             </div>
-            <dl className="format-strip"><div><dt>Import</dt><dd>CSV, Excel (.xlsx), JSON, Parquet</dd></div><div><dt>Export &amp; backup</dt><dd>PDF reports and .zip project archives</dd></div></dl>
+            <dl className="format-strip"><div><dt>Import formats</dt><dd>CSV, Excel (.xlsx), ODS, JSON, Parquet</dd></div><div><dt>Export &amp; portability</dt><dd>Multi-page PDF, XLSX &amp; .zip archives</dd></div></dl>
           </div>
           <div className="preview-field"><DashboardPreview /></div>
         </section>

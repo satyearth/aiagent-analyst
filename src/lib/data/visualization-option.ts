@@ -188,9 +188,9 @@ export function visualizationOption(input:VizResult,config:Visualization,theme:C
     if(s?.log&&(type!=="value"||!axisValues.length||axisValues.some(v=>v<=0)||(s.min??1)<=0||(s.max??1)<=0))throw new Error("A logarithmic scale requires strictly positive values and bounds.");
     const axisChrome=chartAxis(chartStyle,type==="category");
     return {...axisChrome,type:s?.log?"log":type,show:s?.show??true,data:items,name:s?.title??name,nameLocation:"middle",
-      nameGap:axis==="x"?35:32,min:s?.min,max:s?.max,interval:s?.interval,inverse:s?.inverse,
-      axisLabel:{...axisChrome.axisLabel,rotate:s?.rotation??0,formatter:type==="value"?fmt:dateLabels,overflow:"truncate",width:type==="category"?95:undefined},
-      splitLine:{show:s?.grid??type==="value",lineStyle:{color:s?.gridColor??chartStyle.line,type:s?.gridStyle}}};
+      nameGap:axis==="x"?34:(type==="category"?70:46),min:s?.min,max:s?.max,interval:s?.interval,inverse:s?.inverse,
+      axisLabel:{...axisChrome.axisLabel,rotate:s?.rotation??0,formatter:type==="value"?fmt:dateLabels,overflow:"truncate",width:type==="category"?(axis==="y"?60:95):undefined},
+      splitLine:{show:s?.grid??type==="value",lineStyle:{color:s?.gridColor??chartStyle.line,type:s?.gridStyle??"dashed"}}};
   };
   let series:Payload[]=[], visualMap:Payload|undefined,radar:Payload|undefined,grid:Payload|Payload[]|undefined, zoom:Payload[]|undefined,brush:Payload|undefined;
   const baseGrid={left:style.legend&&legendPos==="left"?75:30,right:style.legend&&legendPos==="right"?75:29,top:(style.margin??0)+(style.legend&&legendPos==="top"?36:18),bottom:(style.margin??0)+(style.legend&&legendPos==="bottom"?56:35),containLabel:true};
@@ -203,7 +203,8 @@ export function visualizationOption(input:VizResult,config:Visualization,theme:C
   };
   switch(kind){
     case "pie":case "donut":
-      series=[{type:"pie",name:columns[value]?.name,center:[legendPos==="left"&&style.legend?"60%":legendPos==="right"&&style.legend?"40%":"50%",legendPos==="bottom"&&style.legend?"46%":legendPos==="top"&&style.legend?"55%":"50%"],radius:kind==="donut"?[(style.inner??46)+"%","72%"]:"72%",
+      series=[{type:"pie",name:columns[value]?.name,center:[legendPos==="left"&&style.legend?"60%":legendPos==="right"&&style.legend?"40%":"50%",legendPos==="bottom"&&style.legend?"46%":legendPos==="top"&&style.legend?"55%":"50%"],radius:kind==="donut"?[(style.inner??50)+"%","76%"]:"76%",
+        padAngle:rows.length>1?3:0,itemStyle:{borderRadius:6},
         data:rows.flatMap((r,i)=>numericCell(r[value])===null?[]:[colored(r,i)]),label:dataLabel,stillShowZeroSum:false,avoidLabelOverlap:true}];break;
     case "treemap":{
       const nodes=new Map<string,Payload[]>();
@@ -361,10 +362,11 @@ export function visualizationOption(input:VizResult,config:Visualization,theme:C
         for(const [paneIndex,pane] of panes.entries())for(const [groupIndex,group] of groups.entries())for(const [measureIndex,col] of valueColumns.entries()){
           const name=[pane,group,valueColumns.length>1||!group?columns[col].name:""].filter(Boolean).join(" / ");
           series.push({name,type:line?"line":"bar",xAxisIndex:paneIndex,yAxisIndex:paneIndex,
-            stack:stacked?"values":undefined, smooth:style.variant==="smooth",step:style.variant==="step"?"middle":undefined,
-            symbol:style.marker,symbolSize:style.markerSize??6,showSymbol:!spark&&cats.length<=80,
-            barWidth:style.width,barCategoryGap:style.gap===undefined?undefined:style.gap+"%",areaStyle:kind==="area"?{opacity:style.opacity??.24}:undefined,
-            lineStyle:{width:style.width??2,type:style.lineStyle??"solid"},label:dataLabel,labelLayout:{hideOverlap:true},
+            stack:stacked?"values":undefined, smooth:style.variant==="smooth"?0.4:style.variant==="step"?false:line?0.35:false,step:style.variant==="step"?"middle":undefined,
+            symbol:style.marker??"circle",symbolSize:style.markerSize??6,showSymbol:!spark&&cats.length<=32,
+            barWidth:style.width,barMaxWidth:46,barCategoryGap:style.gap===undefined?undefined:style.gap+"%",areaStyle:kind==="area"?{opacity:style.opacity??.18}:undefined,
+            itemStyle:!line&&!stacked?{borderRadius:horizontal?[3,6,6,3]:[6,6,3,3]}:undefined,
+            lineStyle:{width:style.width??2.2,type:style.lineStyle??"solid"},label:dataLabel,labelLayout:{hideOverlap:true},
             data:cats.map(label=>{
               const item=grouped.get(JSON.stringify([pane,group,label]));if(!item)return null;
               const n=numericCell(item.r[col]),denominator=totals.get(JSON.stringify([pane,label]));
