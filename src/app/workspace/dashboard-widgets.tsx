@@ -308,7 +308,7 @@ export function DashboardWidgetBody({
           )}
           {points && (
             <svg viewBox="0 0 180 40" style={{ width: "100%", height: 38 }} aria-label="KPI trend sparkline">
-              <polyline fill="none" stroke={w.color || "#625acb"} strokeWidth="2.5" points={points} />
+              <polyline fill="none" stroke={w.color || board.theme?.palette?.[0] || "#5b92dd"} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" points={points} />
             </svg>
           )}
         </div>

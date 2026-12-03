@@ -26,7 +26,10 @@ export function suggested(data:Dataset){
 export function VisualizationStudio(){
   const {project,datasets,active,ready}=useDatasets();
   if(!ready)return <LoadingState>Opening Visualization Studio…</LoadingState>;
-  if(!project||!active)return <><h1>Visualization Studio</h1><ImportState module="data-visualization" message="Import data to build your first chart." action="Import data" /></>;
+  if(!project||!active)return <>
+    <header className="ws-page-head"><div><h1>Visualization Studio</h1><p>Design 24 local interactive ECharts types, custom palettes, statistical overlays, and reusable themes.</p></div></header>
+    <ImportState module="data-visualization" message="Import data to build your first chart." action="Import data" />
+  </>;
   return <Studio key={project.id} project={project} datasets={datasets} active={active}/>;
 }
 

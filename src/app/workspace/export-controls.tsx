@@ -65,33 +65,37 @@ export function ExportControls({
   }
 
   return (
-    <fieldset className="ws-export ws-no-print">
-      <legend>{statement ? "Export query result" : "Export dataset view"}</legend>
-      <select
-        aria-label="Export format"
-        value={format}
-        onChange={e => setFormat(e.target.value as typeof format)}
-      >
-        {["csv", "tsv", "xlsx", "json", "parquet"].map(f => (
-          <option key={f} value={f}>{f.toUpperCase()}</option>
-        ))}
-      </select>
-      <button className="ws-tool" disabled={!!status} onClick={() => void run()}>
-        Download data
-      </button>
-      {status && (
-        <>
-          <span role="status">{status}</span>
-          <button onClick={() => ref.current?.abort()}>Cancel export</button>
-        </>
-      )}
-      {error && <span role="alert">{error}</span>}
-      <details style={{ width: "100%", margin: "4px 0 0" }}>
+    <section className="ws-export ws-no-print" aria-label={statement ? "Export query result" : "Export dataset view"}>
+      <div className="ws-export-bar">
+        <span className="ws-export-title">{statement ? "Export query result" : "Export dataset view"}</span>
+        <div className="ws-export-actions">
+          <select
+            aria-label="Export format"
+            value={format}
+            onChange={e => setFormat(e.target.value as typeof format)}
+          >
+            {["csv", "tsv", "xlsx", "json", "parquet"].map(f => (
+              <option key={f} value={f}>{f.toUpperCase()}</option>
+            ))}
+          </select>
+          <button className="ws-tool" disabled={!!status} onClick={() => void run()}>
+            Download data
+          </button>
+          {status && (
+            <>
+              <span className="ws-inline-status" role="status">{status}</span>
+              <button className="ws-tool" onClick={() => ref.current?.abort()}>Cancel export</button>
+            </>
+          )}
+        </div>
+      </div>
+      {error && <p className="ws-inline-error" role="alert">{error}</p>}
+      <details className="ws-export-options">
         <summary>Export options (columns, row range, custom filename · {data.rowCount.toLocaleString()} total rows)</summary>
-        <div style={{ display: "grid", gap: 6, paddingTop: 6 }}>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        <div className="ws-export-body">
+          <div className="ws-export-fields">
             <label>
-              Filename stem
+              <span>Filename stem</span>
               <input
                 aria-label="Export filename"
                 placeholder={data.name.replace(/\.[^.]+$/, "")}
@@ -100,19 +104,19 @@ export function ExportControls({
               />
             </label>
             <label>
-              Start row
+              <span>Start row</span>
               <input aria-label="Export start row" type="number" min={1} placeholder="1" value={startRow} onChange={e => setStartRow(e.target.value)} />
             </label>
             <label>
-              End row
+              <span>End row</span>
               <input aria-label="Export end row" type="number" min={1} placeholder={String(data.rowCount)} value={endRow} onChange={e => setEndRow(e.target.value)} />
             </label>
           </div>
           {!statement && (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-              <small>Columns ({selectedCols.length}/{data.columns.length}):</small>
+            <div className="ws-export-cols">
+              <small>Columns ({selectedCols.length}/{data.columns.length})</small>
               {data.columns.map(col => (
-                <label key={col.name} style={{ display: "inline-flex", gap: 4, padding: 0 }}>
+                <label key={col.name} className="ws-check-pill">
                   <input
                     type="checkbox"
                     checked={selectedCols.includes(col.name)}
@@ -129,6 +133,6 @@ export function ExportControls({
           )}
         </div>
       </details>
-    </fieldset>
+    </section>
   );
 }

@@ -54,7 +54,12 @@ export function Reports() {
   const { active } = useDatasets();
   return (
     <>
-      <h1>Reports</h1>
+      <header className="ws-page-head">
+        <div>
+          <h1>Reports</h1>
+          <p>Compile multi-page executive PDFs, Excel workbooks, charts, and auditable findings locally in your browser.</p>
+        </div>
+      </header>
       {active ? <Editor key={active.id} data={active} /> : <ImportState module="reports" message="Build a multi-page report with tables, charts and analysis from your data." action="Import a dataset to create reports" />}
     </>
   );
@@ -307,34 +312,39 @@ function Editor({ data }: { data: Dataset }) {
         fontFamily: report.theme?.font === "serif" ? "Georgia, serif" : report.theme?.font === "monospace" ? "monospace" : undefined,
       }}
     >
-      <fieldset className="ws-no-print" disabled={!!busy || !record}>
-        <legend>{data.name}</legend>
-        <label>
-          Saved reports
-          <select
-            value={saved.some(r => r.id === report.id) ? report.id : ""}
-            onChange={e => {
-              const r = saved.find(x => x.id === e.target.value);
-              if (r) open(r);
-            }}
-          >
-            <option value="">Draft</option>
-            {saved.map(r => (
-              <option key={r.id} value={r.id}>{r.title}</option>
-            ))}
-          </select>
-        </label>
-        <button onClick={() => open(freshReport(data))}>New report</button>
-        <button onClick={() => void save()}>Save report</button>
-        <button type="button" disabled={!undoStack.length} onClick={undo}>Undo</button>
-        <button type="button" disabled={!redoStack.length} onClick={redo}>Redo</button>
-        <button type="button" onClick={() => setDrawer(d => (d === "templates" ? "" : "templates"))}>Templates &amp; Auto</button>
-        <button type="button" onClick={() => setDrawer(d => (d === "library" ? "" : "library"))}>Library &amp; Versions</button>
-        <button onClick={() => setPreview(!preview)}>{preview ? "Edit report" : "Print preview"}</button>
-        <button onClick={() => void downloadPdf()}>Download PDF</button>
-        <button onClick={() => window.print()}>Print / Save PDF</button>
-        {dirty && <span className="ws-badge">Unsaved edits</span>}
-      </fieldset>
+      <div className="db-topbar ws-no-print" aria-label={`Report controls for ${data.name}`}>
+        <div className="db-group">
+          <span className="ws-badge">{data.name}</span>
+          <label style={{ fontSize: ".8rem" }}>
+            Saved reports
+            <select
+              disabled={!!busy || !record}
+              value={saved.some(r => r.id === report.id) ? report.id : ""}
+              onChange={e => {
+                const r = saved.find(x => x.id === e.target.value);
+                if (r) open(r);
+              }}
+            >
+              <option value="">Draft</option>
+              {saved.map(r => (
+                <option key={r.id} value={r.id}>{r.title}</option>
+              ))}
+            </select>
+          </label>
+          <button className="ws-tool" disabled={!!busy || !record} onClick={() => open(freshReport(data))}>New report</button>
+          <button className="ws-primary" disabled={!!busy || !record} onClick={() => void save()}>Save report</button>
+          <button className="ws-tool" type="button" disabled={!!busy || !record || !undoStack.length} onClick={undo}>Undo</button>
+          <button className="ws-tool" type="button" disabled={!!busy || !record || !redoStack.length} onClick={redo}>Redo</button>
+        </div>
+        <div className="db-group">
+          <button className="ws-tool" type="button" disabled={!!busy || !record} onClick={() => setDrawer(d => (d === "templates" ? "" : "templates"))}>Templates &amp; Auto</button>
+          <button className="ws-tool" type="button" disabled={!!busy || !record} onClick={() => setDrawer(d => (d === "library" ? "" : "library"))}>Library &amp; Versions</button>
+          <button className="ws-tool" disabled={!!busy || !record} onClick={() => setPreview(!preview)}>{preview ? "Edit report" : "Print preview"}</button>
+          <button className="ws-primary" disabled={!!busy || !record} onClick={() => void downloadPdf()}>Download PDF</button>
+          <button className="ws-tool" disabled={!!busy || !record} onClick={() => window.print()}>Print / Save PDF</button>
+          {dirty && <span className="ws-badge ws-badge-warn">Unsaved edits</span>}
+        </div>
+      </div>
 
       {drawer === "library" && (
         <ReportLibraryDrawer

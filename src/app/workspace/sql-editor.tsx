@@ -28,8 +28,16 @@ const initial=initialSql;
 const timestamp=()=>Date.now();
 export function SqlEditor(){
   const {active,datasets,project}=useDatasets();
-  return <><h1>SQL Studio</h1>{active?<StudioTabs key={active.id+"::"+(active.storageKey??"")} data={active} datasets={datasets} project={project}/>:
-    <ImportState module="sql-editor" message="Open a dataset to browse its schema and run read-only SQL in DuckDB." action="Import a dataset to query" />}</>;
+  return <>
+    <header className="ws-page-head">
+      <div>
+        <h1>SQL Studio</h1>
+        <p>Write read-only DuckDB SQL, explore project schemas, manage parameterized tabs, and chart outputs.</p>
+      </div>
+    </header>
+    {active?<StudioTabs key={active.id+"::"+(active.storageKey??"")} data={active} datasets={datasets} project={project}/>:
+      <ImportState module="sql-editor" message="Open a dataset to browse its schema and run read-only SQL in DuckDB." action="Import a dataset to query" />}
+  </>;
 }
 
 function StudioTabs(props:{data:Dataset;datasets:Dataset[];project?:Project}){
@@ -79,7 +87,7 @@ function StudioTabs(props:{data:Dataset;datasets:Dataset[];project?:Project}){
   const selected=session.drafts.find(d=>d.id===session.active)!;
   const index=session.drafts.indexOf(selected);
   return <div className="ws-controls">
-    <nav className="ws-studio-tabs" aria-label="Query tabs">{session.drafts.map(d=><button key={d.id} className="ws-tool" aria-pressed={d.id===session.active}
+    <nav className="ws-studio-tabs ws-segmented" aria-label="Query tabs">{session.drafts.map(d=><button key={d.id} aria-pressed={d.id===session.active}
       onClick={()=>commit(s=>({...s,active:d.id}))}>{d.name}{d.sql!==d.savedSql?" *":""}</button>)}</nav>
     <fieldset><legend>Manage tabs</legend>
       <button disabled={session.drafts.length>=12} onClick={()=>add()}>New query tab</button>
@@ -219,8 +227,12 @@ function Studio({data,datasets,project,draft,visible,layout,updateLayout,updateD
   if(!visible)return null;
   return <div className={"ws-studio ws-controls"+(showSchema===false?" ws-studio-no-schema":"")} ref={frame}>
     {showSchema!==false&&<aside className="ws-panel ws-data">
-      <h2>Schema explorer</h2>
-      <fieldset><label>Search schema<input aria-label="Search schema" type="search" value={search} onChange={e=>setSearch(e.target.value)}/></label></fieldset>
+      <div className="ws-bar">
+        <h2 style={{ border: 0, padding: 0 }}>Schema explorer</h2>
+      </div>
+      <div style={{ padding: "10px 14px" }}>
+        <input style={{ width: "100%" }} aria-label="Search schema" placeholder="Search tables or columns…" type="search" value={search} onChange={e=>setSearch(e.target.value)}/>
+      </div>
       {[...names].filter(([key,d])=>[key,d.name,...d.columns.map(c=>c.name)].some(term=>term.toLowerCase().includes(search.toLowerCase()))).map(([alias,entry])=>
         <details key={alias} open={search?true:undefined}>
           <summary>{alias==="dataset"?`Schema explorer · dataset (${entry.columns.length} columns — click to insert)`:alias}</summary>
@@ -261,7 +273,12 @@ function Studio({data,datasets,project,draft,visible,layout,updateLayout,updateD
       </details>
     </aside>}
     <section className="ws-panel ws-data">
-      <h2>{data.name}</h2>
+      <div className="ws-bar">
+        <div>
+          <h2 style={{ border: 0, padding: 0 }}>{data.name}</h2>
+          <p className="ws-card-sub">{data.rowCount.toLocaleString()} rows · {data.columns.length} columns · Read-only DuckDB</p>
+        </div>
+      </div>
       <fieldset><legend>Query controls</legend>
         <button className="ws-primary" disabled={busy} onClick={()=>void run()}>Run query</button>
         <button disabled={busy} onClick={()=>void run("current")}>Run current statement</button>

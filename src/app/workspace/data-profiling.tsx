@@ -234,14 +234,14 @@ function ProfileView() {
   const scoreDelta = snapshot?.score != null && priorRawScore != null ? snapshot.score - priorRawScore : null;
 
   return <>
-    <div className="ws-bar" style={{ paddingInline: 0, borderBottom: 0 }}>
+    <header className="ws-page-head">
       <div>
         <h1>Data Profiling</h1>
-        <p>
-          Read-only quality audit for <strong>{active.name}</strong> ({active.rowCount.toLocaleString()} rows × {active.columns.length} columns) ·{" "}
-          <Link href="/workspace/data-preview">Data Preview</Link> ·{" "}
+        <p>Read-only quality audit for <strong>{active.name}</strong> ({active.rowCount.toLocaleString()} rows × {active.columns.length} columns)</p>
+        <nav className="ws-quick-nav" aria-label="Next workspace modules">
+          <Link href="/workspace/data-preview">Data Preview</Link>
           <Link href="/workspace/cleaning-studio">Continue to Cleaning Studio</Link>
-        </p>
+        </nav>
       </div>
       <div className="ws-bar-group">
         {rawRoot && rawRoot.id !== active.id && (
@@ -254,7 +254,7 @@ function ProfileView() {
         </button>
         <Link className="ws-primary" href="/workspace/cleaning-studio">Continue to Cleaning Studio</Link>
       </div>
-    </div>
+    </header>
 
     {error && <p className="ws-data-error" role="alert">{error}</p>}
 
@@ -311,7 +311,7 @@ function ProfileView() {
                 {snapshot.columns.map(c => <option key={c.name} value={c.name}>{c.name} ({c.type})</option>)}
               </select>
             </div>
-            <Chart result={columnDistResult} kind="bar" color="#328568" />
+            <Chart result={columnDistResult} kind="bar" color="#47a8a2" />
           </div>
         </section>
 

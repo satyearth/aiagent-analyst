@@ -29,10 +29,10 @@ import { chartKinds, charts, type VizFilter } from "@/lib/data/visualization-con
 import { VisualizationFilters } from "./visualization-fields";
 
 export const BUILTIN_BRAND_THEMES: BrandTheme[] = [
-  { id: "cleanlytics", name: "Cleanlytics Adaptive", palette: ["#625acb", "#168080", "#d27737", "#ac498a", "#356abd", "#728931"], font: "inherit", radius: 10 },
-  { id: "executive", name: "Executive Slate", palette: ["#26527f", "#16775d", "#b9771f", "#536d95", "#7b5784", "#676f7c"], font: "sans-serif", radius: 8 },
-  { id: "dark-slate", name: "Dark Midnight", palette: ["#a79cff", "#59d4c3", "#ffae69", "#ec91c4", "#75bbff", "#bddb75"], background: "#111625", surface: "#1a2136", text: "#f1f2fb", font: "sans-serif", radius: 10 },
-  { id: "colorblind", name: "Colorblind Safe", palette: ["#0072b2", "#d55e00", "#009e73", "#cc79a7", "#e69f00", "#56b4e9"], font: "inherit", radius: 8 },
+  { id: "cleanlytics", name: "Cleanlytics Adaptive", palette: ["#5b92dd", "#ff4700", "#47a8a2", "#9179d6", "#dca84f", "#12b76a"], font: "inherit", radius: 12 },
+  { id: "executive", name: "Executive Slate", palette: ["#26527f", "#16775d", "#b9771f", "#536d95", "#7b5784", "#676f7c"], font: "sans-serif", radius: 12 },
+  { id: "dark-slate", name: "Dark Obsidian", palette: ["#5b92dd", "#ff5e1f", "#47a8a2", "#9179d6", "#dca84f", "#32d583"], background: "#0f0e0c", surface: "#141414", text: "#fafaf9", font: "sans-serif", radius: 12 },
+  { id: "colorblind", name: "Colorblind Safe", palette: ["#0072b2", "#d55e00", "#009e73", "#cc79a7", "#e69f00", "#56b4e9"], font: "inherit", radius: 10 },
 ];
 
 export async function readSafeLocalImage(file: File): Promise<string> {

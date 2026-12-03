@@ -84,17 +84,17 @@ export function DataPreview() {
   }
 
   return <>
-    <div className="ws-bar" style={{ paddingInline: 0, borderBottom: 0 }}>
+    <header className="ws-page-head">
       <div>
         <h1>Data Preview</h1>
         {active && (
-          <p>
-            <Link href="/workspace/data-profiling">Continue to Data Profiling</Link> ·{" "}
-            <Link href="/workspace/cleaning-studio">Open Cleaning Studio</Link> ·{" "}
-            <Link href="/workspace/transform-data">Transform Data</Link> ·{" "}
-            <Link href="/workspace/analytics">Explore analytics</Link> ·{" "}
+          <nav className="ws-quick-nav" aria-label="Next workspace modules">
+            <Link href="/workspace/data-profiling">Continue to Data Profiling</Link>
+            <Link href="/workspace/cleaning-studio">Open Cleaning Studio</Link>
+            <Link href="/workspace/transform-data">Transform Data</Link>
+            <Link href="/workspace/analytics">Explore analytics</Link>
             <Link href="/workspace/sql-editor">Open SQL Editor</Link>
-          </p>
+          </nav>
         )}
       </div>
       <div className="ws-bar-group">
@@ -129,7 +129,7 @@ export function DataPreview() {
         )}
         <Link className="ws-tool" href="/workspace/import-data">+ Add Data</Link>
       </div>
-    </div>
+    </header>
 
     {compareOpen && comparison && (
       <section className="ws-panel ws-data" style={{ marginBottom: 14 }}>

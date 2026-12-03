@@ -61,7 +61,12 @@ export function Assistant() {
   const [globalNotice, setGlobalNotice] = useState("");
   return (
     <>
-      <h1>Smart Assistant</h1>
+      <header className="ws-page-head">
+        <div>
+          <h1>Smart Assistant</h1>
+          <p>Ask natural-language questions, run validated local DuckDB SQL, and generate charts without leaving your browser.</p>
+        </div>
+      </header>
       {globalNotice && <p role="status">{globalNotice}</p>}
       {active ? (
         <Conversation

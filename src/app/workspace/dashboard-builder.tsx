@@ -81,7 +81,12 @@ export function DashboardBuilder() {
   }
 
   return <>
-    <h1>Dashboard Builder</h1>
+    <header className="ws-page-head">
+      <div>
+        <h1>Dashboard Builder</h1>
+        <p>Compose responsive multi-page Gridstack dashboards, cross-filters, KPI scorecards, and portable exports locally.</p>
+      </div>
+    </header>
     {active ? (
       <Workspace key={active.id} data={active} datasets={datasets} project={project} sample={sample} saveDatasetFile={save} />
     ) : (
@@ -222,33 +227,37 @@ function Workspace({
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status" className="ws-badge ws-badge-ok">{notice}</p>}
       {!state ? <p>Opening dashboards…</p> : <>
-        <fieldset>
-          <legend>{data.name}</legend>
-          {state.items.length > 0 && (
-            <label>Dashboard
-              <select aria-label="Dashboard" value={state.active} onChange={e => { const active = e.target.value; void persist(s => ({ ...s, active })); }}>
-                {state.items.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
-            </label>
+        <div className="db-topbar" aria-label={`Dashboard controls for ${data.name}`}>
+          <div className="db-group">
+            <span className="ws-badge">{data.name}</span>
+            {state.items.length > 0 && (
+              <label style={{ fontSize: ".8rem" }}>Dashboard
+                <select aria-label="Dashboard" value={state.active} onChange={e => { const active = e.target.value; void persist(s => ({ ...s, active })); }}>
+                  {state.items.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              </label>
+            )}
+            {!view && <>
+              <input aria-label="New dashboard name" placeholder="Dashboard name" value={name} onChange={e => setName(e.target.value)} />
+              <button className="ws-primary" onClick={() => create()}>Create dashboard</button>
+              <label style={{ fontSize: ".8rem" }}>Template
+                <select aria-label="Dashboard template" value={template} onChange={e => setTemplate(e.target.value as typeof template)}>
+                  <option value="executive">Executive Summary</option>
+                  <option value="distribution">Distribution &amp; Spread</option>
+                  <option value="correlation">Correlation &amp; Matrix</option>
+                </select>
+              </label>
+              <button className="ws-tool" onClick={addFromTemplate}>Apply template</button>
+              <button className="ws-tool" onClick={sample}>Open sample dashboards</button>
+            </>}
+          </div>
+          {board && (
+            <div className="db-group">
+              <button className="ws-tool" onClick={() => setView(!view)}>{view ? "Edit dashboard" : "Presentation mode"}</button>
+              <button className="ws-tool" onClick={exportBoard}>Export layout JSON</button>
+            </div>
           )}
-          {!view && <>
-            <input aria-label="New dashboard name" placeholder="Dashboard name" value={name} onChange={e => setName(e.target.value)} />
-            <button onClick={() => create()}>Create dashboard</button>
-            <label>Template
-              <select aria-label="Dashboard template" value={template} onChange={e => setTemplate(e.target.value as typeof template)}>
-                <option value="executive">Executive Summary</option>
-                <option value="distribution">Distribution &amp; Spread</option>
-                <option value="correlation">Correlation &amp; Matrix</option>
-              </select>
-            </label>
-            <button onClick={addFromTemplate}>Apply template</button>
-            <button onClick={sample}>Open sample dashboards</button>
-          </>}
-          {board && <>
-            <button onClick={() => setView(!view)}>{view ? "Edit dashboard" : "Presentation mode"}</button>
-            <button onClick={exportBoard}>Export layout JSON</button>
-          </>}
-        </fieldset>
+        </div>
 
         <div className="db-topbar" aria-label="Dashboard studio tools">
           <div className="db-group">
@@ -314,9 +323,9 @@ function Workspace({
         )}
 
         {state.items.length > 1 && (
-          <div className="ws-tabs" role="tablist" aria-label="Dashboard pages">
+          <div className="ws-segmented" role="tablist" aria-label="Dashboard pages" style={{ width: "fit-content" }}>
             {state.items.map(b => (
-              <button key={b.id} role="tab" className="ws-tab" aria-selected={b.id === state.active}
+              <button key={b.id} role="tab" aria-selected={b.id === state.active}
                 onClick={() => void persist(s => ({ ...s, active: b.id }))}>{b.name}</button>
             ))}
           </div>
@@ -747,21 +756,24 @@ function Canvas({
 
     <Filters data={data} filters={board.filters} change={filters => change(b => ({ ...b, filters, pages: getBoardPages(b).map((pg, i) => i === 0 ? { ...pg, filters } : pg) }))} />
 
-    <fieldset>
-      <legend>Chart interaction &amp; Exports</legend>
-      <Choice label="On chart click" value={mode} options={["Cross-filter", "Drill down"]} onChange={setMode} />
-      {cross && <button onClick={() => { setCross(undefined); setDrilled(""); }}>Clear selection · {cross.field} = {cross.value}</button>}
-      {(board.filters.length > 0 || Object.keys(slicers).length > 0 || cross) && (
-        <button className="ws-tool" onClick={() => { setCross(undefined); setDrilled(""); setSlicers({}); change(b => ({ ...b, filters: [], nestedFilters: [] })); }}>Reset all filters</button>
-      )}
-      {!view && <button onClick={() => add()}>Add widget</button>}
-      {!view && copiedWidget && <button className="ws-tool" onClick={() => add(copiedWidget)}>Paste widget</button>}
-      <button className="ws-tool" onClick={() => void exportDashboardPng(board, canvasRef.current)}>Export PNG</button>
-      <button className="ws-tool" onClick={() => void exportDashboardPdf(board, data, "current", curPage.id, outputs, canvasRef.current)}>Export PDF (page)</button>
-      {pages.length > 1 && <button className="ws-tool" onClick={() => void exportDashboardPdf(board, data, "all", curPage.id, outputs, canvasRef.current)}>Export PDF (all pages)</button>}
-      <button className="ws-tool" onClick={() => void exportPortableDashboardJson(board, data, includeExportData)}>Export Portable JSON</button>
-      <label style={{ fontSize: ".8rem" }}><input type="checkbox" checked={includeExportData} onChange={e => setIncludeExportData(e.target.checked)} /> Include data</label>
-    </fieldset>
+    <div className="db-topbar" aria-label="Chart interaction and exports">
+      <div className="db-group">
+        <Choice label="On chart click" value={mode} options={["Cross-filter", "Drill down"]} onChange={setMode} />
+        {cross && <button className="ws-tool" onClick={() => { setCross(undefined); setDrilled(""); }}>Clear selection · {cross.field} = {cross.value}</button>}
+        {(board.filters.length > 0 || Object.keys(slicers).length > 0 || cross) && (
+          <button className="ws-tool" onClick={() => { setCross(undefined); setDrilled(""); setSlicers({}); change(b => ({ ...b, filters: [], nestedFilters: [] })); }}>Reset all filters</button>
+        )}
+        {!view && <button className="ws-primary" onClick={() => add()}>Add widget</button>}
+        {!view && copiedWidget && <button className="ws-tool" onClick={() => add(copiedWidget)}>Paste widget</button>}
+      </div>
+      <div className="db-group">
+        <button className="ws-tool" onClick={() => void exportDashboardPng(board, canvasRef.current)}>Export PNG</button>
+        <button className="ws-tool" onClick={() => void exportDashboardPdf(board, data, "current", curPage.id, outputs, canvasRef.current)}>Export PDF (page)</button>
+        {pages.length > 1 && <button className="ws-tool" onClick={() => void exportDashboardPdf(board, data, "all", curPage.id, outputs, canvasRef.current)}>Export PDF (all pages)</button>}
+        <button className="ws-tool" onClick={() => void exportPortableDashboardJson(board, data, includeExportData)}>Export Portable JSON</button>
+        <label style={{ fontSize: ".8rem", display: "inline-flex", alignItems: "center", gap: 6 }}><input type="checkbox" checked={includeExportData} onChange={e => setIncludeExportData(e.target.checked)} /> Include data</label>
+      </div>
+    </div>
 
     <div
       className={view ? "ws-dashboard-view db-shell" : "ws-builder db-shell"}

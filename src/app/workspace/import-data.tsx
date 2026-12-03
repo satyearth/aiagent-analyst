@@ -486,10 +486,14 @@ export function ImportData() {
   const history = store.project?.importHistory ?? [];
 
   return <>
-    <h1>Import Data</h1>
-    <p className="ws-description">Bring local files, folders, ZIPs, pasted data, blank tables, or sample datasets into Cleanlytics — 100% inside your browser.</p>
+    <header className="ws-page-head">
+      <div>
+        <h1>Import Data</h1>
+        <p>Bring local files, folders, ZIPs, pasted data, blank tables, or sample datasets into Cleanlytics — 100% inside your browser.</p>
+      </div>
+    </header>
 
-    <div className="ws-tabs" role="tablist" aria-label="Import sources">
+    <div className="ws-segmented" role="tablist" aria-label="Import sources" style={{ marginTop: 14 }}>
       {([
         ["upload", "Upload Files"],
         ["paste", "Paste Data"],
@@ -497,13 +501,13 @@ export function ImportData() {
         ["samples", `Sample Datasets (${sampleCatalog.length})`],
         ["combine", "Combine Datasets"],
       ] as [ImportTab, string][]).map(([id, label]) => (
-        <button key={id} role="tab" className="ws-tab" aria-selected={tab === id} onClick={() => { setTab(id); setError(""); setNotice(""); }}>{label}</button>
+        <button key={id} role="tab" aria-selected={tab === id} onClick={() => { setTab(id); setError(""); setNotice(""); }}>{label}</button>
       ))}
     </div>
 
     {tab === "upload" && <>
       {replaceTargetId && (
-        <div className="ws-bar" style={{ background: "var(--tint)", marginTop: 12, borderRadius: 8 }}>
+        <div className="ws-bar" style={{ background: "var(--tint-blue)", marginTop: 12, borderRadius: 12, border: "1px solid var(--line)" }}>
           <span>Replacing source for <strong>{store.datasets.find(d => d.id === replaceTargetId)?.name ?? replaceTargetId}</strong></span>
           <button className="ws-tool" onClick={() => { setReplaceTargetId(""); setCompatReport(undefined); }}>Cancel replace</button>
         </div>
@@ -584,7 +588,7 @@ export function ImportData() {
           </div>
 
           {duplicateMatch && (
-            <div className="ws-bar" role="status" style={{ background: "var(--tint)" }}>
+            <div className="ws-bar" role="status" style={{ background: "var(--tint-blue)" }}>
               <span>Duplicate file fingerprint detected: matches <strong>{duplicateMatch.name}</strong>.</span>
               <div className="ws-bar-group">
                 <button className="ws-tool" onClick={() => { void store.select(duplicateMatch.id).then(() => router.push("/workspace/data-preview")); }}>Open existing</button>
@@ -829,7 +833,7 @@ export function ImportData() {
 
     {tab === "samples" && (
       <section className="ws-panel ws-data ws-controls">
-        <div className="ws-bar" style={{ background: "var(--tint)" }}>
+        <div className="ws-bar" style={{ background: "var(--tint-blue)" }}>
           <div>
             <strong>Multi-Table Retail Project</strong>
             <p>Imports 4 related tables (<code>January_Sales.xlsx</code>, <code>February_Sales.xlsx</code>, <code>Customers.xlsx</code> [2 sheets], <code>Products.csv</code>) for Append, Join &amp; Data Modeling.</p>

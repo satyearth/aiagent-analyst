@@ -10,7 +10,20 @@ import { ImportState } from "./workspace-state";
 
 export function DataModelView(){
   const {project}=useDatasets();
-  return <><h1>Data Model</h1>{project&&<ModelStudio key={project.id}/>}</>;
+  return <>
+    <header className="ws-page-head">
+      <div>
+        <h1>Data Model</h1>
+        <p>Define star-schema table roles, validate 1:N relationships, generate date tables, and query reusable measures.</p>
+        <nav className="ws-quick-nav" aria-label="Next workspace modules">
+          <Link href="/workspace/import-data">Add table</Link>
+          <Link href="/workspace/transform-data">Transform Data</Link>
+          <Link href="/workspace/dashboard-builder">Dashboard Builder</Link>
+        </nav>
+      </div>
+    </header>
+    {project&&<ModelStudio key={project.id}/>}
+  </>;
 }
 function ModelStudio(){
   const {project,datasets,updateProject,save}=useDatasets(), model=project?.model??emptyModel;
@@ -35,8 +48,15 @@ function ModelStudio(){
   const sample=suggestRelationships(datasets), measure=model.measures.find(m=>m.id===measureId)??model.measures[0];
   const tables=(label:string,value:string,change:(id:string)=>void)=><select aria-label={label} value={value} onChange={e=>{change(e.target.value);setInspection(undefined);setResult(undefined);}}>{datasets.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select>;
   return <div className="ws-controls"><fieldset disabled={busy}><legend>Relationship canvas</legend>
-    <button onClick={()=>setZoom(Math.max(.4,zoom-.2))}>Zoom out</button><span>{Math.round(zoom*100)}%</span><button onClick={()=>setZoom(Math.min(2,zoom+.2))}>Zoom in</button>
-    <button onClick={()=>void task(()=>patch(()=>({positions:{}})))}>Auto-arrange</button><Link href="/workspace/import-data">Add table</Link>
+    <div className="ws-bar" style={{ width: "100%", padding: "0 0 10px", marginBottom: 4 }}>
+      <div className="ws-bar-group">
+        <button className="ws-tool" onClick={()=>setZoom(Math.max(.4,zoom-.2))}>Zoom out</button>
+        <span className="ws-badge">{Math.round(zoom*100)}%</span>
+        <button className="ws-tool" onClick={()=>setZoom(Math.min(2,zoom+.2))}>Zoom in</button>
+        <button className="ws-tool" onClick={()=>void task(()=>patch(()=>({positions:{}})))}>Auto-arrange</button>
+      </div>
+      <Link className="ws-tool" href="/workspace/import-data">Add table</Link>
+    </div>
     <div ref={port} className="ws-model-port" onPointerDown={e=>{if(e.target!==e.currentTarget&&!(e.target as Element).classList.contains("ws-model-plane"))return;e.currentTarget.setPointerCapture(e.pointerId);pointer.current={id:"pan",x:e.clientX,y:e.clientY,originX:e.currentTarget.scrollLeft,originY:e.currentTarget.scrollTop};}}
      onPointerMove={e=>{const p=pointer.current;if(!p)return;if(p.id==="pan"){e.currentTarget.scrollTo(p.originX+p.x-e.clientX,p.originY+p.y-e.clientY);}else setDrag({id:p.id,x:Math.max(0,Math.round(p.originX+(e.clientX-p.x)/zoom)),y:Math.max(0,Math.round(p.originY+(e.clientY-p.y)/zoom))});}}
      onPointerUp={()=>{pointer.current=undefined;if(drag){const {id,x,y}=drag;void task(()=>patch(m=>({positions:{...m.positions,[id]:{x,y}}})));setDrag(undefined);}}} onPointerCancel={()=>{pointer.current=undefined;setDrag(undefined);}}>

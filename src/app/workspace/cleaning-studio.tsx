@@ -12,8 +12,23 @@ import { ImportState, LoadingState } from "./workspace-state";
 
 export function CleaningStudio() {
   const { active, ready } = useDatasets();
-  return <><h1>Cleaning Studio</h1>{active ? <Studio key={active.id+(active.storageKey??"")} data={active} /> :
-    ready ? <ImportState module="cleaning-studio" message="Choose a dataset to inspect its quality and review cleaning operations." /> : <LoadingState>Opening workspace…</LoadingState>}</>;
+  return <>
+    <header className="ws-page-head">
+      <div>
+        <h1>Cleaning Studio</h1>
+        <p>Inspect data quality issues, preview fixes safely, and commit immutable local snapshots.</p>
+        {active && (
+          <nav className="ws-quick-nav" aria-label="Next workspace modules">
+            <Link href="/workspace/data-preview">Data Preview</Link>
+            <Link href="/workspace/data-profiling">Data Profiling</Link>
+            <Link href="/workspace/transform-data">Transform Data</Link>
+          </nav>
+        )}
+      </div>
+    </header>
+    {active ? <Studio key={active.id+(active.storageKey??"")} data={active} /> :
+      ready ? <ImportState module="cleaning-studio" message="Choose a dataset to inspect its quality and review cleaning operations." /> : <LoadingState>Opening workspace…</LoadingState>}
+  </>;
 }
 
 function Studio({ data }: { data: Dataset }) {
@@ -110,16 +125,23 @@ function Studio({ data }: { data: Dataset }) {
 
   return <div className="ws-controls">
     <section className="ws-panel ws-data">
-      <h2>{data.name}</h2>
+      <div className="ws-bar">
+        <div>
+          <h2 style={{ border: 0, padding: 0 }}>{data.name}</h2>
+          <p className="ws-card-sub">{data.rowCount.toLocaleString()} rows × {data.columns.length} columns{data.step ? ` · ${data.step.label}` : ""}</p>
+        </div>
+        {report && (
+          <span className={`ws-badge ${(report.score ?? 0) >= 90 ? "ws-badge-ok" : "ws-badge-warn"}`}>
+            {(report.score ?? 0) >= 90 ? "Healthy dataset" : "Cleaning recommended"}
+          </span>
+        )}
+      </div>
       {report ? <>
         <div className="ws-bar">
           <div style={{ flex: "1 1 260px" }}>
             <p><strong>Quality score {report.score === null ? "unavailable" : report.score + "%"}</strong> · {report.duplicates} duplicate rows · {data.rowCount} rows</p>
             {report.score !== null && <div className="ws-meter" aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(100, report.score))}%` }} /></div>}
           </div>
-          <span className={`ws-badge ${(report.score ?? 0) >= 90 ? "ws-badge-ok" : "ws-badge-warn"}`}>
-            {(report.score ?? 0) >= 90 ? "Healthy dataset" : "Cleaning recommended"}
-          </span>
         </div>
         <dl className="ws-statistics">
           <div><dt>Missing cells</dt><dd>{missingTotal}</dd></div>

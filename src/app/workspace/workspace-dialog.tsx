@@ -49,9 +49,14 @@ export function WorkspaceDialogs({ children }: { children: ReactNode }) {
         result.current = request.initial === undefined ? "" : String(new FormData(event.currentTarget).get("name") ?? "");
         dialog.current?.close();
       }}>
-        <h2 id="workspace-dialog-title">{request.title}</h2>
-        {request.message && <p id="workspace-dialog-message">{request.message}</p>}
-        {request.initial !== undefined && <label>Name<input name="name" defaultValue={request.initial} required ref={element => { initialFocus.current = element; }} /></label>}
+        <div className="ws-confirm-head">
+          <h2 id="workspace-dialog-title">{request.title}</h2>
+          <button type="button" className="ws-confirm-x" aria-label="Close dialog" onClick={() => dialog.current?.close()}>×</button>
+        </div>
+        <div className="ws-confirm-body">
+          {request.message && <p id="workspace-dialog-message">{request.message}</p>}
+          {request.initial !== undefined && <label className="ws-dialog-field">Name<input name="name" defaultValue={request.initial} required ref={element => { initialFocus.current = element; }} /></label>}
+        </div>
         <div className="ws-confirm-actions">
           <button type="button" className="ws-tool" ref={request.initial === undefined ? element => { initialFocus.current = element; } : undefined} onClick={() => dialog.current?.close()}>Cancel</button>
           <button type="submit" className="ws-primary" data-danger={request.danger || undefined}>{request.action}</button>

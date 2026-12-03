@@ -70,8 +70,16 @@ interface OverviewOutput { stats:Result; chart:Result; insights:Evidence[] }
 
 export function Analytics() {
   const { active,ready }=useDatasets();
-  return <><h1>Analytics</h1>{active?<Studio key={active.id+"::"+(active.storageKey??"")} data={active}/>:ready?
-    <ImportState module="analytics" message="Explore distributions, trends, comparisons and forecasts with local data." action="Import a dataset to explore" />:<LoadingState>Opening local workspace…</LoadingState>}</>;
+  return <>
+    <header className="ws-page-head">
+      <div>
+        <h1>Analytics</h1>
+        <p>Explore distributions, trends, forecasts, statistical tests, and insights locally in DuckDB.</p>
+      </div>
+    </header>
+    {active?<Studio key={active.id+"::"+(active.storageKey??"")} data={active}/>:ready?
+      <ImportState module="analytics" message="Explore distributions, trends, comparisons and forecasts with local data." action="Import a dataset to explore" />:<LoadingState>Opening local workspace…</LoadingState>}
+  </>;
 }
 
 function Studio({data}:{data:Dataset}){
@@ -209,12 +217,12 @@ function Studio({data}:{data:Dataset}){
       {notice&&<p role="status">{notice} <Link href="/workspace/dashboard-builder">Open Dashboard Builder</Link></p>}
       {error&&<p role="alert">{error}</p>}
     </section>
-    <nav className="ws-analytics-tabs" aria-label="Analytics sections">{sections.map(tab=><button key={tab} aria-current={section===tab?"page":undefined} className="ws-tool" onClick={()=>open(tab)}>{tab}</button>)}</nav>
+    <nav className="ws-analytics-tabs ws-segmented" aria-label="Analytics sections">{sections.map(tab=><button key={tab} aria-current={section===tab?"page":undefined} onClick={()=>open(tab)}>{tab}</button>)}</nav>
     <Overview key={JSON.stringify([data.id,mapping,filters,refresh])} data={data} mapping={mapping} filters={filters}
       onChange={mapped} onOutput={setOverview} onResult={publish} kpis={kpis} changeKpis={setKpis} show={section==="Overview"}
       descriptive={descriptive} changeDescriptive={settings=>{setResult(undefined);setDescriptive(settings);}}/>
     {section==="Explore"&&<>
-      <nav className="ws-analytics-tabs" aria-label="Exploration methods">{explorers.map(tab=><button key={tab} className="ws-tool" aria-current={explorer===tab?"page":undefined} onClick={()=>{setExplorer(tab);setResult(undefined);}}>{tab}</button>)}</nav>
+      <nav className="ws-analytics-tabs ws-segmented" aria-label="Exploration methods">{explorers.map(tab=><button key={tab} aria-current={explorer===tab?"page":undefined} onClick={()=>{setExplorer(tab);setResult(undefined);}}>{tab}</button>)}</nav>
       {explorer==="Grouped analysis"&&<Grouped key={refresh} data={data} filters={manualFilters} onCrossFilter={crossFilter} onResult={publish} options={groups} setOptions={value=>{setResult(undefined);setGroups(value);}}/>}
       {explorer==="Business templates"&&<BusinessTemplates key={refresh} data={data} filters={filters} onResult={publish} onFiltersChange={filtered}/>}
       {explorer==="Advanced techniques"&&<AnalyticalTechniques key={refresh} data={data} filters={filters} onResult={publish} onFiltersChange={filtered}/>}
