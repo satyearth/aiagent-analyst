@@ -51,3 +51,10 @@ The visual direction takes cues from the public [Stacks Inference preview](https
 - The optional WebLLM model download and inference have separate hardware and network dependencies. This redesign verified the local fallback and the model controls with external requests blocked.
 - One parallel chart run logged a transient browser exception. The isolated light and dark chart reruns passed, and the final dark run asserted zero uncaught browser errors after the treemap and overlay fixes.
 - Dashboard PDF keeps the existing summary behavior for pages outside the mounted canvas. Wide result grids and the relationship plane scroll within their panels on smaller screens.
+
+## Visual Redesign V2 (Sakani-inspired Design Language)
+
+- Replaced the earlier Stacks-inspired shell tokens with warm stone light (`#fafaf9` / `#ffffff` / `#f5f4f2`) and obsidian dark (`#0f0e0c` / `#141414` / `#1f1f1f`) tokens using `Geist` (`--font-sans`) and `Geist_Mono` (`--font-mono`) typography (`src/app/layout.tsx`, `src/app/globals.css`, `src/app/workspace/workspace.css`).
+- Removed the geometric bar logo mark site-wide in favor of a text-only `Cleanlytics` wordmark (`src/components/brand.tsx`) and minimal `"C"` monogram favicon (`src/app/icon.svg`), and replaced UI icons with a consistent `1.6px` stroke outline icon set (`src/components/icon.tsx`, `src/app/workspace/modules.ts`).
+- Overhauled the inset workspace shell (`.ws-sheet`), Landing Page & sample DashboardPreview, Overview KPI & DuckDB preview panels, unified segmented/checkbox/range/select/dialog/export controls, shared ECharts palette & geometry (`src/lib/data/chart-theme.ts`, `src/lib/data/chart-option.ts`, `src/lib/data/visualization-option.ts`), and all 16 primary workspace views plus module stylesheets (`visualization.css`, `dashboard.css`, `assistant.css`, `reports.css`).
+- Visual QA across desktop (`1440×900` light & dark), tablet (`768×1024`), and mobile (`390×844`) reported `OVERFLOWS: []`; `npm run lint`, `npm run build`, `npm audit` (0 vulnerabilities), and all 32 offline Edge E2E suites passed (`TOTAL_FAILED=0`).
