@@ -58,3 +58,19 @@ The visual direction takes cues from the public [Stacks Inference preview](https
 - Removed the geometric bar logo mark site-wide in favor of a text-only `Cleanlytics` wordmark (`src/components/brand.tsx`) and minimal `"C"` monogram favicon (`src/app/icon.svg`), and replaced UI icons with a consistent `1.6px` stroke outline icon set (`src/components/icon.tsx`, `src/app/workspace/modules.ts`).
 - Overhauled the inset workspace shell (`.ws-sheet`), Landing Page & sample DashboardPreview, Overview KPI & DuckDB preview panels, unified segmented/checkbox/range/select/dialog/export controls, shared ECharts palette & geometry (`src/lib/data/chart-theme.ts`, `src/lib/data/chart-option.ts`, `src/lib/data/visualization-option.ts`), and all 16 primary workspace views plus module stylesheets (`visualization.css`, `dashboard.css`, `assistant.css`, `reports.css`).
 - Visual QA across desktop (`1440×900` light & dark), tablet (`768×1024`), and mobile (`390×844`) reported `OVERFLOWS: []`; `npm run lint`, `npm run build`, `npm audit` (0 vulnerabilities), and all 32 offline Edge E2E suites passed (`TOTAL_FAILED=0`).
+
+## Homepage alignment (2026-12-06)
+
+Shared tokens live in `src/app/design-tokens.css`. The homepage and workspace share Geist typography, warm neutral surfaces, hairline borders, a 4px spacing scale, restrained corner radii, and monochrome primary actions. The featured homepage preview and native dialogs use the elevation tokens. Workspace chrome uses orange for navigation, selection, and keyboard focus. Green, amber, and red retain their status meanings. `workspace.css` supplies the shared controls, and dense surfaces can use `--control-compact` for 32px controls.
+
+| Coverage | What was visually reviewed |
+| --- | --- |
+| Homepage, Overview, Projects, Import Data, Settings | Homepage pixel comparison, workspace navigation and dataset selectors, summary ledger, management and backup, upload controls, storage and theme controls |
+| Data Preview, Profiling, Cleaning, Transform, Model | Scrollable table, filter inputs, profiling KPIs and charts, quality results, recipe controls, relationship canvas |
+| Analytics, SQL Studio, Visualization Studio | Dataset filters and calculated results, query controls and editor, chart canvas and configuration panels |
+| Dashboard Builder, Smart Assistant, Reports | Template dashboard, assistant composer and thread controls, report settings and preview |
+| Shared states | Module-specific empty and loading states, mobile navigation, destructive confirmation, narrow-screen keyboard focus and theme persistence |
+
+Microsoft Edge captured 186 primary route states from the production build at 1440 × 900, 768 × 1024, and 390 × 844. It rendered the homepage in both themes and all 15 workspace pages both empty and with the bundled 32-row retail dataset. All six homepage screenshots matched the pre-change images pixel for pixel. The final route scan reported zero document-level horizontal overflow, unnamed visible buttons or selectors, uncaught page errors, and requests to external origins. The 320px keyboard check covered Escape and focus restoration, the confirmation dialog's initial focus, and theme persistence after reload.
+
+The visual matrix uses the bundled retail dataset and representative nested workflows. Wide tables and the relationship diagram retain local scrolling. User-configured chart styles, saved themes, and Brand Kits take precedence over defaults. Optional WebGPU inference and exhaustive combinations of saved settings were outside this verification pass.
