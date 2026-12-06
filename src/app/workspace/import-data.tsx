@@ -493,7 +493,22 @@ export function ImportData() {
       </div>
     </header>
 
-    <div className="ws-segmented" role="tablist" aria-label="Import sources" style={{ marginTop: 14 }}>
+    <div className="ws-segmented ws-import-tabs" role="tablist" aria-label="Import sources" onKeyDown={event => {
+      const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+      const current = tabs.findIndex(button => button === event.target);
+      if (current < 0) return;
+      const positions: Partial<Record<string, number>> = {
+        ArrowLeft: (current - 1 + tabs.length) % tabs.length,
+        ArrowRight: (current + 1) % tabs.length,
+        Home: 0,
+        End: tabs.length - 1,
+      };
+      const next = positions[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      tabs[next].focus();
+      tabs[next].click();
+    }}>
       {([
         ["upload", "Upload Files"],
         ["paste", "Paste Data"],
@@ -501,7 +516,7 @@ export function ImportData() {
         ["samples", `Sample Datasets (${sampleCatalog.length})`],
         ["combine", "Combine Datasets"],
       ] as [ImportTab, string][]).map(([id, label]) => (
-        <button key={id} role="tab" aria-selected={tab === id} onClick={() => { setTab(id); setError(""); setNotice(""); }}>{label}</button>
+        <button key={id} role="tab" aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => { setTab(id); setError(""); setNotice(""); }}>{label}</button>
       ))}
     </div>
 
@@ -519,11 +534,11 @@ export function ImportData() {
         onDrop={e => { e.preventDefault(); setDrag(false); if (!busy) void handleSelection(e.dataTransfer.files); }}>
         <span className="ws-tile"><Glyph name="import-data" /></span>
         <h2>Drop files here or browse your device</h2>
-        <p>Step 1: Select file(s) · Step 2: Auto-detect &amp; preview · Step 3: Import to Data Preview</p>
+        <p>Review the detected format and preview your records before importing.</p>
         <input hidden multiple ref={picker} type="file"
           accept=".csv,.tsv,.txt,.json,.jsonl,.ndjson,.parquet,.xlsx,.ods,.xml,.pdf,.zip"
           onChange={e => { if (e.target.files?.length) void handleSelection(e.target.files); e.target.value = ""; }} />
-        <div>
+        <div className="ws-empty-actions">
           <button className="ws-primary" disabled={busy} onClick={() => picker.current?.click()}>Choose file</button>
           <button className="ws-tool" disabled={busy} onClick={() => {
             const input = document.createElement("input");

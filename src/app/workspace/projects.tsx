@@ -79,13 +79,6 @@ export function Projects({ recent = false }: { recent?: boolean }) {
             <h2 style={{ border: 0, padding: 0 }}>{project.name}</h2>
             <p className="ws-card-sub">{datasets.length} datasets · {bytes.toLocaleString()} recorded bytes{active && " · " + active.name + " · " + active.rowCount + " rows × " + active.columns.length + " columns"}</p>
           </div>
-          <div className="ws-bar-group">
-            <button className="ws-tool" disabled={busy} onClick={() => void exportBackup()}>Export backup (.zip)</button>
-            <label className="ws-tool" style={{ cursor: "pointer", padding: "0 12px" }}>
-              Restore backup
-              <input hidden ref={backupInput} type="file" accept=".zip,.cleanlytics.zip" onChange={e => void importBackup(e.target.files?.[0])} />
-            </label>
-          </div>
         </div>
       )}
 
@@ -107,14 +100,21 @@ export function Projects({ recent = false }: { recent?: boolean }) {
       </ul>
 
       {!recent && <>
-        <div className="ws-subpanel">
-          <div className="ws-rule-row">
-            <input aria-label="Project name" placeholder="New or updated project name…" value={name} onChange={e => setName(e.target.value)} disabled={busy} />
+        <div className="ws-management">
+          <fieldset disabled={busy}>
+            <legend>Manage project</legend>
+            <label className="ws-form-field">Project name<input placeholder="Enter a project name" value={name} onChange={e => setName(e.target.value)} /></label>
             <button className="ws-primary" disabled={busy || !name.trim()} onClick={() => void run("create", project.id)}>Create project</button>
             <button className="ws-tool" disabled={busy || !name.trim()} onClick={() => void run("rename", project.id)}>Rename</button>
             <button className="ws-tool" disabled={busy} onClick={() => void run("duplicate", project.id)}>Duplicate</button>
             <button className="ws-tool ws-danger" disabled={busy} onClick={async () => { if (await confirm("Delete " + project.name + " and its " + datasets.length + " datasets?", "Delete project", true)) void run("delete", project.id); }}>Delete project</button>
-          </div>
+          </fieldset>
+          <fieldset disabled={busy}>
+            <legend>Backup and restore</legend>
+            <button className="ws-tool" onClick={() => void exportBackup()}>Export backup (.zip)</button>
+            <button className="ws-tool" onClick={() => backupInput.current?.click()}>Restore backup</button>
+            <input hidden aria-label="Restore backup" ref={backupInput} type="file" accept=".zip,.cleanlytics.zip" onChange={e => void importBackup(e.target.files?.[0])} />
+          </fieldset>
         </div>
         <h2>Datasets</h2>
         {datasets.length > 0 ? (
@@ -146,13 +146,14 @@ export function Projects({ recent = false }: { recent?: boolean }) {
             </table>
           </div>
         ) : (
-          <div className="ws-empty" style={{ border: 0 }}>
-            <p>This project is empty. <Link href="/workspace/import-data">Import a dataset</Link></p>
+          <div className="ws-bar ws-dataset-empty">
+            <p>This project is empty. Import a file to begin working with data.</p>
+            <Link className="ws-tool" href="/workspace/import-data">Import a dataset</Link>
           </div>
         )}
       </>}
       {busy && <p role="status">Updating project…</p>}
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p role="status" data-tone="success">{notice}</p>}
       {error && <p role="alert">{error}</p>}
     </section>
   </>;

@@ -15,7 +15,7 @@ import { WorkspaceDialogs } from "./workspace-dialog";
 function WorkspaceNavigation({ id, active, onNavigate }: { id: string; active: ModuleId; onNavigate?: () => void }) {
   return (
     <nav id={id} aria-label="Workspace modules">
-      {moduleGroups.map(group => (
+      {moduleGroups.filter(group => !group.items.includes("settings")).map(group => (
         <div key={group.name} className="ws-nav-group" role="group" aria-label={group.name}>
           <p aria-hidden="true">{group.name}</p>
           {group.items.map(itemId => {
@@ -38,6 +38,17 @@ function WorkspaceNavigation({ id, active, onNavigate }: { id: string; active: M
       ))}
     </nav>
   );
+}
+
+function WorkspaceFooter({ active, onNavigate }: { active: ModuleId; onNavigate?: () => void }) {
+  return <footer className="ws-side-footer">
+    <nav className="ws-nav-group" aria-label="Workspace preferences">
+      <Link href={moduleUrl("settings")} title="Settings" aria-label="Settings" aria-current={active === "settings" ? "page" : undefined} onClick={onNavigate}>
+        <Glyph name="settings" /><span>Settings</span>
+      </Link>
+    </nav>
+    <span className="ws-side-pill" title="100% Local Engine"><Glyph name="shield" /><span>100% Local Engine</span></span>
+  </footer>;
 }
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
@@ -78,12 +89,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           </button>
         </div>
         <WorkspaceNavigation id="workspace-navigation" active={active.id} />
-        <div className="ws-side-footer">
-          <span className="ws-side-pill">
-            <Glyph name="shield" />
-            <span>100% Local Engine</span>
-          </span>
-        </div>
+        <WorkspaceFooter active={active.id} />
       </aside>
 
       <div className="ws-frame">
@@ -107,12 +113,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                 <span className="ws-crumb-icon" aria-hidden="true"><Glyph name={active.id} /></span>
                 <Link href="/workspace">Workspace</Link>
                 <Glyph name="chevron" />
-                <strong>{active.title}</strong>
+                <strong aria-current="page">{active.title}</strong>
               </nav>
             </div>
 
             <div className="ws-tools">
-              <label className="ws-select" title="Current project">
+              <label className="ws-select" title={project?.name ?? "Current project"}>
                 <Glyph name="projects" />
                 <select
                   aria-label="Current project"
@@ -129,7 +135,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                 </select>
               </label>
 
-              <label className="ws-select" title="Current dataset">
+              <label className="ws-select" title={dataset?.name ?? "Current dataset"}>
                 <Glyph name="database" />
                 <select
                   disabled={!datasets.length}
@@ -146,15 +152,13 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
               <button
                 type="button"
-                className="ws-theme-switch"
+                className="ws-tool ws-theme-switch"
                 aria-label="Dark theme"
                 aria-pressed={dark}
                 title={dark ? "Switch to light theme" : "Switch to dark theme"}
                 onClick={() => saveTheme(dark ? "light" : "dark")}
               >
-                <span className={!dark ? "ws-theme-icon-active" : "ws-theme-icon"} aria-hidden="true"><Glyph name="sun" /></span>
-                <span className="ws-switch-track" aria-hidden="true"><span className="ws-switch-thumb" /></span>
-                <span className={dark ? "ws-theme-icon-active" : "ws-theme-icon"} aria-hidden="true"><Glyph name="moon" /></span>
+                <Glyph name={dark ? "sun" : "moon"} />
               </button>
 
               <span className="ws-local" title="Local only — datasets never leave this browser">
@@ -195,6 +199,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             </button>
           </div>
           <WorkspaceNavigation id="workspace-mobile-modules" active={active.id} onNavigate={() => drawer.current?.close()} />
+          <WorkspaceFooter active={active.id} onNavigate={() => drawer.current?.close()} />
         </div>
       </dialog>
     </div>

@@ -137,7 +137,7 @@ export function Settings() {
       </div>
       <span className="ws-badge ws-badge-ok">100% Local Storage</span>
     </header>
-    <div className="ws-panel ws-data ws-controls" style={{ marginTop: 14 }}>
+    <div className="ws-panel ws-data">
       <section className="ws-settings-section">
         <div className="ws-bar">
           <div>
@@ -157,10 +157,6 @@ export function Settings() {
             <h2 style={{ border: 0, padding: 0 }}>Local storage management</h2>
             <p className="ws-card-sub">OPFS and IndexedDB capacity consumed inside this browser origin.</p>
           </div>
-          <div className="ws-bar-group">
-            <button className="ws-tool" disabled={busy || !project} onClick={() => void runCleanup()}>Clean orphaned files ({inventory?.pendingGarbage ?? 0})</button>
-            <button className="ws-tool ws-danger" disabled={busy || !project} onClick={() => void wipeAllData()}>Delete all local data</button>
-          </div>
         </div>
         {inventory && <dl className="ws-statistics">
           <div><dt>Projects</dt><dd>{inventory.projectCount}</dd></div>
@@ -170,6 +166,10 @@ export function Settings() {
           <div><dt>Recorded dataset bytes</dt><dd>{inventory.recordedBytes.toLocaleString()} B</dd></div>
           <div><dt>Browser origin usage</dt><dd>{estimate.usage !== undefined ? `${(estimate.usage / (1024 * 1024)).toFixed(2)} MB` : "Unavailable"}</dd></div>
         </dl>}
+        <div className="ws-bar ws-settings-actions">
+          <button className="ws-tool" disabled={busy || !project} onClick={() => void runCleanup()}>Clean orphaned files ({inventory?.pendingGarbage ?? 0})</button>
+          <button className="ws-tool ws-danger" disabled={busy || !project} onClick={() => void wipeAllData()}>Delete all local data</button>
+        </div>
       </section>
 
       <section className="ws-settings-section">
@@ -184,14 +184,14 @@ export function Settings() {
       </section>
 
       <section className="ws-settings-section">
-        <h2>Privacy &amp; network disclosure</h2>
+        <div className="ws-bar"><h2>Privacy &amp; network disclosure</h2></div>
         <ul>
           <li>All dataset parsing, SQL queries, cleaning snapshots, charts, and PDF/XLSX/ZIP exports execute inside your browser using DuckDB-Wasm, IndexedDB, and OPFS.</li>
           <li>Static DuckDB-Wasm worker and extension assets are served from this application origin (<code>/duckdb/</code>); zero user data leaves your device.</li>
           <li>Optional WebLLM model weights are downloaded only after explicit consent in Smart Assistant and cached locally in browser storage.</li>
         </ul>
       </section>
-      {status && <p role="status">{status}</p>}
+      {status && <p role="status" data-tone="success">{status}</p>}
       {error && <p role="alert">{error}</p>}
     </div>
   </>;

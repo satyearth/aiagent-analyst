@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Glyph } from "./glyph";
 
 type Request = { title: string; message?: string; action: string; danger?: boolean; initial?: string };
 type DialogActions = {
@@ -51,7 +52,7 @@ export function WorkspaceDialogs({ children }: { children: ReactNode }) {
       }}>
         <div className="ws-confirm-head">
           <h2 id="workspace-dialog-title">{request.title}</h2>
-          <button type="button" className="ws-confirm-x" aria-label="Close dialog" onClick={() => dialog.current?.close()}>×</button>
+          <button type="button" className="ws-confirm-x" aria-label="Close dialog" onClick={() => dialog.current?.close()}><Glyph name="close" /></button>
         </div>
         <div className="ws-confirm-body">
           {request.message && <p id="workspace-dialog-message">{request.message}</p>}

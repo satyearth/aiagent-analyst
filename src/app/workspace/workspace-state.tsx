@@ -3,12 +3,26 @@ import type { ReactNode } from "react";
 import { Glyph } from "./glyph";
 import type { ModuleId } from "./modules";
 
+const importHeadings: Partial<Record<ModuleId, string>> = {
+  "data-preview": "Preview your first dataset",
+  "data-profiling": "Profile a dataset",
+  "cleaning-studio": "Review data quality",
+  "transform-data": "Start a transformation",
+  "data-model": "Connect your tables",
+  analytics: "Explore your data",
+  "sql-editor": "Query a local table",
+  "data-visualization": "Build your first chart",
+  "dashboard-builder": "Create a dashboard",
+  "smart-assistant": "Ask about your data",
+  reports: "Create a report",
+};
+
 export function ImportState({ module, message, action = "Import dataset", children }: { module: ModuleId; message: string; action?: string; children?: ReactNode }) {
-  return <section className="ws-empty ws-placeholder" aria-label="No dataset selected">
+  const heading = importHeadings[module] ?? "Add a dataset";
+  return <section className="ws-panel ws-onboarding" aria-label={heading}>
     <span className="ws-empty-icon"><Glyph name={module} /></span>
-    <h2>No dataset selected</h2>
-    <p>{message}</p>
-    <div className="ws-empty-actions"><Link href="/workspace/import-data" className="ws-primary">{action}</Link>{children}</div>
+    <div className="ws-onboarding-copy"><h2>{heading}</h2><p>{message}</p></div>
+    <div className="ws-bar-group"><Link href="/workspace/import-data" className="ws-primary">{action}</Link>{children}</div>
   </section>;
 }
 

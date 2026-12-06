@@ -12,8 +12,8 @@ import { numeric, temporal, type Result } from "@/lib/data/analytics";
 
 const actions: { id: ModuleId; title: string; detail: string }[] = [
   { id: "data-preview", title: "Data Preview", detail: "Inspect rows, filter, and format cells" },
-  { id: "cleaning-studio", title: "Cleaning Studio", detail: "Profile quality & save Parquet snapshots" },
-  { id: "dashboard-builder", title: "Dashboard Builder", detail: "Build multi-page interactive boards" },
+  { id: "data-profiling", title: "Data Profiling", detail: "Check column distributions and data quality" },
+  { id: "sql-editor", title: "SQL Studio", detail: "Run read-only queries against local tables" },
   { id: "smart-assistant", title: "Smart Assistant", detail: "Ask natural-language DuckDB questions" },
 ];
 
@@ -30,7 +30,7 @@ export function Overview() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [previewData, setPreviewData] = useState<{ id: string; res: Result }>();
+  const [previewData, setPreviewData] = useState<{ dataset: typeof active; res?: Result }>();
 
   async function launchDemo() {
     setBusy(true);
@@ -48,20 +48,20 @@ export function Overview() {
   }
 
   useEffect(() => {
-    let live = true;
     if (!active) return;
+    const controller = new AbortController();
     void import("@/lib/data/sql-run")
-      .then(({ execute }) => execute(active, "SELECT * FROM dataset LIMIT 5", new AbortController().signal))
+      .then(({ execute }) => execute(active, "SELECT * FROM dataset LIMIT 5", controller.signal))
       .then(res => {
-        if (live) setPreviewData({ id: active.id, res });
+        if (!controller.signal.aborted) setPreviewData({ dataset: active, res });
       })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
+      .catch(() => {
+        if (!controller.signal.aborted) setPreviewData({ dataset: active });
+      });
+    return () => controller.abort();
   }, [active]);
 
-  const previewRows = previewData && previewData.id === active?.id ? previewData.res : undefined;
+  const previewRows = previewData?.dataset === active ? previewData?.res : undefined;
 
   const schemaChart = useMemo<Result | undefined>(() => {
     if (!active) return undefined;
@@ -83,7 +83,7 @@ export function Overview() {
       <header className="ws-page-head">
         <div>
           <h1>Overview</h1>
-          <p>Workspace health, active dataset pulse, and local BI workflows.</p>
+          <p>Review your active dataset and continue your local analytics workflow.</p>
         </div>
         <div className="ws-welcome-cta">
           <button className="ws-tool" disabled={busy} onClick={() => void launchDemo()}>
@@ -154,7 +154,7 @@ export function Overview() {
               </div>
               <Link href={moduleUrl("data-profiling")} className="ws-tool">Profile schema</Link>
             </div>
-            <div style={{ padding: "8px 16px 14px" }}>
+            <div className="ws-overview-chart">
               <Chart kind="column" result={schemaChart} color="#5b92dd" />
             </div>
           </section>
@@ -187,28 +187,17 @@ export function Overview() {
                 </table>
               </div>
             ) : (
-              <p style={{ padding: 16 }}>Loading local preview…</p>
+              <p className="ws-overview-preview-note" role="status">{previewData?.dataset === active ? "Sample records are unavailable. Open Data Preview to inspect the dataset." : "Loading local preview…"}</p>
             )}
           </section>
         </div>
-      ) : (
-        <section className="ws-empty">
-          <span className="ws-empty-icon"><Glyph name="import-data" /></span>
-          <h3>Ready to analyze locally</h3>
-          <p>Drop CSV, Excel, JSON, ODS, XML, or Parquet files, or launch the sample retail workspace to inspect every module populated.</p>
-          <div className="ws-empty-actions">
-            <Link href={moduleUrl("import-data")} className="ws-primary"><Glyph name="import-data" />Import dataset</Link>
-            <button className="ws-tool" disabled={busy} onClick={() => void launchDemo()}>Try retail sample</button>
-          </div>
-        </section>
-      )}
+      ) : null}
 
       <div className="ws-overview-work">
         <section className="ws-overview-panel">
           <div className="ws-card-head">
             <div>
               <h2>Guided workflow</h2>
-              <p className="ws-card-sub">End-to-end local analytics pipeline</p>
             </div>
           </div>
           <ol className="ws-overview-list">
@@ -231,7 +220,6 @@ export function Overview() {
           <div className="ws-card-head">
             <div>
               <h2>Quick actions</h2>
-              <p className="ws-card-sub">Jump directly into key studios</p>
             </div>
           </div>
           <ul className="ws-overview-list">
