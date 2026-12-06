@@ -29,7 +29,7 @@ export async function visualizationBlob(config:Visualization,data:VizResult|unde
     const text=config.style.text??theme.text;
     const style={...config.style,background:bg,text,legend:settings.legend&&config.style.legend};
     const option=config.kind==="table"?tableOption(data,text,width,height,bg):visualizationOption(data,{...config,style},theme);
-    const title=settings.title?{text:config.title,subtext:config.subtitle,left:style.align??"left",top:9,textStyle:{color:text,fontFamily:chartFont,fontSize:16,fontWeight:650},subtextStyle:{color:theme.muted,fontFamily:chartFont,fontSize:11}}:undefined;
+    const title=settings.title?{text:config.title,subtext:config.subtitle,left:style.align??"left",top:9,textStyle:{color:text,fontFamily:chartFont(),fontSize:16,fontWeight:650},subtextStyle:{color:theme.muted,fontFamily:chartFont(),fontSize:11}}:undefined;
     if(title&&!Array.isArray(option.grid)&&option.grid)option.grid={...option.grid,top:Number(option.grid.top??40)+30};
     if(title&&Array.isArray(option.grid))option.grid=option.grid.map(grid=>({...grid,top:"12%"}));
     chart.setOption({...option,title,animation:false});
@@ -48,7 +48,7 @@ function tableOption(data:VizResult,ink:string,width:number,height:number,backgr
   const cols=data.result.columns.slice(0,8),rows=[cols,...data.result.rows.slice(0,Math.min(25,Math.floor((height-90)/24)))];
   const cellWidth=Math.floor((width-36)/cols.length),chars=Math.max(5,Math.floor(cellWidth/7));
   return {backgroundColor,graphic:rows.flatMap((row,i)=>row.slice(0,cols.length).map((v,j)=>({type:"text" as const,x:18+j*cellWidth,y:70+24*i,
-    style:{text:(v??"Missing").length>chars?(v??"Missing").slice(0,chars-1)+"…":v??"Missing",fontFamily:chartFont,fontSize:12,fontWeight:i===0?"bold":"normal",fill:ink}})))};
+    style:{text:(v??"Missing").length>chars?(v??"Missing").slice(0,chars-1)+"…":v??"Missing",fontFamily:chartFont(),fontSize:12,fontWeight:i===0?"bold":"normal",fill:ink}})))};
 }
 export async function downloadVisualization(config:Visualization,data:VizResult|undefined,settings:VizExportOptions,theme:ChartTheme){
   download(await visualizationBlob(config,data,settings,theme),stem(settings.name)+"."+settings.format);

@@ -150,10 +150,10 @@ export async function exportReportPng(data: Dataset, report: Report): Promise<Bl
   ctx.fillStyle = report.theme?.palette?.[0] ?? "#5148c3";
   ctx.fillRect(48, 36, canvas.width - 96, 6);
   ctx.fillStyle = report.theme?.text ?? paperChart.text;
-  ctx.font = `650 30px ${chartFont}`;
+  ctx.font = `650 30px ${chartFont()}`;
   ctx.fillText(report.title || `${data.name} Report`, 48, 86);
   ctx.fillStyle = "#596479";
-  ctx.font = `16px ${chartFont}`;
+  ctx.font = `16px ${chartFont()}`;
   ctx.fillText(`${data.name} · ${data.rowCount.toLocaleString()} rows · ${sections.length} section(s)`, 48, 114);
 
   let y = 160;
@@ -161,10 +161,10 @@ export async function exportReportPng(data: Dataset, report: Report): Promise<Bl
     ctx.strokeStyle = "#dde1eb";
     ctx.strokeRect(48, y, canvas.width - 96, 115);
     ctx.fillStyle = report.theme?.text ?? paperChart.text;
-    ctx.font = `650 20px ${chartFont}`;
+    ctx.font = `650 20px ${chartFont()}`;
     ctx.fillText(s.title.slice(0, 70), 68, y + 34);
     ctx.fillStyle = "#4b5563";
-    ctx.font = `15px ${chartFont}`;
+    ctx.font = `15px ${chartFont()}`;
     const summary = s.kind === "kpi" && s.result?.rows[0] ? `${s.result.columns[0]} = ${s.result.rows[0][0]}` : (s.text || `${s.result?.rows.length ?? 0} result row(s)`).slice(0, 110);
     ctx.fillText(summary, 68, y + 72);
     y += 132;

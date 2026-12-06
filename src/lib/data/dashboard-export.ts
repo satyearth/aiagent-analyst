@@ -70,9 +70,9 @@ export async function exportDashboardPng(board: Board, canvasEl: HTMLElement | n
   ctx.fillStyle = board.theme?.palette?.[0] || theme.palette[0];
   ctx.fillRect(40, 32, out.width - 80, 2);
   ctx.fillStyle = board.theme?.text || theme.text;
-  ctx.font = `650 28px ${chartFont}`;
+  ctx.font = `650 28px ${chartFont()}`;
   ctx.fillText(board.name || "Dashboard", 40, 74);
-  ctx.font = `14px ${chartFont}`;
+  ctx.font = `14px ${chartFont()}`;
   ctx.fillStyle = theme.muted;
   ctx.fillText(`Cleanlytics Local Dashboard · ${new Date().toLocaleString()}`, 40, 98);
 
@@ -92,7 +92,7 @@ export async function exportDashboardPng(board: Board, canvasEl: HTMLElement | n
 
     const title = card.querySelector(".ws-widget-title strong")?.textContent || "Widget";
     ctx.fillStyle = cardStyle.color || theme.text;
-    ctx.font = `650 16px ${chartFont}`;
+    ctx.font = `650 16px ${chartFont()}`;
     ctx.fillText(title.slice(0, 48), cx + 16, cy + 28);
 
     const svg = card.querySelector<SVGSVGElement>(widgetGraphic);
@@ -112,7 +112,7 @@ export async function exportDashboardPng(board: Board, canvasEl: HTMLElement | n
     }
     if (kpi || !svg) {
       const summary = kpi || card.innerText.slice(title.length).trim().slice(0, 120);
-      ctx.font = `${kpi ? "650 36px" : "16px"} ${chartFont}`;
+      ctx.font = `${kpi ? "650 36px" : "16px"} ${chartFont()}`;
       ctx.fillStyle = cardStyle.color || theme.text;
       ctx.fillText(summary || "—", cx + 24, cy + (kpi ? 160 : 105), cardW - 48);
     }

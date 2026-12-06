@@ -111,6 +111,6 @@ export function buildChartOption(
           inRange: { color: [theme.tint, baseColor] },
         }
       : undefined,
-    series: [{ ...series, label: { show: labels, color: theme.text, fontFamily: chartFont, fontSize: 11 } }],
+    series: [{ ...series, label: { show: labels, color: theme.text, fontFamily: chartFont(), fontSize: 11 } }],
   } as EChartsOption;
 }

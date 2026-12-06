@@ -236,9 +236,9 @@ export function visualizationOption(input:VizResult,config:Visualization,theme:C
       if(rows.length!==1||n===undefined)throw new Error("A KPI needs a single finite result. Choose an aggregation or filter to one row.");
       const goal=target>=0?numericCell(rows[0][target]):null;
       return {animation:false,backgroundColor:style.background,graphic:[
-        {type:"text",left:"center",top:"32%",style:{text:fmt(n),fontFamily:chartFont,fontSize:34,fontWeight:650,fill:text}},
-        {type:"text",left:"center",top:"55%",style:{text:safe(columns[value]?.name??"Value"),fontFamily:chartFont,fontSize:13,fill:chartStyle.muted}},
-        ...(goal===null?[]:[{type:"text" as const,left:"center",top:"68%",style:{text:"Target "+fmt(goal)+"  ·  Difference "+fmt(n-goal),fontFamily:chartFont,fontSize:12,fill:chartStyle.muted}}]),
+        {type:"text",left:"center",top:"32%",style:{text:fmt(n),fontFamily:chartFont(),fontSize:34,fontWeight:650,fill:text}},
+        {type:"text",left:"center",top:"55%",style:{text:safe(columns[value]?.name??"Value"),fontFamily:chartFont(),fontSize:13,fill:chartStyle.muted}},
+        ...(goal===null?[]:[{type:"text" as const,left:"center",top:"68%",style:{text:"Target "+fmt(goal)+"  ·  Difference "+fmt(n-goal),fontFamily:chartFont(),fontSize:12,fill:chartStyle.muted}}]),
       ]};
     }
     case "radar":{
@@ -408,6 +408,6 @@ export function visualizationOption(input:VizResult,config:Visualization,theme:C
       }
       return [title,...columns.map((c,i)=>safe(c.name)+": "+safe(numericCell(row[i])!==null&&/INT|DOUBLE|FLOAT|DECIMAL/.test(c.type)?fmt(Number(row[i])):str(row[i])))].join("\n");
     }};
-  return {...chartChrome(chartStyle),backgroundColor:style.background,color:[...colors],tooltip,legend:legends,textStyle:{color:text,fontFamily:!style.font||style.font==="inherit"?chartFont:style.font,fontWeight:style.weight,fontSize:style.size??12},grid:grid??baseGrid,
+  return {...chartChrome(chartStyle),backgroundColor:style.background,color:[...colors],tooltip,legend:legends,textStyle:{color:text,fontFamily:!style.font||style.font==="inherit"?chartFont():style.font,fontWeight:style.weight,fontSize:style.size??12},grid:grid??baseGrid,
     xAxis:axes.x,yAxis:axes.y,series,radar,visualMap,dataZoom:zoom,brush} as EChartsOption;
 }
