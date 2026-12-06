@@ -94,8 +94,9 @@ export async function verifyDelivery(page, base, commit) {
 
   // 5. Project backup & restore with Zod validation
   await page.goto(base + "/workspace/projects");
-  await page.getByLabel("Project name").fill("Phase5 Backup");
   await button("Rename").click();
+  await page.getByRole("dialog").getByLabel("Project name").fill("Phase5 Backup");
+  await page.getByRole("dialog").getByRole("button", { name: "Rename project", exact: true }).click();
   await page.getByRole("heading", { name: "Phase5 Backup", exact: true }).waitFor();
   const backupDl = await captureDownload(page, () => button("Export backup (.zip)").click());
   assert.equal(backupDl.name, "Phase5 Backup.cleanlytics.zip");

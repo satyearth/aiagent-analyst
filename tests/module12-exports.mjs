@@ -94,8 +94,9 @@ export async function verifyModule12Exports(page, base, commit) {
   const [zipDl] = await Promise.all([page.waitForEvent("download"), button("Export backup (.zip)").click()]);
   const zipBytes = await readFile(await zipDl.path());
 
-  await field("Project name").fill("Isolated Report Workspace");
   await button("Create project").click();
+  await page.getByRole("dialog").getByLabel("Project name").fill("Isolated Report Workspace");
+  await page.getByRole("dialog").getByRole("button", { name: "Create project", exact: true }).click();
   await field("Current project").selectOption({ label: "Isolated Report Workspace" });
   await page.goto(base + "/workspace/reports");
   await page.getByRole("link", { name: "Import a dataset to create reports" }).waitFor();

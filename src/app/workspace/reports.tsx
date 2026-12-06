@@ -57,7 +57,7 @@ export function Reports() {
       <header className="ws-page-head">
         <div>
           <h1>Reports</h1>
-          <p>Compile multi-page executive PDFs, Excel workbooks, charts, and auditable findings locally in your browser.</p>
+          <p>Turn your findings into a report you can preview, save, and export.</p>
         </div>
       </header>
       {active ? <Editor key={active.id} data={active} /> : <ImportState module="reports" message="Build a multi-page report with tables, charts and analysis from your data." action="Import a dataset to create reports" />}
@@ -342,6 +342,7 @@ function Editor({ data }: { data: Dataset }) {
           <button className="ws-tool" disabled={!!busy || !record} onClick={() => setPreview(!preview)}>{preview ? "Edit report" : "Print preview"}</button>
           <button className="ws-primary" disabled={!!busy || !record} onClick={() => void downloadPdf()}>Download PDF</button>
           <button className="ws-tool" disabled={!!busy || !record} onClick={() => window.print()}>Print / Save PDF</button>
+          {!preview && <a className="ws-tool rp-setup-link" href="#report-setup">Report setup</a>}
           {dirty && <span className="ws-badge ws-badge-warn">Unsaved edits</span>}
         </div>
       </div>
@@ -392,70 +393,6 @@ function Editor({ data }: { data: Dataset }) {
             setNotice(`Generated report "${rep.title}". Review and Save when ready.`);
           }}
           onClose={() => setDrawer("")}
-        />
-      )}
-
-      {!preview && <ExportControls data={data} />}
-
-      {!preview && (
-        <fieldset className="ws-no-print" disabled={!!busy || !record}>
-          <legend>Report settings</legend>
-          <label>
-            Report title
-            <input value={report.title} onChange={e => change({ ...report, title: e.target.value })} />
-          </label>
-          <label>
-            Description
-            <input value={report.description} onChange={e => change({ ...report, description: e.target.value })} />
-          </label>
-          <label>
-            Layout
-            <select value={report.layout} onChange={e => change({ ...report, layout: e.target.value as Report["layout"] })}>
-              <option value="single">Single column</option>
-              <option value="columns">Two columns</option>
-            </select>
-          </label>
-          <label>
-            Section source
-            <select aria-label="Section source" value={source} onChange={e => setSource(e.target.value)}>
-              {STRUCTURAL_SOURCES.map(v => <option key={v}>{v}</option>)}
-              {record?.queries?.saved.map(q => <option key={q.id} value={`query:${q.id}`}>Query · {q.name}</option>)}
-              {vizList.map(v => <option key={v.id} value={`viz:${v.id}`}>Visual · {v.config.title}</option>)}
-              {techList.map(t => <option key={t.name} value={`technique:${t.name}`}>Analytics · {t.name}</option>)}
-              {record?.boards?.items.flatMap(b =>
-                b.widgets.map(w => <option key={w.id} value={`widget:${w.id}`}>{b.name} · {w.title || w.mapping.kind}</option>),
-              )}
-            </select>
-          </label>
-          <button onClick={() => void add()}>Add section</button>
-          <button type="button" onClick={() => void refreshAllLinked()}>Refresh linked</button>
-        </fieldset>
-      )}
-
-      {!preview && (
-        <ReportAdvancedPanel
-          report={report}
-          brandKits={project?.reportBrandKits ?? []}
-          pdfQuality={pdfQuality}
-          pdfPageRange={pdfPageRange}
-          includeDataInJson={includeDataInJson}
-          onChangeReport={r => change(r)}
-          onSaveBrandKit={kit => {
-            if (project?.id) {
-              void updateProject(p => ({ reportBrandKits: [...(p.reportBrandKits ?? []).filter(k => k.name !== kit.name), kit] }));
-              setNotice(`Saved brand kit "${kit.name}".`);
-            }
-          }}
-          onPdfQuality={setPdfQuality}
-          onPdfPageRange={setPdfPageRange}
-          onIncludeDataInJson={setIncludeDataInJson}
-          onExportXlsx={() => void exportXlsx()}
-          onExportPng={() => void exportPng()}
-          onExportPortableJson={() => void exportJson()}
-          onImportPortableJson={imported => {
-            change({ ...imported, id: crypto.randomUUID(), sourceDeps: [{ datasetId: data.id, version: data.storageKey ?? data.id }] });
-            setNotice(`Imported portable report "${imported.title}".`);
-          }}
         />
       )}
 
@@ -521,6 +458,7 @@ function Editor({ data }: { data: Dataset }) {
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
 
+      <div className="rp-workbench" data-preview={preview}>
       <article className="ws-report" style={{ background: report.theme?.background, color: report.theme?.text }}>
         {(report.headerText || report.theme?.brandTitle || report.theme?.logoDataUrl) && (
           <div className="rp-page-meta">
@@ -534,6 +472,13 @@ function Editor({ data }: { data: Dataset }) {
           <p>{resolveReportTokens(report.description, data)}</p>
         </header>
 
+        {!preview && curPage.sections.length === 0 && (
+          <div className="ws-chart-state ws-no-print">
+            <h3>This page has no sections yet</h3>
+            <p>Add a dataset summary, a chart, or your own text to start the report.</p>
+            <a href="#report-setup">Choose a section source</a>
+          </div>
+        )}
         <div className="ws-report-sections" data-layout={report.layout}>
           {curPage.sections.map((s, i) => (
             <section
@@ -644,6 +589,72 @@ function Editor({ data }: { data: Dataset }) {
           </footer>
         )}
       </article>
+      {!preview && <aside className="rp-inspector ws-no-print" id="report-setup" aria-label="Report setup" tabIndex={-1}>
+      {!preview && (
+        <fieldset className="ws-no-print" disabled={!!busy || !record}>
+          <legend>Report settings</legend>
+          <label>
+            Report title
+            <input value={report.title} onChange={e => change({ ...report, title: e.target.value })} />
+          </label>
+          <label>
+            Description
+            <input value={report.description} onChange={e => change({ ...report, description: e.target.value })} />
+          </label>
+          <label>
+            Layout
+            <select value={report.layout} onChange={e => change({ ...report, layout: e.target.value as Report["layout"] })}>
+              <option value="single">Single column</option>
+              <option value="columns">Two columns</option>
+            </select>
+          </label>
+          <label>
+            Section source
+            <select aria-label="Section source" value={source} onChange={e => setSource(e.target.value)}>
+              {STRUCTURAL_SOURCES.map(v => <option key={v}>{v}</option>)}
+              {record?.queries?.saved.map(q => <option key={q.id} value={`query:${q.id}`}>Query · {q.name}</option>)}
+              {vizList.map(v => <option key={v.id} value={`viz:${v.id}`}>Visual · {v.config.title}</option>)}
+              {techList.map(t => <option key={t.name} value={`technique:${t.name}`}>Analytics · {t.name}</option>)}
+              {record?.boards?.items.flatMap(b =>
+                b.widgets.map(w => <option key={w.id} value={`widget:${w.id}`}>{b.name} · {w.title || w.mapping.kind}</option>),
+              )}
+            </select>
+          </label>
+          <button onClick={() => void add()}>Add section</button>
+          <button type="button" onClick={() => void refreshAllLinked()}>Refresh linked</button>
+        </fieldset>
+      )}
+
+      {!preview && (
+        <ReportAdvancedPanel
+          report={report}
+          brandKits={project?.reportBrandKits ?? []}
+          pdfQuality={pdfQuality}
+          pdfPageRange={pdfPageRange}
+          includeDataInJson={includeDataInJson}
+          onChangeReport={r => change(r)}
+          onSaveBrandKit={kit => {
+            if (project?.id) {
+              void updateProject(p => ({ reportBrandKits: [...(p.reportBrandKits ?? []).filter(k => k.name !== kit.name), kit] }));
+              setNotice(`Saved brand kit "${kit.name}".`);
+            }
+          }}
+          onPdfQuality={setPdfQuality}
+          onPdfPageRange={setPdfPageRange}
+          onIncludeDataInJson={setIncludeDataInJson}
+          onExportXlsx={() => void exportXlsx()}
+          onExportPng={() => void exportPng()}
+          onExportPortableJson={() => void exportJson()}
+          onImportPortableJson={imported => {
+            change({ ...imported, id: crypto.randomUUID(), sourceDeps: [{ datasetId: data.id, version: data.storageKey ?? data.id }] });
+            setNotice(`Imported portable report "${imported.title}".`);
+          }}
+        />
+      )}
+
+        <ExportControls data={data} />
+      </aside>}
+      </div>
     </div>
   );
 }

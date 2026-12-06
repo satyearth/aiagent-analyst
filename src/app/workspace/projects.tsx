@@ -10,9 +10,8 @@ import { download } from "@/lib/data/download";
 import { Glyph } from "./glyph";
 
 export function Projects({ recent = false }: { recent?: boolean }) {
-  const { confirm } = useWorkspaceDialog();
+  const { confirm, prompt } = useWorkspaceDialog();
   const { projects, project, projectStats, datasets, active, manage, restore } = useDatasets();
-  const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -27,11 +26,19 @@ export function Projects({ recent = false }: { recent?: boolean }) {
 
   if (!project) return <p role="status">Opening local projects…</p>;
 
-  async function run(action: ProjectAction, id: string) {
+  async function run(action: ProjectAction, id: string, name = "") {
     setBusy(true); setError(""); setNotice("");
-    try { await manage(action, id, name); setName(""); }
+    try { await manage(action, id, name); }
     catch (e) { setError(String(e)); }
     finally { setBusy(false); }
+  }
+
+  async function nameProject(action: "create" | "rename") {
+    if (!project) return;
+    const creating = action === "create";
+    const title = creating ? "Create project" : "Rename project";
+    const name = await prompt(title, creating ? "" : project.name, { action: title, fieldLabel: "Project name" });
+    if (name?.trim()) await run(action, project.id, name);
   }
 
   async function exportBackup() {
@@ -69,7 +76,10 @@ export function Projects({ recent = false }: { recent?: boolean }) {
           <h1>Projects</h1>
           <p>Create, switch, organize, and back up local browser projects.</p>
         </div>
-        {usage !== undefined && <span className="ws-badge">Origin storage: {(usage / (1024 * 1024)).toFixed(2)} MB</span>}
+        <div className="ws-bar-group">
+          {usage !== undefined && <span className="ws-card-sub">Browser storage: {(usage / (1024 * 1024)).toFixed(2)} MB</span>}
+          <button className="ws-primary" disabled={busy} onClick={() => void nameProject("create")}>Create project</button>
+        </div>
       </header>
     )}
     <section className="ws-panel ws-data ws-controls" aria-label={recent ? "Recently opened projects" : "Local projects"}>
@@ -103,12 +113,9 @@ export function Projects({ recent = false }: { recent?: boolean }) {
         <div className="ws-management">
           <fieldset disabled={busy}>
             <legend>Manage project</legend>
-            <label className="ws-form-field">Project name<input placeholder="Enter a project name" value={name} onChange={e => setName(e.target.value)} /></label>
-            <button className="ws-primary" disabled={busy || !name.trim()} onClick={() => void run("create", project.id)}>Create project</button>
-            <button className="ws-tool" disabled={busy || !name.trim()} onClick={() => void run("rename", project.id)}>Rename</button>
+            <button className="ws-tool" disabled={busy} onClick={() => void nameProject("rename")}>Rename</button>
             <button className="ws-tool" disabled={busy} onClick={() => void run("duplicate", project.id)}>Duplicate</button>
-            <button className="ws-tool ws-danger" disabled={busy} onClick={async () => { if (await confirm("Delete " + project.name + " and its " + datasets.length + " datasets?", "Delete project", true)) void run("delete", project.id); }}>Delete project</button>
-          </fieldset>
+                     </fieldset>
           <fieldset disabled={busy}>
             <legend>Backup and restore</legend>
             <button className="ws-tool" onClick={() => void exportBackup()}>Export backup (.zip)</button>
@@ -116,7 +123,7 @@ export function Projects({ recent = false }: { recent?: boolean }) {
             <input hidden aria-label="Restore backup" ref={backupInput} type="file" accept=".zip,.cleanlytics.zip" onChange={e => void importBackup(e.target.files?.[0])} />
           </fieldset>
         </div>
-        <h2>Datasets</h2>
+        <h2>Datasets in this project</h2>
         {datasets.length > 0 ? (
           <div className="ws-grid-scroll" style={{ maxHeight: 340 }}>
             <table>
@@ -151,6 +158,9 @@ export function Projects({ recent = false }: { recent?: boolean }) {
             <Link className="ws-tool" href="/workspace/import-data">Import a dataset</Link>
           </div>
         )}
+        <div className="ws-bar ws-project-risk"><p>Deleting a project also deletes its datasets.</p>
+          <button className="ws-tool ws-danger" disabled={busy} onClick={async () => { if (await confirm("Delete " + project.name + " and its " + datasets.length + " datasets?", "Delete project", true)) void run("delete", project.id); }}>Delete project</button>
+        </div>
       </>}
       {busy && <p role="status">Updating project…</p>}
       {notice && <p role="status" data-tone="success">{notice}</p>}

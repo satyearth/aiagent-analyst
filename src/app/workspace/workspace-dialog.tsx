@@ -3,10 +3,10 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Glyph } from "./glyph";
 
-type Request = { title: string; message?: string; action: string; danger?: boolean; initial?: string };
+type Request = { title: string; message?: string; action: string; danger?: boolean; initial?: string; fieldLabel?: string };
 type DialogActions = {
   confirm: (message: string, action?: string, danger?: boolean) => Promise<boolean>;
-  prompt: (title: string, initial: string) => Promise<string | null>;
+  prompt: (title: string, initial: string, options?: { action: string; fieldLabel: string }) => Promise<string | null>;
 };
 const DialogContext = createContext<DialogActions | null>(null);
 
@@ -40,7 +40,7 @@ export function WorkspaceDialogs({ children }: { children: ReactNode }) {
 
   return <DialogContext.Provider value={{
     confirm: async (message, action = "Continue", danger) => (await ask({ title: action, message, action, danger })) !== null,
-    prompt: (title, initial) => ask({ title, action: "Save name", initial }),
+    prompt: (title, initial, options) => ask({ title, action: "Save name", initial, ...options }),
   }}>
     {children}
     <dialog className="ws-confirm" ref={dialog} aria-labelledby="workspace-dialog-title" aria-describedby={request?.message ? "workspace-dialog-message" : undefined}
@@ -56,7 +56,7 @@ export function WorkspaceDialogs({ children }: { children: ReactNode }) {
         </div>
         <div className="ws-confirm-body">
           {request.message && <p id="workspace-dialog-message">{request.message}</p>}
-          {request.initial !== undefined && <label className="ws-dialog-field">Name<input name="name" defaultValue={request.initial} required ref={element => { initialFocus.current = element; }} /></label>}
+          {request.initial !== undefined && <label className="ws-dialog-field">{request.fieldLabel ?? "Name"}<input name="name" defaultValue={request.initial} required ref={element => { initialFocus.current = element; }} /></label>}
         </div>
         <div className="ws-confirm-actions">
           <button type="button" className="ws-tool" ref={request.initial === undefined ? element => { initialFocus.current = element; } : undefined} onClick={() => dialog.current?.close()}>Cancel</button>

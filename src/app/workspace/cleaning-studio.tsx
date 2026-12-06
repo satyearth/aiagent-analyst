@@ -151,7 +151,7 @@ function Studio({ data }: { data: Dataset }) {
           <div><dt>IQR outliers</dt><dd>{outlierTotal}</dd></div>
         </dl>
         <details><summary>How the score is calculated</summary><p>Each cell receives four checks for missing values, surrounding whitespace, mixed types and IQR outliers. Each row receives one duplicate check. The score is the percentage of checks passed. Mixed types flag exceptions to a majority numeric, date or boolean pattern in text.</p></details>
-        <div className="ws-grid-scroll"><table><thead><tr>{["Column", "Type", "Distinct", "Missing", "Whitespace", "Mixed type", "IQR outliers"].map(h => <th key={h}>{h}</th>)}</tr></thead>
+        <div className="ws-grid-scroll"><table><thead><tr>{["Column", "Type", "Distinct", "Missing", "Whitespace", "Mixed type", "Unusual values"].map(h => <th key={h} title={h === "Unusual values" ? "Interquartile range (IQR) outliers" : undefined}>{h}</th>)}</tr></thead>
           <tbody>{report.columns.map(c => <tr key={c.name}><th>{c.name}</th><td>{c.type}</td><td>{c.unique}</td><td>{c.absent}</td><td>{c.whitespace}</td><td>{c.inconsistent}{c.inconsistent > 0 && " (" + c.expected + " expected)"}</td><td>{c.outliers}</td></tr>)}</tbody></table></div>
       </> : !error && <LoadingState>Profiling columns…</LoadingState>}
       {data.step && report && <p role="status">Reprofiled {data.rowCount} rows after {data.step.label}. {data.step.affected} affected in the reviewed operation.</p>}
@@ -161,7 +161,7 @@ function Studio({ data }: { data: Dataset }) {
     </section>
 
     <section className="ws-panel ws-data">
-      <h2>Transform dataset</h2>
+      <h2>Preview and apply a fix</h2>
       {queued.length > 0 && <fieldset disabled={!!busy}><legend>Selected in Data Profiling</legend>{queued.map((item,i) => <button key={i} onClick={() => { setStep(item); void inspect(item); }}>Review {item.op} · {item.column}</button>)}</fieldset>}
       <fieldset disabled={!!busy}>
         <label>Operation<select aria-label="Operation" value={step.op} onChange={e => edit({ op: e.target.value as Operation })}>{operations.map(op => <option key={op}>{op}</option>)}</select></label>

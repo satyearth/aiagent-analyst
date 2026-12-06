@@ -79,6 +79,7 @@ export async function verifyStudioAdvanced(chromium,base,options){
     await run();await result("11");
 
     await button("New query tab").click();
+    await page.locator("summary").getByText("Manage tabs", { exact: true }).click();
     await label("Tab name").fill("Parameter draft");
     const statement="SELECT SUM(amount) AS value FROM dataset WHERE code=$group";
     await editor().fill(statement);
@@ -98,8 +99,9 @@ export async function verifyStudioAdvanced(chromium,base,options){
     await page.getByText("1 of 6 exercises verified.",{exact:true}).waitFor();
 
     await page.goto(base+"/workspace/projects");
-    await label("Project name").fill("Separate project");
     await button("Create project").click();
+    await page.getByRole("dialog").getByLabel("Project name").fill("Separate project");
+    await page.getByRole("dialog").getByRole("button", { name: "Create project", exact: true }).click();
     await label("Current project").selectOption({label:"Separate project"});
     await page.goto(base+"/workspace/import-data");
     await page.locator("input[type=file]").setInputFiles({name:"separate.csv",mimeType:"text/csv",buffer:Buffer.from("value\n2\n")});

@@ -32,7 +32,7 @@ export function SqlEditor(){
     <header className="ws-page-head">
       <div>
         <h1>SQL Studio</h1>
-        <p>Write read-only DuckDB SQL, explore project schemas, manage parameterized tabs, and chart outputs.</p>
+        <p>Write and run read-only SQL. Use the table explorer to look up columns as you go.</p>
       </div>
     </header>
     {active?<StudioTabs key={active.id+"::"+(active.storageKey??"")} data={active} datasets={datasets} project={project}/>:
@@ -87,18 +87,21 @@ function StudioTabs(props:{data:Dataset;datasets:Dataset[];project?:Project}){
   const selected=session.drafts.find(d=>d.id===session.active)!;
   const index=session.drafts.indexOf(selected);
   return <div className="ws-controls">
-    <nav className="ws-studio-tabs ws-segmented" aria-label="Query tabs">{session.drafts.map(d=><button key={d.id} aria-pressed={d.id===session.active}
+    <div className="ws-sql-tab-bar"><nav className="ws-studio-tabs ws-segmented" aria-label="Query tabs">{session.drafts.map(d=><button key={d.id} aria-pressed={d.id===session.active}
       onClick={()=>commit(s=>({...s,active:d.id}))}>{d.name}{d.sql!==d.savedSql?" *":""}</button>)}</nav>
-    <fieldset><legend>Manage tabs</legend>
-      <button disabled={session.drafts.length>=12} onClick={()=>add()}>New query tab</button>
+    <div className="ws-bar-group">
+      <button className="ws-tool" disabled={session.drafts.length>=12} onClick={()=>add()}>New query tab</button>
+      <button className="ws-tool" aria-pressed={session.showSchema!==false} onClick={()=>commit(s=>({...s,showSchema:s.showSchema===false}))}>Toggle schema panel</button>
+    </div>
+    </div>
+    <details className="ws-studio-tab-options"><summary>Manage tabs</summary><fieldset aria-label="Manage tabs">
       <button disabled={session.drafts.length>=12} onClick={()=>add(selected)}>Duplicate query tab</button>
       <label>Tab name<input aria-label="Tab name" value={selected.name} onChange={e=>edit(selected.id,{name:e.target.value})}/></label>
       <button disabled={!index} onClick={()=>move(selected.id,-1)}>Move tab left</button>
       <button disabled={index===session.drafts.length-1} onClick={()=>move(selected.id,1)}>Move tab right</button>
       <button onClick={()=>close(selected.id)}>Close query tab</button>
-      <button aria-pressed={session.showSchema!==false} onClick={()=>commit(s=>({...s,showSchema:s.showSchema===false}))}>Toggle schema panel</button>
-      {status&&<span aria-live="polite">{status}</span>}
-    </fieldset>
+    </fieldset></details>
+    {status&&<p className="ws-sql-save-status" aria-live="polite">{status}</p>}
     {session.drafts.map(draft=><Studio key={draft.id} {...props} draft={draft} visible={draft.id===session.active}
       layout={session} updateLayout={patch=>commit(s=>({...s,...patch}))} updateDraft={patch=>edit(draft.id,patch)}
       canOpen={session.drafts.length<12} openQuery={source=>add(undefined,source)}
@@ -279,19 +282,23 @@ function Studio({data,datasets,project,draft,visible,layout,updateLayout,updateD
           <p className="ws-card-sub">{data.rowCount.toLocaleString()} rows · {data.columns.length} columns · Read-only DuckDB</p>
         </div>
       </div>
-      <fieldset><legend>Query controls</legend>
+      <div className="ws-bar ws-sql-run">
         <button className="ws-primary" disabled={busy} onClick={()=>void run()}>Run query</button>
+        <button className="ws-tool" disabled={!busy} onClick={()=>abort.current?.abort("Query cancelled.")}>Cancel query</button>
+      </div>
+      <StudioEditor value={sql} change={change} run={()=>void run("current")} queries={schema} actionsRef={actions} wrap={wrap} size={size} error={error}/>
+      <details className="ws-sql-run-options"><summary>Run options</summary><fieldset aria-label="Run options">
         <button disabled={busy} onClick={()=>void run("current")}>Run current statement</button>
         <button disabled={busy} onClick={()=>void run("selected")}>Run selected SQL</button>
         <button disabled={busy} onClick={()=>void run("all")}>Run all</button>
-        <button disabled={!busy} onClick={()=>abort.current?.abort("Query cancelled.")}>Cancel query</button>
         <button disabled={busy} onClick={()=>void run("explain")}>Explain</button>
         <button disabled={busy} onClick={()=>void run("analyze")}>Explain analyze</button>
+      </fieldset></details>
+      <fieldset><legend>Save query</legend>
         <label>Query name<input aria-label="Query name" value={name} onChange={e=>setName(e.target.value)}/></label>
         <button disabled={busy} onClick={()=>void save()}>Save query</button>
       </fieldset>
       <details><summary>Saved query details</summary><fieldset><label>Description<input value={description} onChange={e=>setDescription(e.target.value)}/></label><label>Tags (comma-separated)<input value={tags} onChange={e=>setTags(e.target.value)}/></label><label>Folder<input value={folder} onChange={e=>setFolder(e.target.value)}/></label><label>Open SQL file<input type="file" accept=".sql,text/plain" onChange={e=>{const f=e.target.files?.[0];if(f){if(f.size>24000)report("Use a SQL file up to 24 KB.");else void f.text().then(change).catch(report);}}}/></label></fieldset></details>
-      <StudioEditor value={sql} change={change} run={()=>void run("current")} queries={schema} actionsRef={actions} wrap={wrap} size={size} error={error}/>
       <details><summary>Editor settings and examples</summary>
         <fieldset><legend>Editing</legend>
           <label><input type="checkbox" checked={wrap} onChange={e=>updateLayout({wrap:e.target.checked})}/>Word wrap</label>

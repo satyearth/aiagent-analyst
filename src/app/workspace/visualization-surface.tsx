@@ -3,6 +3,7 @@
 import { useWorkspaceDialog } from "./workspace-dialog";
 
 import Link from "next/link";
+import { ActionMenu } from "./action-menu";
 import { useEffect,useRef,useState,type CSSProperties } from "react";
 import { readBoards,updateBoards,type Dataset,type Project,type SavedQuery } from "@/lib/data/catalog";
 import { newWidget } from "@/lib/data/boards";
@@ -38,6 +39,8 @@ interface Surface {
 }
 
 export function StudioSurface(p:Surface){
+  const [galleryQuery, setGalleryQuery] = useState("");
+  const matches = chartKinds.filter(kind => charts[kind].label.toLowerCase().includes(galleryQuery.trim().toLowerCase()));
   const { prompt } = useWorkspaceDialog();
   const canvas=useRef<HTMLElement>(null);
   const [peer,setPeer]=useState("");
@@ -72,12 +75,14 @@ export function StudioSurface(p:Surface){
         <button className="ws-primary" onClick={()=>p.save()}>Save visualization</button>
         <button className="ws-tool" onClick={()=>p.setShowLibrary(!p.showLibrary)} aria-expanded={p.showLibrary}>Library</button>
         <button className="ws-tool" onClick={()=>p.openDraft(initial())}>New visualization</button>
-        <button className="ws-tool" onClick={rename}>Rename</button>
-        <button className="ws-tool" onClick={()=>p.save(true)}>Duplicate</button>
         <button className="ws-tool" aria-expanded={p.showExport} onClick={()=>p.setShowExport(!p.showExport)}>Export</button>
         <button className="ws-tool" aria-expanded={p.showPin} onClick={()=>p.setShowPin(!p.showPin)} disabled={!data||!result}>Add to Dashboard</button>
-        <button className="ws-tool" onClick={p.refresh}>Refresh</button>
-        <button className="ws-tool" onClick={()=>setDraft(initial())}>Reset</button>
+        <ActionMenu label="More actions">
+        <button className="ws-tool" onClick={rename}>Rename</button>
+        <button className="ws-tool" onClick={()=>p.save(true)}>Duplicate</button>
+          <button className="ws-tool" onClick={p.refresh}>Refresh</button>
+          <button className="ws-tool" onClick={()=>setDraft(initial())}>Reset</button>
+        </ActionMenu>
       </div>
     </header>
     {p.showLibrary&&<VisualizationLibrary library={library} datasets={datasets} update={update} open={p.openDraft} report={p.report}/>}
@@ -169,7 +174,7 @@ export function StudioSurface(p:Surface){
         <div className="vz-controls">
           {p.tab==="build"&&<>
             <label>Chart type<select aria-label="Chart type" value={config.kind} onChange={e=>p.choose(e.target.value as ChartKind)}>{chartKinds.map(kind=><option key={kind} value={kind}>{charts[kind].label}</option>)}</select></label>
-            <details className="vz-disclosure"><summary>Chart gallery</summary><div className="vz-chart-types">{chartKinds.map(kind=><button key={kind} aria-pressed={config.kind===kind} className="ws-tool" onClick={()=>p.choose(kind)}>{charts[kind].label}</button>)}</div></details>
+            <details className="vz-disclosure"><summary>Chart gallery</summary><label className="vz-gallery-search">Find a chart type<input type="search" value={galleryQuery} onChange={event=>setGalleryQuery(event.target.value)} /></label>{!matches.length && <p role="status">No chart types match.</p>}<div className="vz-chart-types">{matches.map(kind=><button key={kind} aria-pressed={config.kind===kind} className="ws-tool" onClick={()=>p.choose(kind)}>{charts[kind].label}</button>)}</div></details>
             <FieldZones config={config} fields={fields} mapping={setup}/>
             {config.kind==="combo"&&<p>Secondary axes can make unrelated scales appear comparable. Review both units and ranges.</p>}
             <VisualizationCalculations config={config} change={setDraft}/>

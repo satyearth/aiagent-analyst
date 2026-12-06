@@ -4,26 +4,13 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Glyph } from "./glyph";
-import { moduleUrl, type ModuleId } from "./modules";
+import { moduleUrl } from "./modules";
 import { Projects } from "./projects";
 import { useDatasets } from "./datasets";
 import { Chart } from "./chart";
 import { numeric, temporal, type Result } from "@/lib/data/analytics";
 
-const actions: { id: ModuleId; title: string; detail: string }[] = [
-  { id: "data-preview", title: "Data Preview", detail: "Inspect rows, filter, and format cells" },
-  { id: "data-profiling", title: "Data Profiling", detail: "Check column distributions and data quality" },
-  { id: "sql-editor", title: "SQL Studio", detail: "Run read-only queries against local tables" },
-  { id: "smart-assistant", title: "Smart Assistant", detail: "Ask natural-language DuckDB questions" },
-];
-
-const tourSteps: { id: ModuleId; label: string; detail: string }[] = [
-  { id: "import-data", label: "1. Import", detail: "Load CSV, XLSX, JSON, ODS, or Parquet locally" },
-  { id: "cleaning-studio", label: "2. Clean", detail: "Profile nulls/outliers and save version snapshots" },
-  { id: "analytics", label: "3. Analyze", detail: "Compute statistics, models, forecasts, and SQL" },
-  { id: "dashboard-builder", label: "4. Dashboard", detail: "Design interactive Gridstack + ECharts views" },
-  { id: "reports", label: "5. Report & Export", detail: "Export PDF briefs, multi-sheet XLSX, or .zip backups" },
-];
+import { journey } from "./workspace-guide";
 
 export function Overview() {
   const { active, datasets, project, refreshAll } = useDatasets();
@@ -83,17 +70,15 @@ export function Overview() {
       <header className="ws-page-head">
         <div>
           <h1>Overview</h1>
-          <p>Review your active dataset and continue your local analytics workflow.</p>
+          <p>{active ? "Review your dataset, then check it for missing values or duplicates." : "Open a file or try a sample to start exploring your data."}</p>
         </div>
         <div className="ws-welcome-cta">
           <button className="ws-tool" disabled={busy} onClick={() => void launchDemo()}>
             <Glyph name="dashboard-builder" />
             {busy ? "Preparing sample project…" : "Launch guided sample project"}
           </button>
-          <Link href={moduleUrl("import-data")} className="ws-primary">
-            <Glyph name="import-data" />
-            Import dataset
-          </Link>
+          {active ? <Link href={moduleUrl("data-profiling")} className="ws-primary">Check data quality</Link>
+            : <Link href={moduleUrl("import-data")} className="ws-primary"><Glyph name="import-data" /> Import dataset</Link>}
         </div>
       </header>
 
@@ -134,12 +119,12 @@ export function Overview() {
         <div className="ws-kpi-card">
           <div className="ws-kpi-head">
             <span className="ws-tile"><Glyph name="shield" /></span>
-            <dt>Data storage</dt>
+            <dt>Storage on this device</dt>
           </div>
-          <dd>{active?.backend?.toUpperCase() ?? "OPFS / IDB"}</dd>
+          <dd>{active?.bytes === undefined ? "Local storage" : `${active.bytes.toLocaleString()} bytes`}</dd>
           <div className="ws-kpi-foot">
             <span className="ws-badge ws-badge-ok">100% Local</span>
-            <p>{active?.bytes === undefined ? "Zero remote transfers" : `${active.bytes.toLocaleString()} bytes`}</p>
+            <p>Only in this browser</p>
           </div>
         </div>
       </dl>
@@ -149,13 +134,12 @@ export function Overview() {
           <section className="ws-overview-panel">
             <div className="ws-card-head">
               <div>
-                <h2>Active schema composition</h2>
-                <p className="ws-card-sub">{active.name} · {active.columns.length} detected fields</p>
+                <h2>Column types</h2>
+                <p className="ws-card-sub">{active.name} · {active.columns.length} columns</p>
               </div>
-              <Link href={moduleUrl("data-profiling")} className="ws-tool">Profile schema</Link>
             </div>
             <div className="ws-overview-chart">
-              <Chart kind="column" result={schemaChart} color="#5b92dd" />
+              <Chart kind="column" result={schemaChart} integerTicks />
             </div>
           </section>
 
@@ -163,7 +147,7 @@ export function Overview() {
             <div className="ws-card-head">
               <div>
                 <h2>Sample records</h2>
-                <p className="ws-card-sub">Live DuckDB slice from {active.name}</p>
+                <p className="ws-card-sub">First rows from {active.name}</p>
               </div>
               <Link href={moduleUrl("data-preview")} className="ws-tool">View all</Link>
             </div>
@@ -193,51 +177,21 @@ export function Overview() {
         </div>
       ) : null}
 
-      <div className="ws-overview-work">
-        <section className="ws-overview-panel">
-          <div className="ws-card-head">
-            <div>
-              <h2>Guided workflow</h2>
-            </div>
-          </div>
-          <ol className="ws-overview-list">
-            {tourSteps.map(step => (
-              <li key={step.id}>
-                <Link href={moduleUrl(step.id)}>
-                  <span className="ws-tile"><Glyph name={step.id} /></span>
-                  <div>
-                    <strong>{step.label}</strong>
-                    <p>{step.detail}</p>
-                  </div>
-                  <Glyph name="chevron" />
-                </Link>
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        <section className="ws-overview-panel">
-          <div className="ws-card-head">
-            <div>
-              <h2>Quick actions</h2>
-            </div>
-          </div>
-          <ul className="ws-overview-list">
-            {actions.map(action => (
-              <li key={action.id}>
-                <Link href={moduleUrl(action.id)}>
-                  <span className="ws-tile"><Glyph name={action.id} /></span>
-                  <div>
-                    <strong>{action.title}</strong>
-                    <p>{action.detail}</p>
-                  </div>
-                  <Glyph name="chevron" />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      </div>
+      <section className="ws-overview-panel ws-journey" aria-labelledby="workspace-journey">
+        <div className="ws-card-head"><h2 id="workspace-journey">From file to report</h2></div>
+        <ol>
+          {journey.map((step, index) => (
+            <li key={step.id}>
+              <Link href={moduleUrl(step.id)}>
+                <span className="ws-journey-number" aria-hidden="true">{index + 1}</span>
+                <strong>{step.label}</strong>
+                {"optional" in step && <small>Optional</small>}
+                <span className="ws-journey-description">{step.detail}</span>
+              </Link>
+            </li>
+          ))}
+        </ol>
+      </section>
 
       <section>
         <div className="ws-section-head">

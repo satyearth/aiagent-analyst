@@ -185,8 +185,9 @@ export async function verifyModule10Advanced(page, base, commit) {
   const zipBytes = await readFile(await zipDl.path());
   assert.equal(zipBytes.subarray(0, 2).toString(), "PK");
 
-  await field("Project name").fill("Isolated Model Project");
   await button("Create project").click();
+  await page.getByRole("dialog").getByLabel("Project name").fill("Isolated Model Project");
+  await page.getByRole("dialog").getByRole("button", { name: "Create project", exact: true }).click();
   await field("Current project").selectOption({ label: "Isolated Model Project" });
   await page.goto(base + "/workspace/dashboard-builder");
   assert.equal(await page.getByText(/Acme BI/).count(), 0);

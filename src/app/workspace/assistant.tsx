@@ -472,14 +472,14 @@ function Conversation({
       <div className="ws-bar">
         <div>
           <h2 style={{ border: 0, padding: 0 }}>
-            {data.name} · {ready ? "Local AI" : "Rule-based"} mode
+            {data.name} · {ready ? "Local AI" : "Built-in assistant"} mode
           </h2>
-          <p>Grounded answers executed locally via DuckDB-Wasm. Never sends datasets externally.</p>
+          <p>Ask a question about this dataset. Your questions and results stay on this device.</p>
         </div>
         <div className="ai-thread-row">
           <span className="ws-badge">{data.step?.label ?? `Original (${data.rowCount} rows)`}</span>
           <span className={`ws-badge ${ready ? "ws-badge-ok" : ""}`}>
-            {ready ? `WebGPU (${model.split("-")[0]})` : "Deterministic SQL Fallback"}
+            {ready ? `WebGPU (${model.split("-")[0]})` : "Built-in assistant"}
           </span>
         </div>
       </div>
@@ -505,6 +505,42 @@ function Conversation({
           void persistThreads(remaining.length ? remaining : [newThread(data, [])]);
         }}
       />
+
+      <fieldset className="ai-composer">
+        <label>
+          Dataset question
+          <input
+            maxLength={2000}
+            value={question}
+            onChange={e => setQuestion(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === "Enter" && !busy && question.trim()) void ask();
+            }}
+            placeholder="Average revenue by region (supports English & Hindi)"
+          />
+        </label>
+        <button className="ws-primary" disabled={!!busy || !question.trim()} onClick={() => void ask()}>
+          Ask
+        </button>
+        {busy && <button onClick={stop}>Cancel</button>}
+        {!!messages.length && (
+          <button
+            onClick={async () => {
+              if (await confirm("Clear this dataset’s conversation?", "Clear conversation", true)) void remove();
+            }}
+          >
+            Clear history
+          </button>
+        )}
+      </fieldset>
+
+      <div className="ws-prompt-chips" aria-label="Suggested questions">
+        {suggestions.map(s => (
+          <button key={s} type="button" disabled={!!busy} onClick={() => void ask(s)}>
+            {s}
+          </button>
+        ))}
+      </div>
 
       {activeThread?.summary && messages.length > 4 && (
         <details>
@@ -563,41 +599,7 @@ function Conversation({
         onAsk={prompt => void ask(prompt)}
       />
 
-      <div className="ws-prompt-chips" aria-label="Suggested questions">
-        {suggestions.map(s => (
-          <button key={s} type="button" disabled={!!busy} onClick={() => void ask(s)}>
-            {s}
-          </button>
-        ))}
-      </div>
 
-      <fieldset className="ai-composer">
-        <label>
-          Dataset question
-          <input
-            maxLength={2000}
-            value={question}
-            onChange={e => setQuestion(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === "Enter" && !busy && question.trim()) void ask();
-            }}
-            placeholder="Average revenue by region (supports English & Hindi)"
-          />
-        </label>
-        <button className="ws-primary" disabled={!!busy || !question.trim()} onClick={() => void ask()}>
-          Ask
-        </button>
-        {busy && <button onClick={stop}>Cancel</button>}
-        {!!messages.length && (
-          <button
-            onClick={async () => {
-              if (await confirm("Clear this dataset’s conversation?", "Clear conversation", true)) void remove();
-            }}
-          >
-            Clear history
-          </button>
-        )}
-      </fieldset>
 
       {busy && <p role="status">{busy}</p>}
       {streamPreview && (

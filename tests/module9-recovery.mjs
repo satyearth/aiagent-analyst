@@ -40,7 +40,9 @@ export async function verifyVizRecovery(chromium,base,options){
     const download=page.waitForEvent("download");await button("Export backup (.zip)").click();
     const archive=await download,bytes=await readFile(await archive.path());
     assert.equal(bytes.subarray(0,2).toString(),"PK");
-    await field("Project name").fill("Separate visual workspace");await button("Create project").click();
+    await button("Create project").click();
+    await page.getByRole("dialog").getByLabel("Project name").fill("Separate visual workspace");
+    await page.getByRole("dialog").getByRole("button", { name: "Create project", exact: true }).click();
     await field("Current project").selectOption({label:"Separate visual workspace"});
     await importVizFixture(page,base,async()=>{await button("Import dataset").click();await page.waitForURL("**/data-preview");},"separate.csv","item,value\nOnly,7\n");
     await button("Library").click();

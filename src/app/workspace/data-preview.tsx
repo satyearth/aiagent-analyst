@@ -733,7 +733,7 @@ export function DataGrid({
         onScroll={e => { if (virtualize) setScrollTop(e.currentTarget.scrollTop); }}
         style={{ "--row-start": String(index * pageSize + startRow) } as CSSProperties}
       >
-        <table style={!sample ? { width: table.getCenterTotalSize() } : undefined}>
+        <table style={!sample ? { width: table.getCenterTotalSize(), minWidth: "100%" } : undefined}>
           <thead>
             <tr>
               {table.getFlatHeaders().map((h) => {

@@ -65,8 +65,9 @@ export async function verifyModule11Safety(chromium, base, options) {
     const [zipDl] = await Promise.all([page.waitForEvent("download"), button("Export backup (.zip)").click()]);
     const zipBytes = await readFile(await zipDl.path());
 
-    await field("Project name").fill("Isolated AI Workspace");
     await button("Create project").click();
+    await page.getByRole("dialog").getByLabel("Project name").fill("Isolated AI Workspace");
+    await page.getByRole("dialog").getByRole("button", { name: "Create project", exact: true }).click();
     await field("Current project").selectOption({ label: "Isolated AI Workspace" });
     await page.goto(base + "/workspace/smart-assistant");
     await page.getByRole("link", { name: "Import a dataset to ask a question" }).waitFor();

@@ -493,6 +493,7 @@ export function ImportData() {
       </div>
     </header>
 
+    <ol className="ws-import-progress" aria-label="Import steps"><li aria-current={!draft ? "step" : undefined}>Select a source</li><li aria-current={draft ? "step" : undefined}>Review preview</li><li>Import</li></ol>
     <div className="ws-segmented ws-import-tabs" role="tablist" aria-label="Import sources" onKeyDown={event => {
       const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
       const current = tabs.findIndex(button => button === event.target);

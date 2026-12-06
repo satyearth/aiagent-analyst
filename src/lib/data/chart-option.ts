@@ -5,6 +5,7 @@ import {
   chartChrome,
   chartFont,
   chartLegend,
+  chartNumber,
   chartTooltip,
   paperChart,
   type ChartTheme,
@@ -23,6 +24,7 @@ export function buildChartOption(
   color?: string,
   labels = false,
   legend = false,
+  integerTicks = false,
 ): EChartsOption {
   const theme: ChartTheme =
     typeof inkOrTheme === "string"
@@ -100,6 +102,8 @@ export function buildChartOption(
       ? {
           ...chartAxis(theme, mixed),
           type: mixed ? "category" : "value",
+          minInterval: !mixed && integerTicks ? 1 : undefined,
+          axisLabel: mixed ? chartAxis(theme, true).axisLabel : { ...chartAxis(theme).axisLabel, formatter: chartNumber },
           data: mixed ? ys : undefined,
         }
       : undefined,

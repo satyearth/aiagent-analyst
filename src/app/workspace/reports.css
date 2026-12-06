@@ -5,6 +5,23 @@
   max-width: 100%;
 }
 
+.rp-workbench { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+.rp-workbench > * { min-width: 0; }
+.rp-inspector {
+  display: grid; gap: var(--space-3); padding: var(--space-3);
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+}
+.rp-shell .rp-inspector > :is(fieldset, details, .ws-export) { margin: 0; }
+.rp-shell .rp-inspector > fieldset { display: grid; align-items: stretch; }
+.rp-shell .rp-inspector > fieldset label { display: grid; }
+@media (min-width: 1160px) {
+  .rp-workbench[data-preview="false"] { grid-template-columns: minmax(0, 1fr) minmax(230px, 27%); }
+  .rp-shell .rp-setup-link { display: none; }
+}
+@media print {
+  .rp-shell .rp-workbench { display: block; }
+}
+
 .rp-toolbar-row {
   display: flex;
   flex-wrap: wrap;

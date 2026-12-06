@@ -22,6 +22,7 @@ export async function verifyStudio(page,base,commit){
   const grouped="WITH grouped AS (SELECT r.city, SUM(o.total) AS amount FROM dataset o JOIN regions r ON o.code=r.code GROUP BY r.city) SELECT city, amount, RANK() OVER (ORDER BY amount DESC) AS ranking FROM grouped ORDER BY ranking";
   await success(grouped,"East");
   assert.deepEqual(await page.locator("tbody tr").first().locator("td").allTextContents(),["East","11","1"]);
+  await page.locator("summary").getByText("Run options", {exact: true}).click();
   await editor.fill(grouped);await button("Explain").click();await page.getByRole("heading",{name:"Execution plan",exact:true}).waitFor();
   assert.match(await field("DuckDB execution plan").innerText(),/JOIN|HASH_GROUP_BY/);
   await button("Explain analyze").click();

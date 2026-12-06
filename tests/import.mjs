@@ -40,7 +40,10 @@ try {
     await page.waitForURL("**/data-preview");
     await page.locator("tbody td").first().waitFor();
   }
-  if(process.argv.includes("--model")){
+  if (process.argv.includes("--workspace-ux")) {
+    await (await import("./workspace-ux.mjs")).verifyWorkspaceUX(page, base, commit);
+    assert.deepEqual(external, []);
+  } else if(process.argv.includes("--model")){
     await open();await page.getByRole("button",{name:"Load sample dataset"}).click();await commit();
     await page.goto(base+"/workspace/smart-assistant");await page.getByText("Optional WebGPU model").click();
     const load=page.getByRole("button",{name:"Download or load cached model"});
@@ -209,14 +212,16 @@ try {
   console.log("Drag-and-drop, quoted names, IndexedDB fallback and original bytes passed");
   await page.goto(base + "/workspace/projects");
   const action = name => page.getByRole("button",{name,exact:true}).click();
-  await page.getByLabel("Project name").fill("Empty");
   await action("Create project");
+  await page.getByRole("dialog").getByLabel("Project name").fill("Empty");
+  await page.getByRole("dialog").getByRole("button", { name: "Create project", exact: true }).click();
   await page.getByText("This project is empty.",{exact:false}).waitFor();
   await action("My workspace");
   await action("Duplicate");
   await page.getByRole("heading",{name:"My workspace (copy)"}).waitFor();
-  await page.getByLabel("Project name").fill("Copy");
   await action("Rename");
+  await page.getByRole("dialog").getByLabel("Project name").fill("Copy");
+  await page.getByRole("dialog").getByRole("button", { name: "Rename project", exact: true }).click();
   await page.getByRole("heading",{name:"Copy",exact:true}).waitFor();
   await page.reload();
   await page.getByRole("heading",{name:"Copy",exact:true}).waitFor();

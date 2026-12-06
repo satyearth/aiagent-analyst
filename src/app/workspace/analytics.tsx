@@ -204,14 +204,6 @@ function Studio({data}:{data:Dataset}){
           <button className="ws-tool" onClick={()=>void (document.fullscreenElement?document.exitFullscreen():workspace.current?.requestFullscreen())?.catch(e=>setError(String(e)))}>Toggle fullscreen analysis</button>
         </div>
       </div>
-      <fieldset><legend>Dataset and saved analyses</legend>
-        <label>Analytics dataset<select aria-label="Analytics dataset" value={data.id} onChange={e=>void select(e.target.value)}>{datasets.map(d=><option key={d.id} value={d.id}>{d.name}{d.step?" · "+d.step.label:""}</option>)}</select></label>
-        <label>Analytics version<select aria-label="Analytics version" value={data.id} onChange={e=>void select(e.target.value)}>{versions.map(d=><option key={d.id} value={d.id}>{d.step?.label??"Original · "+d.name}</option>)}</select></label>
-        <label>Saved analyses<select aria-label="Saved analyses" value="" onChange={e=>reopen(e.target.value)}><option value="">Open saved analysis</option>{saved?.analyses?.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
-        <label>Analysis name<input aria-label="Analysis name" value={saveName} onChange={e=>setSaveName(e.target.value)}/></label>
-        <button disabled={!saved||!saveName.trim()} onClick={saveAnalysis}>Save analysis</button>
-      </fieldset>
-      <Filters key={data.id} data={data} filters={manualFilters} change={filtered}/>
       {!!chartFilters.length&&<div className="ws-bar-group"><span>Chart selection · {chartFilters.map(f=>f.field+" = "+f.value).join(", ")}</span>
         <button className="ws-tool" onClick={()=>crossFilter([])}>Clear cross-filter</button></div>}
       {notice&&<p role="status">{notice} <Link href="/workspace/dashboard-builder">Open Dashboard Builder</Link></p>}
@@ -221,6 +213,17 @@ function Studio({data}:{data:Dataset}){
     <Overview key={JSON.stringify([data.id,mapping,filters,refresh])} data={data} mapping={mapping} filters={filters}
       onChange={mapped} onOutput={setOverview} onResult={publish} kpis={kpis} changeKpis={setKpis} show={section==="Overview"}
       descriptive={descriptive} changeDescriptive={settings=>{setResult(undefined);setDescriptive(settings);}}/>
+    <aside className="ws-panel ws-controls ws-data ws-analysis-settings" aria-label="Analysis setup">
+      <h2>Analysis setup</h2>
+      <fieldset><legend>Dataset and saved analyses</legend>
+        <label>Analytics dataset<select aria-label="Analytics dataset" value={data.id} onChange={e=>void select(e.target.value)}>{datasets.map(d=><option key={d.id} value={d.id}>{d.name}{d.step?" · "+d.step.label:""}</option>)}</select></label>
+        <label>Analytics version<select aria-label="Analytics version" value={data.id} onChange={e=>void select(e.target.value)}>{versions.map(d=><option key={d.id} value={d.id}>{d.step?.label??"Original · "+d.name}</option>)}</select></label>
+        <label>Saved analyses<select aria-label="Saved analyses" value="" onChange={e=>reopen(e.target.value)}><option value="">Open saved analysis</option>{saved?.analyses?.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+        <label>Analysis name<input aria-label="Analysis name" value={saveName} onChange={e=>setSaveName(e.target.value)}/></label>
+        <button disabled={!saved||!saveName.trim()} onClick={saveAnalysis}>Save analysis</button>
+      </fieldset>
+      <Filters key={data.id} data={data} filters={manualFilters} change={filtered}/>
+    </aside>
     {section==="Explore"&&<>
       <nav className="ws-analytics-tabs ws-segmented" aria-label="Exploration methods">{explorers.map(tab=><button key={tab} aria-current={explorer===tab?"page":undefined} onClick={()=>{setExplorer(tab);setResult(undefined);}}>{tab}</button>)}</nav>
       {explorer==="Grouped analysis"&&<Grouped key={refresh} data={data} filters={manualFilters} onCrossFilter={crossFilter} onResult={publish} options={groups} setOptions={value=>{setResult(undefined);setGroups(value);}}/>}

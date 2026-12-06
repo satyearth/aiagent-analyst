@@ -87,7 +87,7 @@ function Studio({active}:{active:Dataset}){
     reset();
   }
   const selector=(label:string,key:"field"|"second")=><label>{label}<input list="transform-fields" value={step[key]} onChange={e=>edit({[key]:e.target.value})}/></label>;
-  return <div className="ws-controls"><fieldset disabled={busy}><legend>Source and reusable pipelines</legend>
+  return <div className="ws-controls ws-transform-studio"><fieldset className="ws-transform-source" disabled={busy}><legend>Source and reusable pipelines</legend>
     <label>Pipeline source<select aria-label="Pipeline source" value={root.id} onChange={e=>{rootChoice(e.target.value);reset();}}>{datasets.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
     {target&&<p>Choose an imported replacement source to check its schema and preview the refreshed output.</p>}
     <label>Output / recipe name<input value={name} onChange={e=>setName(e.target.value)}/></label>
@@ -100,11 +100,12 @@ function Studio({active}:{active:Dataset}){
     <button onClick={()=>download(new Blob([JSON.stringify(steps,null,2)],{type:"application/json"}),name+".json")}>Export recipe</button>
     <label>Import recipe<input type="file" accept=".json" onChange={e=>{const f=e.target.files?.[0];if(f)void task(async()=>{if(f.size>1e6)throw new Error("Recipe exceeds 1 MB.");load(JSON.parse(await f.text()));});}}/></label>
   </fieldset>
-  <fieldset disabled={busy}><legend>Transform and combine</legend>
-    <nav className="ws-segmented" aria-label="Pipeline steps">{steps.map((s,i)=><button key={i} aria-pressed={i===index} onClick={()=>setIndex(i)}>{i+1}. {s.action}</button>)}</nav>
+  <fieldset className="ws-transform-steps" disabled={busy}><legend>Transform and combine</legend>
+    <div className="ws-step-toolbar"><nav className="ws-segmented" aria-label="Pipeline steps">{steps.map((s,i)=><button key={i} aria-pressed={i===index} onClick={()=>setIndex(i)}>{i+1}. {s.action}</button>)}</nav>
     <button onClick={()=>{setSteps([...steps,newTransform(root)]);setIndex(steps.length);reset();}}>Add step</button>
     <button disabled={!index} onClick={()=>move(-1)}>Move earlier</button><button disabled={index===steps.length-1} onClick={()=>move(1)}>Move later</button>
-    <button disabled={steps.length===1} onClick={()=>{setSteps(steps.filter((_,i)=>i!==index));setIndex(Math.max(0,index-1));reset();}}>Remove step</button>
+    <button disabled={steps.length===1} onClick={()=>{setSteps(steps.filter((_,i)=>i!==index));setIndex(Math.max(0,index-1));reset();}}>Remove step</button></div>
+    <div className="ws-step-settings">
     <label>Action<select aria-label="Action" value={step.action} onChange={e=>edit({action:e.target.value as Transform["action"],...(e.target.value==="Cast"?{value:"DOUBLE"}:{})})}>{actions.filter(a=>a!=="Clean"||step.action==="Clean").map(a=><option key={a}>{a}</option>)}</select></label>
     <datalist id="transform-fields">{cols.map(n=><option key={n}>{n}</option>)}</datalist>
     {selector("Input field","field")}{selector("Second field / order","second")}
@@ -127,8 +128,11 @@ function Studio({active}:{active:Dataset}){
       <label><input type="checkbox" checked={!!step.provenance} onChange={e=>edit({provenance:e.target.checked})}/>Include source file and sheet</label>}
       {step.sources.map(k=>{const d=datasets.find(d=>d.id===k);if(!d)return null;const join=step.action==="Join";return <details key={k}><summary>Map {d.name} columns</summary>{(join?(step.keys.length?step.keys:[step.field]):d.columns.map(c=>c.name)).map((c,i)=><label key={c}>{c}<input value={step.mapping?.[k]?.[c]??(join&&i===0?step.second:c)} onChange={e=>edit({mapping:{...step.mapping,[k]:{...step.mapping?.[k],[c]:e.target.value}}})}/></label>)}</details>;})}
     </fieldset>}
+    </div>
+    <div className="ws-step-review"><p>Preview the result before saving a new dataset. Your source stays available.</p>
     <button className="ws-primary" onClick={()=>void task(()=>execute())}>Preview pipeline</button>
     {preview&&<><p className="ws-badge ws-badge-ok" style={{ width: "fit-content" }}>{preview.count} output rows · {preview.columns.length} columns</p>{preview.notes.map((n,i)=><p key={i}>{n}</p>)}<ResultTable result={preview}/>
     <button className="ws-primary" onClick={()=>void task(()=>execute(true))}>{target?"Confirm refresh":"Confirm new dataset"}</button></>}
+    </div>
   </fieldset>{error&&<p role="alert">{error}</p>}</div>;
 }

@@ -6,6 +6,7 @@ import { ResultTable } from "./chart";
 import { dateTable, emptyModel, inspectRelationship, queryModel, suggestRelationships, validateModel } from "@/lib/data/modeling";
 import type { DataModel, ModelRelationship } from "@/lib/data/types";
 import type { Result } from "@/lib/data/analytics";
+import { fieldTypeLabel } from "./field-label";
 import { ImportState } from "./workspace-state";
 
 export function DataModelView(){
@@ -14,7 +15,7 @@ export function DataModelView(){
     <header className="ws-page-head">
       <div>
         <h1>Data Model</h1>
-        <p>Define star-schema table roles, validate 1:N relationships, generate date tables, and query reusable measures.</p>
+        <p>Connect tables through shared columns so you can analyze them together.</p>
         <nav className="ws-quick-nav" aria-label="Next workspace modules">
           <Link href="/workspace/import-data">Add table</Link>
           <Link href="/workspace/transform-data">Transform Data</Link>
@@ -57,7 +58,7 @@ function ModelStudio(){
       </div>
       <Link className="ws-tool" href="/workspace/import-data">Add table</Link>
     </div>
-    <div ref={port} className="ws-model-port" onPointerDown={e=>{if(e.target!==e.currentTarget&&!(e.target as Element).classList.contains("ws-model-plane"))return;e.currentTarget.setPointerCapture(e.pointerId);pointer.current={id:"pan",x:e.clientX,y:e.clientY,originX:e.currentTarget.scrollLeft,originY:e.currentTarget.scrollTop};}}
+    <div ref={port} tabIndex={0} role="region" aria-label="Relationship diagram" className="ws-model-port" onPointerDown={e=>{if(e.target!==e.currentTarget&&!(e.target as Element).classList.contains("ws-model-plane"))return;e.currentTarget.setPointerCapture(e.pointerId);pointer.current={id:"pan",x:e.clientX,y:e.clientY,originX:e.currentTarget.scrollLeft,originY:e.currentTarget.scrollTop};}}
      onPointerMove={e=>{const p=pointer.current;if(!p)return;if(p.id==="pan"){e.currentTarget.scrollTo(p.originX+p.x-e.clientX,p.originY+p.y-e.clientY);}else setDrag({id:p.id,x:Math.max(0,Math.round(p.originX+(e.clientX-p.x)/zoom)),y:Math.max(0,Math.round(p.originY+(e.clientY-p.y)/zoom))});}}
      onPointerUp={()=>{pointer.current=undefined;if(drag){const {id,x,y}=drag;void task(()=>patch(m=>({positions:{...m.positions,[id]:{x,y}}})));setDrag(undefined);}}} onPointerCancel={()=>{pointer.current=undefined;setDrag(undefined);}}>
       <div style={{width:Math.max(760,...datasets.map((_,i)=>position(i).x+240))*zoom,height:Math.max(450,...datasets.map((_,i)=>position(i).y+220))*zoom}}>
@@ -67,11 +68,20 @@ function ModelStudio(){
           const a=position(i),b=position(j),x=a.x+106,y=a.y+24,dx=b.x+106,dy=b.y+24;
           return <g key={r.id}><line x1={x} y1={y} x2={dx} y2={dy} stroke="currentColor" strokeWidth="2" strokeDasharray={r.active?undefined:"4 4"}/><text x={(x+dx)/2} y={(y+dy)/2-3} fill="currentColor">{r.cardinality}</text></g>;})}</svg>
         {datasets.map((d,i)=>{const pos=position(i);return <article key={d.id} style={{left:pos.x,top:pos.y}}>
-          <button aria-label={"Move "+d.name} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);pointer.current={id:d.id,x:e.clientX,y:e.clientY,originX:pos.x,originY:pos.y};}}>{d.name}</button>
+          <button aria-label={"Move "+d.name} title="Drag or use the arrow keys to move the table." onKeyDown={event=>{
+            const delta: Record<string, [number, number]>={ArrowLeft:[-16,0],ArrowRight:[16,0],ArrowUp:[0,-16],ArrowDown:[0,16]};
+            const shift=delta[event.key];if(!shift)return;
+            event.preventDefault();
+            const scale=event.shiftKey?4:1;
+            void patch(m=>{
+              const current=m.positions[d.id]??pos;
+              return {positions:{...m.positions,[d.id]:{x:Math.max(0,current.x+shift[0]*scale),y:Math.max(0,current.y+shift[1]*scale)}}};
+            }).catch(e=>setError(String(e)));
+          }} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);pointer.current={id:d.id,x:e.clientX,y:e.clientY,originX:pos.x,originY:pos.y};}}>{d.name}</button>
           <p>{model.roles[d.id] && model.roles[d.id]!=="auto" ? model.roles[d.id] : model.relationships.some(r=>r.active && (r.fromDatasetId===d.id && r.cardinality.startsWith("N:") || r.toDatasetId===d.id && r.cardinality.endsWith(":N"))) ? "Fact" : model.relationships.some(r=>r.active && (r.fromDatasetId===d.id || r.toDatasetId===d.id)) ? "Dimension" : "Unclassified"}</p>
           <label>Role<select value={model.roles[d.id]??"auto"} onChange={e=>{const v=e.target.value as DataModel["roles"][string];void task(()=>patch(m=>({roles:{...m.roles,[d.id]:v}})));}}>
           {["auto","fact","dimension","date"].map(role=><option key={role}>{role}</option>)}</select></label>
-          {d.columns.map(c=>{const badges=model.relationships.flatMap(r=>{const f=r.fromDatasetId===d.id,t=r.toDatasetId===d.id;if(!(f&&r.fromColumns.includes(c.name)||t&&r.toColumns.includes(c.name)))return [];return [(f?r.cardinality[0]:r.cardinality[2])==="1"?"PK":"FK"];});return <div key={c.name}>{c.name} <small>{[...new Set(badges)].join(" / ")||c.type}</small></div>;})}
+          {d.columns.map(c=>{const badges=model.relationships.flatMap(r=>{const f=r.fromDatasetId===d.id,t=r.toDatasetId===d.id;if(!(f&&r.fromColumns.includes(c.name)||t&&r.toColumns.includes(c.name)))return [];return [(f?r.cardinality[0]:r.cardinality[2])==="1"?"PK":"FK"];});return <div key={c.name}>{c.name} <small title={c.type}>{[...new Set(badges)].join(" / ")||fieldTypeLabel(c.type)}</small></div>;})}
         </article>;})}
       </div></div></div>
   </fieldset>

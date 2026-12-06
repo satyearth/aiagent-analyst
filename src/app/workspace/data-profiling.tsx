@@ -1,6 +1,7 @@
 "use client";
 
 import { ImportState, LoadingState } from "./workspace-state";
+import { fieldTypeLabel } from "./field-label";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -132,10 +133,10 @@ function ProfileView() {
     if (!snapshot) return { columns: ["Column", "Issues"], rows: [] };
     return {
       columns: ["Column", "Issues"],
-      rows: snapshot.columns.slice(0, 15).map(c => [
+      rows: snapshot.columns.map(c => [
         c.name,
         String(c.absent + c.whitespace + c.inconsistent + c.outliers),
-      ]),
+      ]).filter(row => Number(row[1]) > 0).slice(0, 15),
     };
   }, [snapshot]);
 
@@ -223,7 +224,7 @@ function ProfileView() {
   if (!active) {
     return <>
       <h1>Data Profiling</h1>
-      {ready ? <ImportState module="data-profiling" message="Select or import a dataset to inspect its quality and column distributions." /> : <LoadingState>Opening local workspace…</LoadingState>}
+      {ready ? <ImportState module="data-profiling" message="Import a file to check for missing values, duplicates, and unusual values." /> : <LoadingState>Opening local workspace…</LoadingState>}
     </>;
   }
 
@@ -237,11 +238,7 @@ function ProfileView() {
     <header className="ws-page-head">
       <div>
         <h1>Data Profiling</h1>
-        <p>Read-only quality audit for <strong>{active.name}</strong> ({active.rowCount.toLocaleString()} rows × {active.columns.length} columns)</p>
-        <nav className="ws-quick-nav" aria-label="Next workspace modules">
-          <Link href="/workspace/data-preview">Data Preview</Link>
-          <Link href="/workspace/cleaning-studio">Continue to Cleaning Studio</Link>
-        </nav>
+        <p>Check missing values, duplicates, and unusual values in <strong>{active.name}</strong> ({active.rowCount.toLocaleString()} rows × {active.columns.length} columns)</p>
       </div>
       <div className="ws-bar-group">
         {rawRoot && rawRoot.id !== active.id && (
@@ -250,7 +247,7 @@ function ProfileView() {
           </button>
         )}
         <button className="ws-tool" disabled={busy} onClick={() => void recomputeProfile()}>
-          Recompute profile
+          Check again
         </button>
         <Link className="ws-primary" href="/workspace/cleaning-studio">Continue to Cleaning Studio</Link>
       </div>
@@ -259,7 +256,7 @@ function ProfileView() {
     {error && <p className="ws-data-error" role="alert">{error}</p>}
 
     {!snapshot ? (
-      <section className="ws-panel ws-data"><LoadingState>Running read-only DuckDB profiling across all columns…</LoadingState></section>
+      <section className="ws-panel ws-data"><LoadingState>Checking all columns…</LoadingState></section>
     ) : (
       <>
         <section className="ws-card-grid" aria-label="Dataset quality metrics">
@@ -277,7 +274,7 @@ function ProfileView() {
           </article>
 
           <article className="ws-card">
-            <span style={{ color: "var(--soft)", fontSize: ".8rem" }}>Shape &amp; Completeness</span>
+            <span style={{ color: "var(--soft)", fontSize: ".8rem" }}>Size and completeness</span>
             <strong>{snapshot.rowCount.toLocaleString()} × {snapshot.colCount}</strong>
             <small style={{ color: "var(--soft)" }}>
               Missing cells: {snapshot.columns.reduce((s, c) => s + c.absent, 0).toLocaleString()} · Empty rows: {snapshot.emptyRows} · Empty cols: {snapshot.emptyColumns}
@@ -295,23 +292,25 @@ function ProfileView() {
           <article className="ws-card">
             <span style={{ color: "var(--soft)", fontSize: ".8rem" }}>Primary key candidates</span>
             <strong>{snapshot.primaryKeyCandidates.length ? snapshot.primaryKeyCandidates.join(", ") : "None unique & non-null"}</strong>
-            <small style={{ color: "var(--soft)" }}>Computed read-only · Zero silent changes</small>
+            <small style={{ color: "var(--soft)" }}>Candidate columns contain unique values with no blanks.</small>
           </article>
         </section>
 
         <section className="ws-split-grid">
           <div className="ws-panel ws-data">
             <h2 style={{ padding: "12px 16px" }}>Column issues breakdown</h2>
-            <Chart result={issueChartResult} kind="bar" />
+            {issueChartResult.rows.length > 0
+              ? <Chart result={issueChartResult} kind="bar" integerTicks />
+              : <div className="ws-positive-state"><h3>No column issues found</h3><p>The checks found no missing values, whitespace problems, mixed types, or unusual values.</p><Link href="/workspace/analytics">Continue to analysis</Link></div>}
           </div>
           <div className="ws-panel ws-data">
             <div className="ws-bar">
               <h2 style={{ border: 0, padding: 0 }}>Column distribution · {activeColName}</h2>
               <select aria-label="Select column to inspect" value={activeColName} onChange={e => setSelectedCol(e.target.value)}>
-                {snapshot.columns.map(c => <option key={c.name} value={c.name}>{c.name} ({c.type})</option>)}
+                {snapshot.columns.map(c => <option key={c.name} value={c.name} title={c.type}>{c.name} · {fieldTypeLabel(c.type)}</option>)}
               </select>
             </div>
-            <Chart result={columnDistResult} kind="bar" color="#47a8a2" />
+            <Chart result={columnDistResult} kind="bar" color="#47a8a2" integerTicks />
           </div>
         </section>
 

@@ -39,7 +39,7 @@ export function ResultTable({result}:{result:Result}) {
   });
   return <div className="ws-grid-scroll" tabIndex={0} role="region" aria-label="Result table"><table><thead><tr>{result.columns.map((c,i)=><th scope="col" key={i}>{c}</th>)}</tr></thead><tbody>{result.rows.map((r,i)=><tr key={i}>{r.map((v,j)=><td key={j} data-numeric={numeric[j] || undefined}>{v??"NULL"}</td>)}</tr>)}</tbody></table></div>;
 }
-export function Chart({result,kind,color,labels=false,legend=false,onPick}:{result:Result;kind:string;color?:string;labels?:boolean;legend?:boolean;onPick?:(value:string)=>void}) {
+export function Chart({result,kind,color,labels=false,legend=false,integerTicks=false,onPick}:{result:Result;kind:string;color?:string;labels?:boolean;legend?:boolean;integerTicks?:boolean;onPick?:(value:string)=>void}) {
   const ref=useRef<HTMLDivElement>(null);
   const [failure,setFailure]=useState<Result>();
   useEffect(()=>{
@@ -50,14 +50,14 @@ export function Chart({result,kind,color,labels=false,legend=false,onPick}:{resu
     void createChart(el,"svg",undefined,undefined,controller.signal).then(chart=>{
       if(controller.signal.aborted){chart.dispose();return;}
       release=()=>chart.dispose();
-      release=observeChart(el,chart,()=>buildChartOption(result,kind,workspaceChart(el),color,labels,legend));
+      release=observeChart(el,chart,()=>buildChartOption(result,kind,workspaceChart(el),color,labels,legend,integerTicks));
       chart.on("click",p=>{const xs=Array.from(new Set(result.rows.map(r=>r[0]??"NULL")));const val=kind==="heatmap"?xs[(p.value as number[])[0]]:result.rows[p.dataIndex]?.[0]; if(val!=null)onPick?.(val);});
     }).catch(()=>{if(!controller.signal.aborted){release();setFailure(result);}});
     return ()=>{controller.abort();release();};
-  },[result,kind,color,labels,legend,onPick]);
+  },[result,kind,color,labels,legend,integerTicks,onPick]);
   if(failure===result)return <p role="alert">The chart could not render.</p>;
-  if(!result.rows.length)return <p>No matching rows.</p>;
+  if(!result.rows.length)return <p className="ws-chart-state">No matching rows. Change the filters to see more data.</p>;
   if(kind==="table")return <ResultTable result={result}/>;
   if(kind==="kpi")return <strong className="ws-kpi">{result.rows[0]?.[0]??"—"}</strong>;
-  return <div ref={ref} className="ws-chart" role="img" aria-label={kind+" chart"}/>;
+  return <div ref={ref} className="ws-chart" role="img" aria-label={kind+" chart"} aria-description={result.columns.length > 1 ? result.columns[1]+" by "+result.columns[0] : undefined}/>;
 }

@@ -84,7 +84,7 @@ export function DashboardBuilder() {
     <header className="ws-page-head">
       <div>
         <h1>Dashboard Builder</h1>
-        <p>Compose responsive multi-page Gridstack dashboards, cross-filters, KPI scorecards, and portable exports locally.</p>
+        <p>Start with a template or a blank dashboard, then arrange your charts and key numbers.</p>
       </div>
     </header>
     {active ? (
