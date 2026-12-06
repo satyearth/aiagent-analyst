@@ -2,77 +2,167 @@ import Link from "next/link";
 import { Brand } from "./brand";
 import { Icon, type IconName } from "./icon";
 import { SiteThemeButton } from "./site-theme";
+import "./landing.css";
 
 export function Navbar() {
   return (
-    <header className="site-header">
-      <nav className="shell nav" aria-label="Main navigation">
-        <Brand subtitle="Workspace" />
-        <div className="nav-links">
-          <a href="#features">Features</a>
-          <a href="#workflow">How It Works</a>
+    <header className="lp-header">
+      <nav className="lp-shell lp-nav" aria-label="Main navigation">
+        <Brand />
+        <div className="lp-nav-links">
+          <a href="#capabilities">Capabilities</a>
+          <a href="#workflow">Workflow</a>
+          <a href="#formats">Formats</a>
           <a href="#privacy">Privacy</a>
         </div>
-        <div className="nav-actions">
+        <div className="lp-nav-actions">
           <SiteThemeButton />
-          <Link className="button launch" href="/workspace">Launch App</Link>
+          <Link className="lp-nav-cta" href="/workspace">Launch App</Link>
         </div>
       </nav>
     </header>
   );
 }
 
-const features: { icon: IconName; title: string; description: string }[] = [
-  { icon: "clean", title: "Cleaning Studio", description: "Quality scoring, duplicate checks, IQR outlier detection, and branching Parquet version history with undo/redo." },
-  { icon: "dashboard", title: "Interactive Dashboards", description: "Drag-and-drop Gridstack canvas with Apache ECharts, global filters, cross-filtering, drill-down, and presentation mode." },
-  { icon: "ai", title: "Local AI & SQL Studio", description: "Syntax-highlighted read-only DuckDB SQL plus rule-based assistant and optional WebGPU WebLLM inference." },
-  { icon: "calendar", title: "Excel-Grade Preview", description: "Search, column filters, native sorting, column pinning, density controls, and fast paginated DuckDB queries." },
-  { icon: "shield", title: "Zero-Exfiltration Privacy", description: "Files stay in OPFS and IndexedDB inside your browser. Zero remote dataset calls, zero tracking." },
-  { icon: "lock", title: "Portable Reports & Backups", description: "Export client-side multi-page PDF reports, CSV, multi-sheet XLSX, Parquet, and schema-validated .zip backups." },
-];
+const inputFormats = ["CSV", "TSV / TXT", "Excel (.xlsx)", "ODS", "JSON / JSONL", "Parquet", "XML", "PDF Tables", "ZIP"];
+const outputFormats = ["Multi-page PDF", "Multi-sheet XLSX", "Parquet", "Formula-safe CSV", "Portable .zip Backups"];
 
-export function FeatureSection() {
+export function FormatCompatibilityBand() {
   return (
-    <section className="features section" id="features">
-      <div className="shell">
-        <span className="section-kicker">PLATFORM MODULES</span>
-        <h2>Analytics and reporting built for local precision</h2>
-        <div className="feature-grid">
-          {features.map(feature => (
-            <article className="feature-card" key={feature.title}>
-              <span className="icon-tile"><Icon name={feature.icon} /></span>
-              <div>
-                <h3>{feature.title}</h3>
-                <p>{feature.description}</p>
-              </div>
-            </article>
-          ))}
+    <section className="lp-formats" id="formats" aria-label="Supported import and export formats">
+      <div className="lp-shell lp-formats-grid">
+        <div className="lp-format-group">
+          <h2>Local ingest without cloud connectors</h2>
+          <div className="lp-format-tags">
+            {inputFormats.map(item => <span key={item}>{item}</span>)}
+          </div>
+        </div>
+        <div className="lp-format-group">
+          <h2>Client-side reporting and portability</h2>
+          <div className="lp-format-tags">
+            {outputFormats.map(item => <span key={item}>{item}</span>)}
+          </div>
         </div>
       </div>
     </section>
   );
 }
 
-const steps = [
-  ["Import", "Drop CSV, Excel, JSON, ODS, XML, or Parquet files, map sheets cleanly, and inspect schemas locally."],
-  ["Clean", "Review quality profiles, resolve nulls or duplicates, and save non-destructive Parquet versions."],
-  ["Analyze", "Explore statistics, correlation heatmaps, custom SQL, 24 visualization types, and local AI questions."],
-  ["Export", "Download multi-page PDF reports, formula-safe CSV, multi-sheet XLSX, Parquet, or .zip backups."],
+const spotlightCapabilities: { icon: IconName; title: string; summary: string; points: string[] }[] = [
+  {
+    icon: "clean",
+    title: "Automated profiling and non-destructive cleaning",
+    summary: "Audit missing cells, exact and fuzzy duplicates, whitespace, mixed types, and IQR outliers locally. Save clean snapshots as Parquet versions with full undo history.",
+    points: ["Quality scoring", "Transform pipelines", "Branching Parquet history"],
+  },
+  {
+    icon: "dashboard",
+    title: "SQL Studio, 24 charts, and multi-page dashboards",
+    summary: "Run read-only DuckDB SQL with schema autocomplete, explore statistics and forecasts, or build cross-filtered Gridstack layouts across desktop and mobile.",
+    points: ["DuckDB SQL workbench", "24 ECharts visualizations", "Cross-filter & drill-down"],
+  },
+];
+
+const secondaryCapabilities: { icon: IconName; title: string; summary: string }[] = [
+  {
+    icon: "calendar",
+    title: "Spreadsheet Grid",
+    summary: "Filter columns, sort values, pin headers, and stage cell edits safely before committing.",
+  },
+  {
+    icon: "ai",
+    title: "Local Assistant",
+    summary: "Ask questions in plain English using offline rule-based SQL or optional WebGPU models.",
+  },
+  {
+    icon: "lock",
+    title: "Signed-Off Reports",
+    summary: "Assemble multi-page briefings with KPIs, tables, and charts exported directly to PDF.",
+  },
+  {
+    icon: "shield",
+    title: "Project Backups",
+    summary: "Package datasets, models, dashboards, and reports into schema-checked local ZIP archives.",
+  },
+];
+
+export function FeatureSection() {
+  return (
+    <section className="lp-shell lp-section" id="capabilities">
+      <div className="lp-section-head">
+        <h2>An entire local BI workspace inside one browser tab.</h2>
+        <p>Every cleaning step, relational model, query, and dashboard executes directly on your hardware without remote databases or usage quotas.</p>
+      </div>
+
+      <div className="lp-cap-lead">
+        {spotlightCapabilities.map(item => (
+          <article className="lp-cap-spot" key={item.title}>
+            <div className="lp-cap-head">
+              <Icon name={item.icon} />
+              <h3>{item.title}</h3>
+            </div>
+            <p>{item.summary}</p>
+            <div className="lp-cap-specs">
+              {item.points.map(point => <span key={point}>{point}</span>)}
+            </div>
+          </article>
+        ))}
+      </div>
+
+      <div className="lp-cap-rows">
+        {secondaryCapabilities.map(item => (
+          <article className="lp-cap-row" key={item.title}>
+            <h3><Icon name={item.icon} />{item.title}</h3>
+            <p>{item.summary}</p>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+const workflowStages = [
+  {
+    title: "Import",
+    description: "Drop files or paste tabular text, map sheets cleanly, and detect types inside the browser.",
+    artifact: "OPFS / IndexedDB",
+  },
+  {
+    title: "Clean",
+    description: "Review quality scores, fix nulls or duplicates, and save non-destructive Parquet versions.",
+    artifact: "Parquet snapshots",
+  },
+  {
+    title: "Analyze",
+    description: "Run read-only DuckDB SQL, test correlations and forecasts, and compose 24 chart types.",
+    artifact: "SQL + ECharts",
+  },
+  {
+    title: "Share",
+    description: "Compile multi-page PDF reports, multi-sheet workbooks, or portable .zip project backups.",
+    artifact: "PDF / XLSX / ZIP",
+  },
 ];
 
 export function Workflow() {
   return (
-    <section className="shell section" id="workflow">
-      <span className="section-kicker">WORKFLOW</span>
-      <h2>From raw spreadsheet to executive briefing</h2>
-      <ol className="steps">
-        {steps.map(([title, description], i) => (
-          <li key={title}>
-            <h3><span>0{i + 1}</span>{title}</h3>
-            <p>{description}</p>
-          </li>
-        ))}
-      </ol>
+    <section className="lp-workflow-band lp-section" id="workflow">
+      <div className="lp-shell">
+        <div className="lp-section-head">
+          <h2>From raw file to finished report</h2>
+          <p>Four connected stages keep original files intact while turning messy exports into auditable insights.</p>
+        </div>
+        <ol className="lp-journey">
+          {workflowStages.map((stage, idx) => (
+            <li className="lp-step" key={stage.title}>
+              <span className="lp-step-marker" aria-hidden="true">{idx + 1}</span>
+              <h3>{stage.title}</h3>
+              <p>{stage.description}</p>
+              <span className="lp-step-out">{stage.artifact}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
     </section>
   );
 }

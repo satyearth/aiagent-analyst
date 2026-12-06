@@ -1,0 +1,122 @@
+/* Shared by the public site and the workspace. */
+:where(.ws, .site) {
+  --bg: #fafaf9;
+  --surface: #ffffff;
+  --surface-alt: #f5f4f2;
+  --text: #141414;
+  --text-secondary: #57534e;
+  --soft: #675f57;
+  --subtle: #766d64;
+  --line: #e7e5e1;
+  --line-strong: #dbdad7;
+  --accent: #3b6fc2;
+  --action: #141414;
+  --action-hover: #262523;
+  --action-fg: #ffffff;
+  --brand: #ff4700;
+  --brand-subtle: #fff3ed;
+  --brand-fg: #e63d00;
+  --tint: #f5f4f2;
+  --tint-blue: #eff6ff;
+  --banner: #f5f4f2;
+  --success: #027a48;
+  --success-bg: #ecfdf5;
+  --warning: #b54708;
+  --warning-bg: #fffbeb;
+  --danger: #b42318;
+  --danger-bg: #fef3f2;
+  --chart-1: #ff4700;
+  --chart-2: #5b92dd;
+  --chart-3: #47a8a2;
+  --chart-4: #9179d6;
+  --chart-5: #dca84f;
+  --chart-6: #12b76a;
+  --radius: 16px;
+  --radius-md: 12px;
+  --radius-sm: 8px;
+  --radius-chip: 7px;
+  --radius-control: 9px;
+  --radius-action: 10px;
+  --radius-feature: 20px;
+  --radius-pill: 999px;
+  --type-label: .8125rem;
+  --type-body: .875rem;
+  --type-caption: .75rem;
+  --type-heading: 1.125rem;
+  --type-title: 1.625rem;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --leading-body: 1.55;
+  --leading-heading: 1.2;
+  --tracking-heading: -.03em;
+  --control-regular: 38px;
+  --control-compact: 32px;
+  --control-motion: 140ms ease;
+  --shadow-feature: 0 12px 32px rgba(20, 20, 20, 0.05);
+  --shadow-subtle: 0 1px 2px rgba(20, 20, 20, 0.03);
+  --shadow-overlay: 0 16px 40px rgba(15, 14, 12, 0.14);
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --control-height: 36px;
+  --icon-size: 16px;
+  --toolbar-height: 60px;
+  color-scheme: light;
+}
+
+:where(.ws, .site)[data-dark="true"] {
+  color-scheme: dark;
+  --bg: #0f0e0c;
+  --surface: #141414;
+  --surface-alt: #1f1f1f;
+  --text: #fafaf9;
+  --text-secondary: #d6d3cd;
+  --soft: #a8a29b;
+  --subtle: #a09890;
+  --line: #272523;
+  --line-strong: #3a3837;
+  --accent: #7aa7e8;
+  --action: #fafaf9;
+  --action-hover: #e7e5e1;
+  --action-fg: #141414;
+  --brand: #ff4700;
+  --brand-subtle: #331308;
+  --brand-fg: #ff7538;
+  --tint: #1f1f1f;
+  --tint-blue: #1a2638;
+  --banner: #1a1917;
+  --success: #6ce9a6;
+  --success-bg: #0a291d;
+  --warning: #fec84b;
+  --warning-bg: #2e1d0b;
+  --danger: #fda29b;
+  --danger-bg: #361311;
+  --shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-feature: 0 16px 40px rgba(0, 0, 0, 0.35);
+  --shadow-overlay: 0 18px 44px rgba(0, 0, 0, 0.55);
+}
+
+.ws {
+  --control-height: var(--control-regular);
+  --focus: #b73b0b;
+  --field-border: #948c83;
+  --danger-action: #b42318;
+  --danger-action-hover: #912018;
+  --danger-action-fg: #fff;
+  --scrim: rgb(15 14 12 / .55);
+}
+
+.ws[data-dark="true"] {
+  --focus: #ff8756;
+  --field-border: #817971;
+  --chart-1: #ff6830;
+  --chart-2: #6ea1e5;
+  --chart-3: #5cc1ba;
+  --chart-4: #a38ce0;
+  --chart-5: #e5b869;
+  --chart-6: #32d583;
+}

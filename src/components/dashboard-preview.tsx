@@ -1,74 +1,105 @@
 import { Icon } from "./icon";
 
 const metrics = [
-  { label: "Total revenue", value: "$248,600", delta: "18.2%" },
-  { label: "Orders", value: "3,482", delta: "9.8%" },
-  { label: "Avg. order", value: "$71.40", delta: "4.4%" },
+  { label: "Net revenue", value: "$248,600", note: "+18.2% vs prior", positive: true },
+  { label: "Orders", value: "3,482", note: "+9.8% vs prior", positive: true },
+  { label: "Avg. order", value: "$71.40", note: "+4.4% vs prior", positive: true },
+  { label: "Data quality", value: "99.4%", note: "0 duplicate rows", positive: false },
 ];
 
-const bars = [44, 58, 52, 68, 72, 86];
+const monthly = [
+  { month: "Jan", label: "$32K", pct: 48 },
+  { month: "Feb", label: "$38K", pct: 58 },
+  { month: "Mar", label: "$35K", pct: 53 },
+  { month: "Apr", label: "$44K", pct: 68 },
+  { month: "May", label: "$46K", pct: 73 },
+  { month: "Jun", label: "$54K", pct: 88 },
+];
 
 const channels = [
-  { label: "Website", share: 52, color: "#ff4700" },
-  { label: "Direct", share: 31, color: "#5b92dd" },
-  { label: "Referral", share: 17, color: "#47a8a2" },
+  { label: "Website", share: 52, color: "var(--chart-1)" },
+  { label: "Direct", share: 31, color: "var(--chart-2)" },
+  { label: "Referral", share: 17, color: "var(--chart-3)" },
+];
+
+const regions = [
+  { region: "North", revenue: "$94,200" },
+  { region: "West", revenue: "$81,400" },
+  { region: "South", revenue: "$73,000" },
 ];
 
 export function DashboardPreview() {
   return (
-    <figure className="preview">
-      <figcaption>
-        <Icon name="dashboard" />
-        Sales Overview
-        <span className="sample">Sample data</span>
+    <figure className="lp-showcase" aria-label="Sample retail sales analytics workspace preview">
+      <figcaption className="lp-showcase-bar">
+        <span className="lp-showcase-file">
+          <Icon name="dashboard" />
+          Retail_Sales_FY26.csv
+        </span>
+        <span className="lp-showcase-meta">
+          <span>1,248 rows · 6 columns</span>
+          <span className="lp-sample-tag">Sample data</span>
+        </span>
       </figcaption>
-      <div className="report">
-        <dl className="metrics">
-          {metrics.map(({ label, value, delta }) => (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-              <span className="metric-delta">↗ {delta}</span>
-            </div>
-          ))}
-        </dl>
-        <div className="charts">
-          <div className="plot-panel">
-            <h3>Revenue trend</h3>
-            <p className="plot-sub">Monthly revenue progression</p>
-            <div className="trend-bars" role="img" aria-label="Illustrative monthly bar progression across Jan to Jun">
-              {bars.map((h, idx) => (
-                <span key={idx} style={{ height: `${h}%` }} />
-              ))}
-            </div>
-            <div className="months">
-              {["Jan", "Feb", "Mar", "Apr", "May", "Jun"].map(m => (
-                <span key={m}>{m}</span>
-              ))}
-            </div>
+
+      <dl className="lp-kpis">
+        {metrics.map(item => (
+          <div key={item.label}>
+            <dt>{item.label}</dt>
+            <dd>{item.value}</dd>
+            <span className={item.positive ? "lp-delta" : "lp-kpi-note"}>{item.note}</span>
           </div>
-          <div className="plot-panel">
-            <h3>Sales channel</h3>
-            <p className="plot-sub">Share by source</p>
-            <div className="donut-wrap">
-              <svg width="108" height="108" viewBox="0 0 120 120" role="img" aria-label="Illustrative channel distribution donut">
-                <circle cx="60" cy="60" r="42" fill="none" stroke="#ff4700" strokeWidth="14" strokeDasharray="134 264" strokeDashoffset="0" strokeLinecap="round" transform="rotate(-90 60 60)" />
-                <circle cx="60" cy="60" r="42" fill="none" stroke="#5b92dd" strokeWidth="14" strokeDasharray="76 264" strokeDashoffset="-142" strokeLinecap="round" transform="rotate(-90 60 60)" />
-                <circle cx="60" cy="60" r="42" fill="none" stroke="#47a8a2" strokeWidth="14" strokeDasharray="38 264" strokeDashoffset="-226" strokeLinecap="round" transform="rotate(-90 60 60)" />
-              </svg>
-              <div className="donut-center">
-                <strong>$248.6K</strong>
-                <small>revenue</small>
+        ))}
+      </dl>
+
+      <div className="lp-canvas">
+        <div className="lp-pane">
+          <div className="lp-pane-head">
+            <span className="lp-pane-title">Revenue trend</span>
+            <span className="lp-pane-sub">Jan – Jun</span>
+          </div>
+          <div className="lp-bars-wrap" role="img" aria-label="Monthly sample revenue progression from $32K in January to $54K in June">
+            {monthly.map(item => (
+              <div key={item.month} className="lp-bar-col">
+                <span className="lp-bar-val">{item.label}</span>
+                <span className="lp-bar-fill" style={{ height: `${item.pct}%` }} />
               </div>
-            </div>
-            <div className="channel-list">
-              {channels.map(c => (
-                <div key={c.label} className="channel-row">
-                  <span><i style={{ background: c.color }} />{c.label}</span>
-                  <b>{c.share}%</b>
+            ))}
+          </div>
+          <div className="lp-months" aria-hidden="true">
+            {monthly.map(item => (
+              <span key={item.month}>{item.month}</span>
+            ))}
+          </div>
+        </div>
+
+        <div className="lp-pane">
+          <div className="lp-pane-head">
+            <span className="lp-pane-title">Channel mix</span>
+            <span className="lp-pane-sub">Share of revenue</span>
+          </div>
+          <div className="lp-share-list">
+            {channels.map(channel => (
+              <div key={channel.label} className="lp-share-item">
+                <div className="lp-share-row">
+                  <span>{channel.label}</span>
+                  <strong>{channel.share}%</strong>
                 </div>
-              ))}
-            </div>
+                <div className="lp-track">
+                  <i style={{ width: `${channel.share}%`, background: channel.color }} />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="lp-mini-table" aria-label="Sample top regions summary">
+            <div className="lp-pane-sub">Top regions</div>
+            {regions.map(row => (
+              <div key={row.region} className="lp-mini-row">
+                <span>{row.region}</span>
+                <strong>{row.revenue}</strong>
+              </div>
+            ))}
           </div>
         </div>
       </div>
