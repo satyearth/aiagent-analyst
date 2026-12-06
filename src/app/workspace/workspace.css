@@ -502,6 +502,8 @@ html:has(.ws) { scroll-padding-top: calc(var(--workspace-sticky-offset, 60px) + 
 .ws-model-plane article { position: absolute; width: 224px; max-height: 210px; overflow: auto; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-subtle); }
 .ws-model-plane article > button { cursor: grab; display: block; width: 100%; text-align: start; font-weight: 650; font-size: .84rem; touch-action: none; overflow-wrap: anywhere; border: 0; background: transparent; padding: 0 0 8px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
 .ws-model-plane small { color: var(--soft); }
+.ws-model-plane article > div { display: flex; justify-content: space-between; gap: var(--space-2); padding-block: 2px; overflow-wrap: anywhere; }
+.ws-model-plane article > div + div { border-block-start: 1px solid var(--line); }
 .ws-controls textarea { color: inherit; background: var(--surface); max-width: 100%; border: 1px solid var(--line); }
 .ws-studio > aside fieldset { margin: 8px 12px; padding: 8px 10px; border-radius: var(--radius-action); }
 
@@ -584,6 +586,7 @@ html:has(.ws) { scroll-padding-top: calc(var(--workspace-sticky-offset, 60px) + 
 .ws-project-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px; width: 100%; text-align: start; padding: 10px 16px; transition: background 120ms ease; }
 .ws-project-row:hover { background: var(--surface-alt); }
 .ws-project-row :is(small, svg) { color: var(--soft); }
+.ws-project-row small { font-size: var(--type-caption); }
 .ws-project-name { display: grid; overflow-wrap: anywhere; }
 .ws-project-end { display: flex; align-items: center; gap: 8px; }
 .ws-project-end svg { width: 13px; height: 13px; }
@@ -645,3 +648,165 @@ html:has(.ws) { scroll-padding-top: calc(var(--workspace-sticky-offset, 60px) + 
   transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 .ws-quick-nav a:hover { background: var(--surface-alt); border-color: var(--line-strong); color: var(--text); text-decoration: none; }
+
+/* Shared controls and the guided workspace */
+.ws { --control-touch: 44px; --panel-gap: var(--space-4); }
+.ws :is(button, input, select, textarea) { font-family: inherit; }
+.ws select { max-inline-size: 100%; min-inline-size: 0; }
+.ws select[multiple] { min-block-size: 6rem; padding: var(--space-1); background-image: none; }
+.ws select[multiple] option { padding: var(--space-1) var(--space-2); border-radius: var(--radius-chip); }
+.ws select[multiple] option:checked { background: var(--brand-subtle); color: var(--text); }
+.ws input[type="file"]::file-selector-button {
+  margin-inline-end: var(--space-2); padding: var(--space-1) var(--space-2);
+  background: var(--surface-alt); color: var(--text);
+  border: 0; border-radius: var(--radius-chip); font: inherit; cursor: pointer;
+}
+.ws input[type="file"]:enabled::file-selector-button:hover { background: var(--brand-subtle); }
+.ws select:enabled { cursor: pointer; }
+.ws .ws-select { position: relative; }
+.ws-select-value {
+  flex: 1; min-width: 0; max-width: min(20vw, 13rem); overflow: hidden;
+  white-space: nowrap; text-overflow: ellipsis; color: var(--text); font-weight: var(--weight-semibold);
+}
+.ws-select-arrow { display: grid; place-items: center; color: var(--soft); }
+.ws .ws-select .ws-select-arrow svg { width: 12px; height: 12px; transform: rotate(90deg); }
+.ws .ws-select > select {
+  position: absolute; inset: 0; width: 100%; height: 100%; max-width: none;
+  color: transparent; -webkit-text-fill-color: transparent; background: transparent; text-indent: -9999px;
+}
+.ws .ws-select > select option { color: var(--text); -webkit-text-fill-color: currentColor; text-indent: 0; }
+.ws .ws-select .ws-select-search-trigger { position: relative; z-index: 1; }
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  .ws select:not([multiple], [size]),
+  .ws select:not([multiple], [size])::picker(select) { appearance: base-select; }
+  .ws select:not([multiple], [size]) { align-items: center; white-space: nowrap; }
+  .ws .ws-select select, .ws :where(.ws-controls, .ws-data, .ws-sheet-picker, .vz-studio) select:not([multiple], [size]) {
+    background-image: none; padding-inline-end: var(--space-2);
+  }
+  .ws select:not([multiple], [size])::picker-icon {
+    color: var(--soft); font-size: var(--type-caption); margin-inline-start: var(--space-2);
+  }
+  .ws .ws-select > select::picker-icon { visibility: hidden; }
+  .ws select:not([multiple], [size])::picker(select) {
+    inline-size: max-content; min-inline-size: min(12rem, calc(100dvw - 24px));
+    max-inline-size: min(29rem, calc(100dvw - 24px)); max-block-size: min(22rem, 55dvh);
+    overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+    margin-block: var(--space-1); padding: var(--space-1);
+    border: 1px solid var(--line-strong); border-radius: var(--radius-control);
+    background: var(--surface); color: var(--text); box-shadow: var(--shadow-overlay);
+  }
+  .ws select:not([multiple], [size]) option {
+    min-block-size: var(--control-compact); min-inline-size: 0; gap: var(--space-2);
+    padding: var(--space-1) var(--space-2); border-radius: var(--radius-chip);
+    background: transparent; color: var(--text); font-size: var(--type-label);
+    white-space: normal; overflow-wrap: anywhere; cursor: pointer;
+  }
+  .ws select:not([multiple], [size]) option:checked { background: var(--brand-subtle); font-weight: var(--weight-semibold); }
+  .ws select:not([multiple], [size]) option:is(:hover, :focus-visible) { box-shadow: inset 0 0 0 1px var(--focus); }
+  .ws select:not([multiple], [size]) option::checkmark { color: var(--focus); }
+  .ws select:not([multiple], [size]) option:disabled { color: var(--subtle); cursor: not-allowed; }
+}
+.ws-select-search-trigger {
+  display: inline-grid; place-items: center; min-inline-size: 28px; min-block-size: 30px;
+  color: var(--soft); border-radius: var(--radius-chip);
+}
+.ws-select-search-trigger:hover { background: var(--surface-alt); color: var(--text); }
+.ws-select-choices { max-block-size: min(21rem, 50dvh); overflow: auto; scrollbar-width: thin; }
+.ws-select-choices button {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  width: 100%; min-height: var(--control-height); padding: var(--space-2);
+  border-radius: var(--radius-chip); text-align: start; overflow-wrap: anywhere;
+}
+.ws-select-choices button:is(:hover, [data-selected="true"]) { background: var(--brand-subtle); }
+.ws-select-choices button:focus-visible { outline-offset: -2px; }
+.ws-select-choices svg { color: var(--focus); width: var(--icon-size); height: var(--icon-size); }
+.ws-guide {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2);
+  margin-block-end: var(--space-4); padding-block-end: var(--space-2);
+  border-block-end: 1px solid var(--line); color: var(--soft); font-size: var(--type-caption);
+}
+.ws-guide a { color: var(--text); font-weight: var(--weight-semibold); }
+.ws-guide a:hover { color: var(--focus); }
+.ws-guide .ws-guide-skip { color: var(--soft); font-weight: var(--weight-medium); margin-inline-start: auto; }
+.ws-journey ol { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ws-journey li { min-width: 0; border-block-start: 1px solid var(--line); }
+.ws-journey li:not(:nth-child(4n+1)) { border-inline-start: 1px solid var(--line); }
+.ws-journey a {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start;
+  align-items: center; gap: var(--space-1) var(--space-2); height: 100%; min-height: 100px; padding: var(--space-3);
+}
+.ws-journey a:hover { background: var(--surface-alt); }
+.ws .ws-journey a { color: var(--text); }
+.ws .ws-journey a:hover strong { color: var(--focus); }
+.ws-journey a:focus-visible { outline-offset: -3px; }
+.ws-journey-number {
+  display: grid; place-items: center; border-radius: var(--radius-pill);
+  width: 22px; height: 22px; color: var(--action-fg); background: var(--action);
+  font-size: var(--type-caption); font-weight: var(--weight-semibold);
+}
+.ws-journey-description { grid-column: 2; color: var(--soft); font-size: var(--type-caption); }
+.ws-journey small { grid-column: 2; color: var(--focus); font-size: var(--type-caption); }
+.ws-import-progress {
+  display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4);
+  padding-block: var(--space-3); border-block-end: 1px solid var(--line);
+  counter-reset: steps; color: var(--soft);
+}
+.ws-import-progress li { display: inline-flex; align-items: center; gap: var(--space-2); counter-increment: steps; }
+.ws-import-progress li::before {
+  content: counter(steps); display: grid; place-items: center; width: 21px; height: 21px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-pill); font-size: var(--type-caption);
+}
+.ws-import-progress [aria-current="step"] { color: var(--text); font-weight: var(--weight-semibold); }
+.ws-import-progress [aria-current="step"]::before { color: var(--action-fg); background: var(--action); border-color: var(--action); }
+.ws-positive-state { padding: var(--space-5) var(--space-4); display: grid; gap: var(--space-2); align-content: start; }
+.ws-positive-state h3 { color: var(--success); }
+.ws-chart-state { padding: var(--space-4); }
+.ws-project-risk, .ws-danger-zone { background: var(--danger-bg); }
+.ws-project-risk { border-block-start: 1px solid var(--line); border-block-end: 0; }
+.ws-project-risk p { color: var(--danger); }
+.ws-settings-section .ws-statistics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ws-settings-technical { padding: var(--space-3) var(--space-4); }
+.ws-settings-technical p { margin-block-start: var(--space-2); }
+.ws-sql-tab-bar, .ws-step-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.ws-sql-tab-bar .ws-studio-tabs { flex: 1 1 15rem; }
+.ws-sql-run { justify-content: flex-start; }
+.ws .ws-studio-tab-options, .ws-sql-save-status { margin-inline: 0; }
+.ws-transform-studio { display: grid; gap: var(--space-3); }
+
+.ws-transform-studio > :is(.ws-transform-source, .ws-transform-steps) { margin: 0; }
+.ws-transform-studio .ws-transform-steps { display: grid; gap: var(--space-3); }
+.ws-step-toolbar { justify-content: flex-start; }
+.ws-step-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--space-3); }
+.ws-controls .ws-step-settings > label { display: grid; align-content: start; min-width: 0; }
+.ws-step-settings :is(input, select, textarea) { width: 100%; }
+.ws-controls .ws-step-settings > :is(fieldset, details, p) { grid-column: 1 / -1; margin: 0; }
+.ws-step-review { padding-block-start: var(--space-3); border-block-start: 1px solid var(--line); }
+.ws-step-review > .ws-primary { margin-block: var(--space-2); }
+.vz-gallery-search { margin-block: var(--space-2); }
+.ws-action-menu {
+  position-area: block-end span-inline-start; position-try-fallbacks: flip-inline, flip-block;
+  max-width: calc(100vw - 24px); margin: var(--space-1); padding: var(--space-1);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-control);
+  background: var(--surface); color: var(--text); box-shadow: var(--shadow-overlay);
+}
+.ws-action-menu:popover-open { display: grid; gap: var(--space-1); }
+.ws-action-menu .ws-tool { border-color: transparent; }
+.ws-analysis-settings > h2 { padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--line); }
+@supports not (position-area: block-end) { .ws-action-menu { margin: auto; } }
+.ws-module { min-width: 0; }
+@container settings (max-width: 660px) {
+  .ws-settings-section .ws-statistics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 768px) {
+  .ws-journey ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ws-journey li:nth-child(odd) { border-inline-start: 0; }
+  .ws-select-search-trigger { min-inline-size: 24px; }
+  .ws-select:has(.ws-select-search-trigger) > svg { display: none; }
+}
+@media (max-width: 610px) {
+  .ws-toolbar :is(.ws-tool, .ws-select) { min-height: var(--control-touch); }
+  .ws-theme-switch { width: var(--control-touch); }
+  .ws-select-value { max-width: none; }
+  .ws-guide { gap: var(--space-1) var(--space-2); }
+  .ws-guide .ws-guide-skip { margin-inline-start: 0; }
+}

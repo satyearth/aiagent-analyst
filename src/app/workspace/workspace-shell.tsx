@@ -2,15 +2,17 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Brand } from "@/components/brand";
 import { Glyph } from "./glyph";
 import { moduleGroups, modules, moduleUrl, type ModuleId } from "./modules";
-import { saveTheme, useWorkspaceTheme } from "./theme";
+import { saveTheme, useWorkspaceGuidance, useWorkspaceTheme } from "./theme";
 
 import { useDatasets } from "./datasets";
 import { LoadingState } from "./workspace-state";
 import { WorkspaceDialogs } from "./workspace-dialog";
+import { WorkspaceGuide } from "./workspace-guide";
+import { SelectSearch } from "./select-search";
 
 function WorkspaceNavigation({ id, active, onNavigate }: { id: string; active: ModuleId; onNavigate?: () => void }) {
   return (
@@ -57,6 +59,20 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const active = modules.find(m => moduleUrl(m.id) === pathname) ?? modules[0];
   const dark = useWorkspaceTheme();
+  const guided = useWorkspaceGuidance();
+  const datasetLabels = useMemo(() => {
+    const counts = new Map<string, number>();
+    const seen = new Map<string, number>();
+    for (const item of datasets) counts.set(item.name, (counts.get(item.name) ?? 0) + 1);
+    return datasets.map(item => {
+      const order = (seen.get(item.name) ?? 0) + 1;
+      seen.set(item.name, order);
+      const label = counts.get(item.name) === 1
+        ? item.name
+        : item.name + " · " + order + " of " + counts.get(item.name) + " · " + item.rowCount.toLocaleString() + " rows";
+      return { id: item.id, label };
+    });
+  }, [datasets]);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const drawer = useRef<HTMLDialogElement>(null);
@@ -70,12 +86,17 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     return () => desktop.removeEventListener("change", closeOnDesktop);
   }, []);
 
+  function switchProject(id: string) {
+    setSwitchError("");
+    void manage("open", id).catch(err => setSwitchError(String(err)));
+  }
+
   return (
-    <div className="ws" data-dark={dark} data-collapsed={collapsed}>
+    <div className="ws" data-dark={dark} data-guided={guided} data-collapsed={collapsed}>
       <a href="#workspace-content" className="skip">Skip to workspace content</a>
       <aside className="ws-side">
         <div className="ws-brand">
-          <Brand compact={collapsed} subtitle="Workspace" />
+          <Brand compact={collapsed} />
           <button
             type="button"
             className="ws-collapse-btn"
@@ -118,25 +139,27 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             </div>
 
             <div className="ws-tools">
-              <label className="ws-select" title={project?.name ?? "Current project"}>
+              <div className="ws-select" title={project?.name ?? "Current project"}>
                 <Glyph name="projects" />
+                <span className="ws-select-value" aria-hidden="true">{project?.name ?? "Opening projects…"}</span>
+                <span className="ws-select-arrow" aria-hidden="true"><Glyph name="chevron" /></span>
                 <select
                   aria-label="Current project"
                   disabled={!project}
                   value={project?.id ?? ""}
-                  onChange={e => {
-                    setSwitchError("");
-                    void manage("open", e.target.value).catch(err => setSwitchError(String(err)));
-                  }}
+                  onChange={e => switchProject(e.target.value)}
                 >
                   {projects.map(p => (
                     <option key={p.id} value={p.id}>{p.name}</option>
                   ))}
                 </select>
-              </label>
+                {projects.length > 6 && <SelectSearch label="projects" choices={projects.map(item => ({ id: item.id, label: item.name }))} value={project?.id} change={switchProject} />}
+              </div>
 
-              <label className="ws-select" title={dataset?.name ?? "Current dataset"}>
+              <div className="ws-select" title={datasetLabels.find(item => item.id === dataset?.id)?.label ?? "Current dataset"}>
                 <Glyph name="database" />
+                <span className="ws-select-value" aria-hidden="true">{dataset?.name ?? "No dataset"}</span>
+                <span className="ws-select-arrow" aria-hidden="true"><Glyph name="chevron" /></span>
                 <select
                   disabled={!datasets.length}
                   aria-label="Current dataset"
@@ -144,11 +167,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   onChange={e => void select(e.target.value)}
                 >
                   {!datasets.length && <option value="">No dataset</option>}
-                  {datasets.map(d => (
-                    <option key={d.id} value={d.id}>{d.name}</option>
+                  {datasetLabels.map(d => (
+                    <option key={d.id} value={d.id} title={d.label}>{d.label}</option>
                   ))}
                 </select>
-              </label>
+                {datasets.length > 6 && <SelectSearch label="datasets" choices={datasetLabels} value={dataset?.id} change={id => void select(id)} />}
+              </div>
 
               <button
                 type="button"
@@ -172,7 +196,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             {(switchError || error) && <p role="alert">{switchError || error}</p>}
             {project ? (
               <WorkspaceDialogs key={`${project.id}:${pathname}`}>
-                <div>{children}</div>
+                {guided && dataset && <WorkspaceGuide module={active.id} />}
+                <div className="ws-module">{children}</div>
               </WorkspaceDialogs>
             ) : (
               !error && <LoadingState>Opening local workspace…</LoadingState>
@@ -193,7 +218,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       >
         <div className="ws-mobile-nav-inner">
           <div className="ws-brand">
-            <Brand subtitle="Workspace" />
+            <Brand />
             <button className="ws-tool" aria-label="Close workspace navigation" onClick={() => drawer.current?.close()}>
               <Glyph name="close" />
             </button>

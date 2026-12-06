@@ -38,10 +38,12 @@ const controls: Record<string, string[]> = {
   database: ["M12 5c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3z", "M4 8v8c0 1.7 3.6 3 8 3s8-1.3 8-3V8", "M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"],
   menu: ["M4 7h16", "M4 12h16", "M4 17h16"],
   chevron: ["M9 6l6 6-6 6"],
+  search: ["M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0z", "m15 15 5 5"],
+  check: ["m5 12 4 4L19 6"],
   close: ["M6 6l12 12", "M18 6L6 18"],
 };
 
 export const iconPaths = {
   ...controls,
   ...Object.fromEntries(modules.map(m => [m.id, [...m.path]])),
-} as Record<ModuleId | "collapse" | "moon" | "sun" | "shield" | "database" | "menu" | "chevron" | "close", string[]>;
+} as Record<ModuleId | "collapse" | "moon" | "sun" | "shield" | "database" | "menu" | "chevron" | "close" | "search" | "check", string[]>;
