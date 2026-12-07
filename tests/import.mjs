@@ -46,6 +46,9 @@ try {
   } else if (process.argv.includes("--real-workbook")) {
     await (await import("./real-workbook.mjs")).verifyRealWorkbook(page, base);
     assert.deepEqual(external, []);
+  } else if (process.argv.includes("--bench-excel")) {
+    await (await import("./benchmark.mjs")).runExcelFirstBenchmarks(page, base);
+    assert.deepEqual(external, []);
   } else if (process.argv.includes("--intelligent-workbook")) {
     await (await import("./intelligent-workbook.mjs")).verifyIntelligentWorkbook(page, base);
     assert.deepEqual(external, []);

@@ -3,7 +3,6 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
-const beginner = (name) => (name === "home" ? "/workspace" : "/workspace/beginner/" + name);
 const encoder = (v) => strToU8(v);
 const main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const doc = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -34,14 +33,19 @@ async function captureStage(page, name) {
   const dir = process.env.REAL_WORKBOOK_SCREENSHOTS;
   if (!dir) return;
   await mkdir(dir, { recursive: true });
-  for (const layout of [{ label: "desktop", w: 1440, h: 960 }, { label: "mobile", w: 390, h: 844 }]) {
+  for (const layout of [
+    { label: "desktop", w: 1440, h: 960 },
+    { label: "tablet", w: 768, h: 1024 },
+    { label: "mobile", w: 390, h: 844 },
+  ]) {
     await page.setViewportSize({ width: layout.w, height: layout.h });
     for (const theme of ["light", "dark"]) {
       await page.evaluate(t => {
         localStorage.setItem("cleanlytics.workspace.theme", t);
-        document.querySelector(".ws")?.setAttribute("data-dark", String(t === "dark"));
+        window.dispatchEvent(new Event("cleanlytics.workspace.theme"));
+        document.querySelector(".ws, .site")?.setAttribute("data-dark", String(t === "dark"));
       }, theme);
-      await page.waitForFunction(() => [...document.querySelectorAll(".bn-page .ws-chart")].every(c => c.querySelector("svg")));
+      await page.waitForFunction(() => [...document.querySelectorAll(".ws-chart")].every(c => c.querySelector("svg")));
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
       assert.equal(overflow, false, `Horizontal overflow on ${name} (${layout.label}, ${theme})`);
       await page.screenshot({ path: join(dir, `${name}-${layout.label}-${theme}.png`), animations: "disabled" });
@@ -50,132 +54,187 @@ async function captureStage(page, name) {
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.evaluate(() => {
     localStorage.setItem("cleanlytics.workspace.theme", "light");
-    document.querySelector(".ws")?.setAttribute("data-dark", "false");
+    window.dispatchEvent(new Event("cleanlytics.workspace.theme"));
   });
 }
 
 export async function verifyRealWorkbook(page, base) {
   await page.setViewportSize({ width: 1440, height: 960 });
 
-  // 1. Verify simplified 5-link Beginner sidebar + minimal Home
-  await page.goto(base + beginner("home"));
-  await page.getByRole("heading", { level: 1, name: "Home", exact: true }).waitFor();
-  assert.equal(await page.locator(".ws-side nav a").count(), 5);
-  const navLabels = await page.locator(".ws-side nav a").allInnerTexts();
-  assert.deepEqual(navLabels.map(s => s.trim()), ["Home", "My Projects", "New Analysis", "Ask Questions", "Settings"]);
+  // 1. Homepage & Minimal Header Check
+  await page.goto(base + "/");
+  await page.getByRole("heading", { level: 1, name: "Make sense of your data.", exact: true }).waitFor();
+  await captureStage(page, "homepage");
+  await page.getByRole("link", { name: "Upload Excel or CSV", exact: true }).first().click();
+  await page.waitForURL("**/upload");
 
-  // 2. Screen 1 — Upload
-  await page.getByRole("link", { name: "New Analysis", exact: true }).first().click();
-  await page.waitForURL("**/beginner/upload");
-  await page.getByRole("heading", { level: 1, name: "What would you like to analyze?", exact: true }).waitFor();
-  await captureStage(page, "screen1-upload");
+  // Minimal horizontal header (no permanent sidebar, no Beginner/Advanced toggle)
+  assert.equal(await page.locator(".ws-side").count(), 0);
+  const topNavText = await page.locator(".app-header").innerText();
+  assert.match(topNavText, /Cleanlytics/);
+  assert.match(topNavText, /My Files/);
+  assert.match(topNavText, /Settings/);
+  const stageText = await page.locator(".app-stage-strip").innerText();
+  assert.match(stageText, /Upload[\s\S]*Clean[\s\S]*Preview[\s\S]*Dashboard/);
 
+  // Obsolete BI routes must be gone; /workspace must redirect cleanly to /upload
+  const oldSqlResp = await page.goto(base + "/workspace/sql-editor");
+  assert.equal(oldSqlResp.status(), 404);
+  await page.goto(base + "/workspace");
+  await page.waitForURL("**/upload");
+
+  // Reject unsupported formats clearly
+  await page.getByLabel("Choose Excel or CSV files").setInputFiles({
+    name: "bad.json",
+    mimeType: "application/json",
+    buffer: Buffer.from('[{"a":1}]'),
+  });
+  await page.getByRole("alert").filter({ hasText: /Only Excel \(\.xlsx\) and CSV \(\.csv\) files/ }).waitFor();
+
+  // 2. Stage 1 — Upload Cleanlytics_Real_World_Test.xlsx
   const realBuf = await readFile("tests/fixtures/Cleanlytics_Real_World_Test.xlsx");
-  await page.getByLabel("Data files").setInputFiles({
+  await page.getByLabel("Choose Excel or CSV files").setInputFiles({
     name: "Cleanlytics_Real_World_Test.xlsx",
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer: realBuf,
   });
 
-  // 3. Screen 2 — Understand & Choose Goal
-  await page.getByRole("heading", { level: 1, name: "Your workbook is ready.", exact: true }).waitFor({ timeout: 30000 });
-  const understandText = await page.locator("main").innerText();
-  assert.match(understandText, /Cleanlytics_Real_World_Test\.xlsx/);
-  assert.match(understandText, /5 primary tables ready · 341 total records/);
-  assert.match(understandText, /Sales\s+241 records · 9 columns/);
-  assert.match(understandText, /Customers\s+40 records · 6 columns/);
-  assert.match(understandText, /Products\s+12 records · 5 columns/);
-  assert.match(understandText, /Expenses\s+36 records · 5 columns/);
-  assert.match(understandText, /Inventory\s+12 records · 5 columns/);
-  await captureStage(page, "screen2-understand");
+  await page.getByRole("heading", { level: 1, name: "Review sheets before cleaning", exact: true }).waitFor({ timeout: 30000 });
+  const uploadText = await page.locator("main").innerText();
+  assert.match(uploadText, /Cleanlytics_Real_World_Test\.xlsx/);
+  assert.match(uploadText, /5 tables selected · 341 total rows/);
+  assert.match(uploadText, /Sales\s+241 rows · 9 columns/);
+  assert.match(uploadText, /Customers\s+40 rows · 6 columns/);
+  assert.match(uploadText, /Products\s+12 rows · 5 columns/);
+  assert.match(uploadText, /Expenses\s+36 rows · 5 columns/);
+  assert.match(uploadText, /Inventory\s+12 rows · 5 columns/);
+  await captureStage(page, "stage1-upload");
 
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Continue to clean", exact: true }).click();
+  await page.waitForURL("**/clean", { timeout: 30000 });
 
-  // 4. Screen 3 — Review Improvements
-  await page.getByRole("heading", { level: 1, name: "Review improvements", exact: true }).waitFor({ timeout: 45000 });
-  const reviewText = await page.locator("main").innerText();
-  assert.doesNotMatch(reviewText, /239/);
-  assert.match(reviewText, /Sales: 1 duplicate row/);
-  assert.match(reviewText, /Order Date/);
-  assert.match(reviewText, /Connect Sales ↔ Products/);
-  assert.match(reviewText, /Connect Sales ↔ Customers/);
-  assert.match(reviewText, /Expenses is an independent transaction table/);
+  // 3. Stage 2 — Clean (Safe preselected ONLY; duplicates & connections unchecked by default)
+  await page.getByRole("heading", { level: 1, name: "Clean your data", exact: true }).waitFor({ timeout: 45000 });
+  await page.getByText(/Identical records/).waitFor({ timeout: 30000 });
+  const dupCheckbox = page.getByLabel("Remove extra copies");
+  assert.equal(await dupCheckbox.isChecked(), false, "Duplicate removal must NOT be preselected");
+  await dupCheckbox.check();
 
-  // Optional missing field in Customers must NOT be pre-checked
-  const missingBox = page.getByLabel(/Customers \(Preferred Contact\): Blank cells/);
-  assert.equal(await missingBox.isChecked(), false);
-  await captureStage(page, "screen3-review");
+  // Category capitalization on Channel (if present) should also be unchecked by default -> confirm it cleanly
+  const titleCaseBox = page.getByLabel("Standardize capitalization (Title Case)");
+  if (await titleCaseBox.count()) {
+    assert.equal(await titleCaseBox.first().isChecked(), false, "Category merge must NOT be preselected");
+    for (let i = 0; i < await titleCaseBox.count(); i++) {
+      await titleCaseBox.nth(i).check();
+    }
+  }
 
-  await page.getByRole("button", { name: "Review and apply selected improvements", exact: true }).click();
+  // Confirmed sheet connections (Sales <-> Products, Sales <-> Customers) must NOT be preselected
+  const prodLink = page.getByLabel("Connect Sales ↔ Products");
+  const custLink = page.getByLabel("Connect Sales ↔ Customers");
+  assert.equal(await prodLink.isChecked(), false, "Sheet connection must NOT be preselected");
+  await prodLink.check();
+  await custLink.check();
+  await captureStage(page, "stage2-clean");
 
-  // 5. Screen 4 — Results (Overview Tab)
-  await page.waitForURL("**/beginner/insights", { timeout: 60000 });
-  await page.getByRole("heading", { level: 1, name: "Your Results", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Review & Clean", exact: true }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Confirm & Clean", exact: true }).click();
+  await page.getByText(/Cleaned version saved locally/).waitFor({ timeout: 30000 });
+
+  // Verify Undo & Redo works right inside /clean
+  await page.getByRole("button", { name: "Undo last clean", exact: true }).click();
+  await page.getByText(/241 rows checked across/).waitFor();
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await page.getByText(/240 rows checked across/).waitFor();
+
+  await page.getByRole("link", { name: "Proceed to Cleaned Data", exact: true }).first().click();
+  await page.waitForURL("**/preview");
+
+  // 4. Stage 3 — Full-width Excel-style Cleaned Data grid
+  await page.getByRole("heading", { level: 1, name: "Cleaned Data", exact: true }).waitFor();
+  await page.locator(".ss-table .ss-rownum").first().waitFor({ timeout: 20000 });
+  const gridText = await page.locator(".ss-table").innerText();
+  assert.match(gridText, /2026-01-01/);
+  assert.doesNotMatch(gridText, /T00:00:00\.000Z|\bNULL\b/);
+  assert.match(await page.locator(".ss-head-meta").innerText(), /241 original → 240 cleaned rows/);
+
+  // Original vs Cleaned toggle + highlight check
+  await page.getByRole("button", { name: "Original", exact: true }).click();
+  await page.getByText(/241 rows × 9 columns/).waitFor();
+  await page.getByRole("button", { name: "Cleaned", exact: true }).click();
+  await page.getByText(/240 rows × 9 columns/).waitFor();
+  await captureStage(page, "stage3-preview");
+
+  // Inline cell edit + reload persistence + Undo cleanly back to 240 answer-key values
+  const firstEditableCell = page.locator(".ss-table tbody tr").first().locator("td").nth(3);
+  await firstEditableCell.dblclick();
+  const cellInput = page.locator(".ss-cell-input");
+  const beforeEditVal = await cellInput.inputValue();
+  await cellInput.fill("Channel_Test_Edit");
+  await cellInput.press("Enter");
+  await page.getByText(/Saved change to/).waitFor({ timeout: 20000 });
+  await page.reload();
+  await page.locator(".ss-table .ss-rownum").first().waitFor({ timeout: 20000 });
+  assert.match(await page.locator(".ss-table").innerText(), /Channel_Test_Edit/);
+  assert.ok(beforeEditVal !== undefined);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector(".ss-table")?.textContent?.includes("Channel_Test_Edit"));
+
+  await page.getByRole("link", { name: "Proceed to dashboard", exact: true }).click();
+  await page.waitForURL("**/dashboard");
+
+  // 5. Stage 4 — Dashboard Showcase + Exact Answer Key Metrics + Live Filters + Persistence + Exports
   await page.locator(".bn-metrics").waitFor({ timeout: 30000 });
-  await page.waitForFunction(() => [...document.querySelectorAll(".bn-page .ws-chart")].every(c => c.querySelector("svg")));
+  await page.waitForFunction(() => [...document.querySelectorAll(".ws-chart")].every(c => c.querySelector("svg")));
 
-  const overviewText = await page.locator("main").innerText();
-  assert.match(overviewText, /Net sales\s+₹7,?99,098/);
-  assert.match(overviewText, /Gross profit\s+₹3,?24,603/);
-  assert.match(overviewText, /Orders\s+240\s+702 units sold/);
-  assert.match(overviewText, /Operating expenses\s+₹4,?08,450/);
-  assert.match(overviewText, /Operating result\s+−₹83,847/);
-  assert.match(overviewText, /Paid: 213, Pending: 27/);
-  assert.match(overviewText, /Top product by net sales: Office Chair \(₹2,?64,347\)/);
-  assert.match(overviewText, /Inventory snapshot \(12 products\): 358 total units on hand · 1 out of stock · 5 strictly below reorder level/);
+  const dashText = await page.locator("main").innerText();
+  assert.match(dashText, /Net sales\s+₹7,?99,098/);
+  assert.match(dashText, /Gross profit\s+₹3,?24,603/);
+  assert.match(dashText, /Orders\s+240\s+702 units sold/);
+  assert.match(dashText, /Operating expenses\s+₹4,?08,450/);
+  assert.match(dashText, /Operating result\s+−₹83,847/);
+  assert.match(dashText, /Paid: 213, Pending: 27/);
+  assert.match(dashText, /Top product by net sales: Office Chair \(₹2,?64,347\)/);
+  assert.match(dashText, /Inventory snapshot \(12 products\): 358 total units on hand · 1 out of stock · 5 strictly below reorder level/);
 
-  // Verify Chart tables match Answer Key numbers accurately
-  const detailsToggles = page.locator("details summary", { hasText: "Customize & view values" });
+  // Verify chart table values
+  const detailsToggles = page.locator("details summary", { hasText: /Customize style/ });
   const chartCount = await detailsToggles.count();
   assert.ok(chartCount >= 5, `Expected at least 5 business charts, got ${chartCount}`);
   for (let i = 0; i < chartCount; i++) await detailsToggles.nth(i).click();
-  const fullOverviewWithValues = await page.locator("main").innerText();
-  assert.match(fullOverviewWithValues, /2026-01\s+92896/);
-  assert.match(fullOverviewWithValues, /2026-06\s+135637/);
-  assert.match(fullOverviewWithValues, /Home & Office\s+381536/);
-  assert.match(fullOverviewWithValues, /Electronics\s+294261/);
-  assert.match(fullOverviewWithValues, /Lifestyle\s+81984/);
-  assert.match(fullOverviewWithValues, /Stationery\s+41317/);
-  assert.match(fullOverviewWithValues, /Store\s+278411/);
-  assert.match(fullOverviewWithValues, /Wholesale\s+275856/);
-  assert.match(fullOverviewWithValues, /Online\s+244831/);
+  const fullDashValues = await page.locator("main").innerText();
+  assert.match(fullDashValues, /2026-01\s+92896/);
+  assert.match(fullDashValues, /2026-06\s+135637/);
+  assert.match(fullDashValues, /Home & Office\s+381536/);
+  assert.match(fullDashValues, /Electronics\s+294261/);
+  assert.match(fullDashValues, /Lifestyle\s+81984/);
+  assert.match(fullDashValues, /Stationery\s+41317/);
+  assert.match(fullDashValues, /Store\s+278411/);
+  assert.match(fullDashValues, /Wholesale\s+275856/);
+  assert.match(fullDashValues, /Online\s+244831/);
   for (let i = 0; i < chartCount; i++) await detailsToggles.nth(i).click();
-  await captureStage(page, "screen4-overview");
 
-  // 6. Tab 2 — Cleaned Data (formatted dates, unformatted IDs, blank — instead of NULL, workbook sheet tabs)
-  await page.getByRole("tab", { name: "Cleaned Data", exact: true }).click();
-  await page.locator(".bn-sheet-grid td").first().waitFor();
-  const salesGridText = await page.locator(".bn-sheet-grid").innerText();
-  assert.match(salesGridText, /2026-01-01/);
-  assert.doesNotMatch(salesGridText, /T00:00:00\.000Z|\bNULL\b/);
+  // Live Channel Filter recalculates KPIs in DuckDB
+  await page.locator('[aria-label="Dashboard filters"]').getByLabel(/Channel/).selectOption("Online");
+  await page.getByText(/₹2,?44,831/).first().waitFor({ timeout: 20000 });
+  await page.getByRole("button", { name: "Reset dashboard", exact: true }).click();
+  await page.getByText(/₹7,?99,098/).first().waitFor({ timeout: 20000 });
 
-  // Original version retains 241 records before cleaning
-  await page.getByRole("button", { name: "View original table", exact: true }).click();
-  await page.getByText(/241 records · 9 columns/).waitFor();
-  await page.getByRole("button", { name: "View cleaned version", exact: true }).click();
-  await page.getByText(/240 records · 9 columns/).waitFor();
-  await captureStage(page, "screen4-data");
+  // Customization persistence (Hide a chart, reload, confirm hidden, then restore)
+  await page.getByRole("button", { name: /Hide / }).first().click();
+  await page.getByRole("button", { name: /Show hidden charts \(1\)/ }).waitFor();
+  await page.reload();
+  await page.locator(".bn-metrics").waitFor({ timeout: 30000 });
+  await page.getByRole("button", { name: /Show hidden charts \(1\)/ }).waitFor();
+  await page.getByRole("button", { name: "Reset dashboard", exact: true }).click();
+  await captureStage(page, "stage4-dashboard");
 
-  // 7. Tab 3 — Dashboard
-  await page.getByRole("tab", { name: "Dashboard", exact: true }).click();
-  await page.getByRole("button", { name: "Create dashboard", exact: true }).click();
-  await page.getByText("Dashboard saved.", { exact: true }).waitFor();
-  const [dashPdf] = await Promise.all([
+  // Downloads: PDF + Multi-sheet Cleaned Excel + CSV
+  const [pdfDl] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("button", { name: "Download summary PDF", exact: true }).click(),
+    page.getByRole("button", { name: "Download PDF", exact: true }).click(),
   ]);
-  assert.match(dashPdf.suggestedFilename(), /\.pdf$/);
-  await captureStage(page, "screen4-dashboard");
-
-  // 8. Tab 4 — Report & Multi-sheet Cleaned Excel export
-  await page.getByRole("tab", { name: "Report", exact: true }).click();
-  await page.getByRole("button", { name: "Create report", exact: true }).click();
-  await page.getByText("Report saved.", { exact: true }).waitFor();
-  const [repPdf] = await Promise.all([
-    page.waitForEvent("download"),
-    page.getByRole("button", { name: "Download PDF", exact: true }).first().click(),
-  ]);
-  assert.match(repPdf.suggestedFilename(), /\.pdf$/);
+  assert.match(pdfDl.suggestedFilename(), /\.pdf$/);
 
   const [excelDl] = await Promise.all([
     page.waitForEvent("download"),
@@ -186,28 +245,46 @@ export async function verifyRealWorkbook(page, base) {
   for (const s of ["Sales", "Customers", "Products", "Expenses", "Inventory"]) {
     assert.ok(wbXml.includes(`name="${s}"`), `Missing sheet ${s} in exported Excel workbook`);
   }
-  assert.equal((strFromU8(archive["xl/worksheets/sheet1.xml"]).match(/<row\b/g) ?? []).length, 241); // 1 header + 240 cleaned rows
-  await captureStage(page, "screen4-report");
+  assert.equal((strFromU8(archive["xl/worksheets/sheet1.xml"]).match(/<row\b/g) ?? []).length, 241);
 
-  // 9. Reload persistence + My Projects workbook grouping + Ask Questions
-  await page.reload();
-  await page.locator(".bn-metrics").waitFor({ timeout: 30000 });
-  assert.match(await page.locator("main").innerText(), /Net sales\s+₹7,?99,098/);
+  const [csvDl] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download CSV", exact: true }).click(),
+  ]);
+  assert.match(csvDl.suggestedFilename(), /-cleaned\.csv$/);
 
-  await page.getByRole("link", { name: "My Projects", exact: true }).click();
-  await page.waitForURL("**/beginner/projects");
-  const projText = await page.locator("main").innerText();
-  assert.match(projText, /Cleanlytics_Real_World_Test\.xlsx/);
-  assert.match(projText, /5 tables/);
-  assert.doesNotMatch(projText, /\bOPFS\b|\brows × \d+ cols\b|\bB\b/);
+  // 6. My Files & Simple Settings
+  await page.getByRole("link", { name: "My Files", exact: true }).click();
+  await page.waitForURL("**/files");
+  const filesText = await page.locator("main").innerText();
+  assert.match(filesText, /Cleanlytics_Real_World_Test\.xlsx/);
+  assert.match(filesText, /5 sheets/);
+  await captureStage(page, "my-files");
 
-  await page.getByRole("link", { name: "Ask Questions", exact: true }).click();
-  await page.waitForURL("**/beginner/questions");
-  await page.getByRole("textbox", { name: "Question" }).fill("What is net sales and gross profit?");
-  await page.getByRole("button", { name: "Ask", exact: true }).click();
-  await page.getByText(/Net sales is ₹7,?99,098/).waitFor();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.waitForURL("**/settings");
+  const settingsText = await page.locator("main").innerText();
+  assert.match(settingsText, /Clear saved data/);
+  assert.doesNotMatch(settingsText, /Smart Assistant|SQL Studio|WebGPU/i);
+  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  assert.equal(await page.locator(".ws").getAttribute("data-dark"), "true");
+  await page.getByRole("button", { name: "Light", exact: true }).click();
+  await captureStage(page, "settings");
 
-  // 10. Clean unambiguous workbook skips Screen 3 cleanly (minimum 2 user actions: upload -> Continue -> Results)
+  // 7. Messy CSV edge cases (UTF-8 BOM, embedded newline in quotes, formula error)
+  const messyCsv = '\uFEFF"Store ""name""",Revenue,Note\r\n"O\'Brien\nWest",$120.50,#N/A\r\nEast,$80.00,ok\r\nEast,$80.00,ok\r\n';
+  await page.goto(base + "/upload");
+  await page.getByLabel("Choose Excel or CSV files").setInputFiles({
+    name: "messy-quoted.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(messyCsv),
+  });
+  await page.getByRole("heading", { level: 1, name: "Review sheets before cleaning", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Continue to clean", exact: true }).click();
+  await page.waitForURL("**/clean");
+  await page.getByText(/Formula errors|Spreadsheet formula errors|Identical records/i).first().waitFor({ timeout: 20000 });
+
+  // 8. Clean 1-sheet file fast path
   const cleanXlsx = makeXlsx([
     ["Budget", [
       ["Category", "Department", "Amount (USD)", "Quarter"],
@@ -216,23 +293,17 @@ export async function verifyRealWorkbook(page, base) {
       ["Marketing", "Growth", 2200, "Q2"],
     ]],
   ]);
-  await page.goto(base + beginner("upload"));
-  await page.getByLabel("Data files").setInputFiles({
+  await page.goto(base + "/upload");
+  await page.getByLabel("Choose Excel or CSV files").setInputFiles({
     name: "Clean_Team_Budget.xlsx",
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer: cleanXlsx,
   });
-  await page.getByRole("heading", { level: 1, name: "Your workbook is ready.", exact: true }).waitFor();
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await page.waitForURL("**/beginner/insights", { timeout: 30000 });
-  await page.getByRole("heading", { level: 1, name: "Your Results", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Continue to clean", exact: true }).click();
+  await page.waitForURL("**/clean");
+  await page.getByRole("heading", { level: 2, name: "Your data is ready", exact: true }).waitFor({ timeout: 20000 });
+  await page.getByRole("link", { name: "Proceed to Cleaned Data", exact: true }).first().click();
+  await page.waitForURL("**/preview");
 
-  // 11. Advanced mode compatibility + Homepage preserved
-  await page.getByRole("button", { name: "Switch to Advanced mode", exact: true }).click();
-  await page.waitForURL("**/workspace/analytics");
-  await page.getByRole("button", { name: "Switch to Beginner mode", exact: true }).click();
-  await page.goto(base + "/");
-  await page.getByRole("link", { name: /Open Workspace|Launch Workspace/i }).first().waitFor();
-
-  console.log("Real-world workbook (Cleanlytics_Real_World_Test.xlsx), exact Answer Key metrics, 4-screen flow, 5-link sidebar, reload persistence, exports, and clean auto-skip passed.");
+  console.log("Excel & CSV First real-world acceptance suite passed across Upload, Clean, Preview, Dashboard, My Files, Settings, Answer Key metrics, live filters, exports, and multi-viewport Light/Dark themes.");
 }

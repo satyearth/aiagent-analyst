@@ -20,5 +20,5 @@ export default function PreviewPage() {
       </div>
     );
   }
-  return <SpreadsheetPreview key={active.id} data={active} />;
+  return <SpreadsheetPreview key={active.rootOriginalId ?? active.id} data={active} />;
 }

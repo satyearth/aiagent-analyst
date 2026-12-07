@@ -60,8 +60,10 @@ export function formatNumber(value: number, maximumFractionDigits = 2): string {
 }
 
 export function activeProjectTables(active: Dataset, allDatasets: Dataset[]): Dataset[] {
-  // Pick latest cleaned version for each original root table, keeping current active table represented
-  const roots = allDatasets.filter(d => !d.parentId && (!d.dependsOn || d.dependsOn.length <= 1));
+  // Pick latest cleaned version for each original root table in workbook sheet order
+  const roots = allDatasets
+    .filter(d => !d.parentId && (!d.dependsOn || d.dependsOn.length <= 1))
+    .sort((a, b) => (a.workbookSheetIndex ?? 999) - (b.workbookSheetIndex ?? 999) || a.name.localeCompare(b.name));
   const picked = roots.map(root => {
     if (active.id === root.id || active.rootOriginalId === root.id) return active;
     const versions = allDatasets.filter(d => d.rootOriginalId === root.id || d.parentId === root.id);

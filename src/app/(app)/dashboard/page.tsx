@@ -20,5 +20,5 @@ export default function DashboardPage() {
       </div>
     );
   }
-  return <DashboardView key={active.id} data={active} />;
+  return <DashboardView key={active.rootOriginalId ?? active.id} data={active} />;
 }

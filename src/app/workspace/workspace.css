@@ -1305,18 +1305,24 @@ a.app-stage-link:hover {
 .app-main {
   flex: 1;
   width: min(1240px, calc(100% - 32px));
+  max-width: 100%;
+  min-width: 0;
   margin-inline: auto;
   padding-block: var(--space-5);
 }
 .app-main-wide {
   width: calc(100% - 24px);
-  max-width: none;
+  max-width: 100%;
+  min-width: 0;
   padding-block: var(--space-3);
 }
 
 /* Phase 5 — Full-width Excel-style Cleaned Data sheet */
 .ss-page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
   gap: var(--space-3);
 }
 .ss-head {
@@ -1365,8 +1371,11 @@ a.app-stage-link:hover {
 }
 .ss-formula-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   padding: 6px 12px;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -1386,7 +1395,7 @@ a.app-stage-link:hover {
 }
 .ss-formula-input {
   flex: 1;
-  min-width: 140px;
+  min-width: 100px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text);
@@ -1404,9 +1413,14 @@ a.app-stage-link:hover {
   background: var(--surface);
   overflow: hidden;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
 }
 .ss-grid-scroll {
   overflow: auto;
+  min-width: 0;
+  max-width: 100%;
   height: clamp(380px, calc(100dvh - 320px), 780px);
   position: relative;
 }
@@ -1595,5 +1609,34 @@ a.app-stage-link:hover {
   .app-nav-link {
     padding-inline: 9px;
     font-size: 0.8125rem;
+  }
+  .app-stages {
+    gap: 4px;
+    padding-block: 8px;
+  }
+  .app-stage {
+    gap: 4px;
+  }
+  .app-stage-sep svg {
+    width: 12px;
+    height: 12px;
+  }
+  .app-stage-link {
+    padding: 4px 8px;
+    gap: 5px;
+    font-size: 0.74rem;
+  }
+  .app-stage-num {
+    display: none;
+  }
+  .bn-wb-tabs {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .bn-wb-name {
+    max-width: 100%;
+  }
+  .bn-wb-tab {
+    white-space: nowrap;
   }
 }

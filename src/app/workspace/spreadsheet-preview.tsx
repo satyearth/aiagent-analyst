@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dataset } from "@/lib/data/catalog";
 import { download } from "@/lib/data/download";
 import { page, type AdvancedFilterRule } from "@/lib/data/engine";
@@ -85,6 +85,8 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
   const [editingCell, setEditingCell] = useState<{ r: number; c: number; draft: string }>();
   const [clipboardText, setClipboardText] = useState("");
 
+  const [loading, setLoading] = useState(true);
+  const [reloadTick, setReloadTick] = useState(0);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -111,48 +113,43 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
   }, []);
 
   // Load visible page from DuckDB + original reference page for diff highlighting
-  const loadGrid = useCallback(async () => {
-    let live = true;
-    setError("");
-    try {
-      const opts = {
-        search,
-        filters: [],
-        sorting,
-        offset,
-        limit: WINDOW_SIZE,
-        advancedFilter: advFilter,
-      };
-      const [res, origRes, comp] = await Promise.all([
-        page(shownDataset, opts),
-        hasOriginal && !viewOriginal
-          ? page(rawRoot, { search: "", filters: [], sorting: [], offset, limit: WINDOW_SIZE }).catch(() => undefined)
-          : Promise.resolve(undefined),
-        hasOriginal
-          ? compareDatasets(rawRoot, data).catch(() => undefined)
-          : Promise.resolve(undefined),
-      ]);
-      if (!live) return;
-      setRows(res.rows);
-      setRowIds(res.rowIds);
-      setTotalCount(res.count);
-      setOriginalRows(origRes?.rows ?? []);
-      setComparison(comp);
-    } catch (err) {
-      if (live) setError(errorText(err));
-    }
-    return () => { live = false; };
-  }, [shownDataset, search, sorting, offset, advFilter, hasOriginal, viewOriginal, rawRoot, data]);
-
   useEffect(() => {
-    let activeLoad = true;
-    const run = async () => {
-      if (!activeLoad) return;
-      await loadGrid();
+    let live = true;
+    const opts = {
+      search,
+      filters: [],
+      sorting,
+      offset,
+      limit: WINDOW_SIZE,
+      advancedFilter: advFilter,
     };
-    void run();
-    return () => { activeLoad = false; };
-  }, [loadGrid]);
+    void Promise.all([
+      page(shownDataset, opts),
+      hasOriginal && !viewOriginal
+        ? page(rawRoot, { search: "", filters: [], sorting: [], offset, limit: WINDOW_SIZE }).catch(() => undefined)
+        : Promise.resolve(undefined),
+      hasOriginal
+        ? compareDatasets(rawRoot, data).catch(() => undefined)
+        : Promise.resolve(undefined),
+    ]).then(
+      ([res, origRes, comp]) => {
+        if (!live) return;
+        setError("");
+        setLoading(false);
+        setRows(res.rows);
+        setRowIds(res.rowIds);
+        setTotalCount(res.count);
+        setOriginalRows(origRes?.rows ?? []);
+        setComparison(comp);
+      },
+      err => {
+        if (!live) return;
+        setLoading(false);
+        setError(errorText(err));
+      },
+    );
+    return () => { live = false; };
+  }, [shownDataset, search, sorting, offset, advFilter, hasOriginal, viewOriginal, rawRoot, data, reloadTick]);
 
   // Reset pagination when dataset or filters change
   useEffect(() => {
@@ -169,6 +166,7 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
   const activeRawVal = rows[selectedCell.r]?.[selectedCell.c] ?? null;
 
   async function saveCellValue(rowIdx: number, colIdx: number, nextText: string) {
+    if (busy) return;
     if (viewOriginal) {
       setError("Switch back to Cleaned view to edit cells.");
       return;
@@ -197,6 +195,7 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
       await save(committed.dataset, committed.file);
       setRedoStack([]);
       setEditingCell(undefined);
+      setReloadTick(t => t + 1);
       setNotice(`Saved change to ${col.name}.`);
       await select(committed.dataset.id);
     } catch (err) {
@@ -614,7 +613,7 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
               {rows.length === 0 && (
                 <tr>
                   <td colSpan={shownDataset.columns.length + 1} style={{ padding: 24, textAlign: "center", color: "var(--soft)" }}>
-                    No rows match your current search or filter.
+                    {loading ? "Loading spreadsheet rows…" : "No rows match your current search or filter."}
                   </td>
                 </tr>
               )}

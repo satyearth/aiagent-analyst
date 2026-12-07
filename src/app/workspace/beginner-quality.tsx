@@ -238,6 +238,7 @@ export function BeginnerQuality({ data }: { data: Dataset }) {
       }
 
       let targetDatasetId = data.id;
+      let createdCleaned: Dataset | undefined;
       if (nextPlan && steps.length) {
         setBusy("Saving cleaned copy locally…");
         await ensureTable(data);
@@ -264,6 +265,7 @@ export function BeginnerQuality({ data }: { data: Dataset }) {
           transformStep: { id: crypto.randomUUID(), kind: "cleaning", datasetId: data.id, label, createdAt: Date.now(), params: { steps: recipe(steps) } },
         };
         await save(cleanedDataset, file);
+        createdCleaned = cleanedDataset;
         targetDatasetId = cleanedDataset.id;
         setRedoTargetId(undefined);
       }
@@ -271,6 +273,7 @@ export function BeginnerQuality({ data }: { data: Dataset }) {
       if (linksToAdd.length) {
         setBusy("Saving confirmed sheet connections…");
         const remap = (id: string) => (id === data.id ? targetDatasetId : id);
+        const validDatasets = createdCleaned ? [...datasets, createdCleaned] : [...datasets];
         await updateProject(current => {
           const base = current.model ?? emptyModel;
           const added = linksToAdd.map(link => ({
@@ -284,7 +287,7 @@ export function BeginnerQuality({ data }: { data: Dataset }) {
             active: true,
           }));
           const nextModel = { ...base, relationships: [...base.relationships, ...added] };
-          const errs = validateModel(nextModel, [...datasets]);
+          const errs = validateModel(nextModel, validDatasets);
           if (errs.length) throw new Error(errs.join(" "));
           return { model: nextModel };
         });

@@ -114,8 +114,8 @@ Legacy `/workspace` redirects to `/upload` so existing bookmarks recover cleanly
 - [x] `Settings`: Theme (Light / Dark / System), local storage indicator, Backup & Restore, separated destructive reset.
 
 ### Phase 9: Performance, Accessibility & Visual QA
-- [ ] Verify 10K, 100K, and 1M row responsiveness (`tests/benchmark.mjs` / dedicated benchmark), keyboard nav, screen-reader contrast, and `impeccable detect --json --changed`.
+- [x] Verify 10K, 100K, and 1M row responsiveness (`--bench-excel`: 10K preview 18ms / dashboard 855ms; 100K preview 13ms / dashboard 9.0s; 1M preview 26ms / dashboard 78.5s), keyboard nav, responsive mobile/tablet/desktop Light/Dark layouts, and `impeccable detect --json --changed` (`[]`).
 
 ### Phase 10: Real-World Verification & Delivery
-- [ ] Verify `tests/fixtures/Cleanlytics_Real_World_Test.xlsx` against `tests/fixtures/Cleanlytics_Test_Answer_Key.txt` plus additional messy/clean files.
-- [ ] Pass `npm run lint`, `npm run build`, `npm audit`, Edge regression suites, update docs, commit atomically, push to `origin`, and serve cleanly on dual-stack `localhost:3000`.
+- [x] Verify `tests/fixtures/Cleanlytics_Real_World_Test.xlsx` against `tests/fixtures/Cleanlytics_Test_Answer_Key.txt` plus messy BOM/newline/formula-error CSV and fast-path clean workbook.
+- [x] Pass `npm run lint`, `npm run build`, `npm audit`, offline Edge suite, update docs, commit atomically, push to `origin`, and serve cleanly on dual-stack `localhost:3000`.

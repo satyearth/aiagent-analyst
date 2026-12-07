@@ -20,5 +20,5 @@ export default function CleanPage() {
       </div>
     );
   }
-  return <BeginnerQuality key={active.id} data={active} />;
+  return <BeginnerQuality key={active.rootOriginalId ?? active.id} data={active} />;
 }
