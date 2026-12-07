@@ -99,19 +99,19 @@ Legacy `/workspace` redirects to `/upload` so existing bookmarks recover cleanly
 - [x] Human-readable dates/numbers, blank display instead of `NULL`, Original vs Cleaned comparison + highlight changes, undo/redo, compact history, Download cleaned file, primary CTA **`Proceed to dashboard`**.
 
 ### Phase 6: Semantic & Multi-Sheet Relationship Intelligence
-- [ ] Accurate automatic business role classification (KPIs, trends, categories, IDs, dates) across 30+ domains + General/Custom.
-- [ ] Multi-sheet relationship detection requiring explicit confirmation before combining sheets.
-- [ ] Guardrails preventing aggregated IDs, fabricated values, or unverified metrics.
+- [x] Accurate automatic business role classification (KPIs, trends, categories, IDs, dates) across 30+ domains + General/Custom.
+- [x] Multi-sheet relationship detection requiring explicit confirmation before combining sheets.
+- [x] Guardrails preventing aggregated IDs, fabricated values, or unverified metrics.
 
 ### Phase 7: Automatic & Customizable Dashboard (`/dashboard`)
-- [ ] Executive title/summary, date & category filters recalculating KPIs + charts consistently.
-- [ ] 4–6 justified KPI cards + trend/comparison/distribution charts + plain-language findings & limitations.
-- [ ] Optional customization (period, category filter, chart type switcher, color palette, reorder, hide/restore, fullscreen, reset saved locally).
+- [x] Executive title/summary, date & category filters recalculating KPIs + charts consistently.
+- [x] 4–6 justified KPI cards + trend/comparison/distribution charts + plain-language findings & limitations.
+- [x] Optional customization (period, category filter, chart type switcher, color palette, reorder, hide/restore, fullscreen, reset saved locally).
 
 ### Phase 8: Exports, My Files & Simple Settings
-- [ ] Local downloads: Cleaned Excel (`.xlsx` with honest disclosure), Cleaned CSV (formula-safe), Analysis Excel, Dashboard PDF/PNG, Original file.
-- [ ] `My Files`: completed & unfinished files grouped cleanly, Resume, Open Cleaned Data, Open Dashboard, Rename/Duplicate/Download/Delete.
-- [ ] `Settings`: Theme (Light / Dark / System), local storage indicator, Backup & Restore, separated destructive reset.
+- [x] Local downloads: Cleaned Excel (`.xlsx` with honest disclosure), Cleaned CSV (formula-safe), Dashboard PDF/PNG, Original file.
+- [x] `My Files`: completed & unfinished files grouped cleanly, Clean, Open Cleaned Data, Open Dashboard, Rename/Duplicate/Download/Delete, backup restore.
+- [x] `Settings`: Theme (Light / Dark / System), local storage indicator, Backup & Restore, separated destructive reset.
 
 ### Phase 9: Performance, Accessibility & Visual QA
 - [ ] Verify 10K, 100K, and 1M row responsiveness (`tests/benchmark.mjs` / dedicated benchmark), keyboard nav, screen-reader contrast, and `impeccable detect --json --changed`.

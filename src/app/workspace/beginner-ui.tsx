@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Dataset } from "@/lib/data/catalog";
-import { beginnerUrl, type BeginnerPage } from "./beginner-pages";
 import { useDatasets } from "./datasets";
 import { Glyph } from "./glyph";
 import { LoadingState } from "./workspace-state";
@@ -85,15 +84,11 @@ export function BeginnerHeader({ title, description, stage, data, children }: {
   </>;
 }
 
-export function BeginnerLink({ to, children, primary }: { to: BeginnerPage; children: ReactNode; primary?: boolean }) {
-  return <Link className={primary ? "ws-primary" : "ws-tool"} href={beginnerUrl(to)}>{children}</Link>;
-}
-
 export function BeginnerEmpty({ title, description }: { title: string; description: string }) {
   return <section className="bn-empty bn-panel">
     <span className="ws-empty-icon"><Glyph name="database" /></span>
     <div><h2>{title}</h2><p>{description}</p></div>
-    <BeginnerLink to="upload" primary>New Analysis</BeginnerLink>
+    <Link className="ws-primary" href="/upload">Upload Excel or CSV</Link>
   </section>;
 }
 

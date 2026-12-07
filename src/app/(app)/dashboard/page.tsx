@@ -1,7 +1,7 @@
 "use client";
 
 import { useDatasets } from "@/app/workspace/datasets";
-import { BeginnerResultsWorkspace } from "@/app/workspace/beginner-results";
+import { DashboardView } from "@/app/workspace/dashboard-view";
 import { BeginnerEmpty, BeginnerHeader } from "@/app/workspace/beginner-ui";
 
 export default function DashboardPage() {
@@ -20,5 +20,5 @@ export default function DashboardPage() {
       </div>
     );
   }
-  return <BeginnerResultsWorkspace key={`dashboard:${active.id}`} data={active} initialTab="dashboard" />;
+  return <DashboardView key={active.id} data={active} />;
 }

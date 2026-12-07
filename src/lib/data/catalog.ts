@@ -53,6 +53,12 @@ export interface Dataset {
   beginnerDomain?: string;
   beginnerImportKey?: string;
   beginnerQuestions?: import("./beginner-question").BeginnerTurn[];
+  beginnerDashboard?: {
+    filters?: { dateFrom?: string; dateTo?: string; categoryValue?: string };
+    hiddenCharts?: string[];
+    chartOrder?: string[];
+    chartStyles?: Record<string, { kind: string; color: string }>;
+  };
   qualityRules?: QualityRule[];
   cachedProfile?: ProfileSnapshot;
   businessAnalyses?: import('./module7-business').SavedBusinessAnalysis[];

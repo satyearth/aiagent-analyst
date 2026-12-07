@@ -3,26 +3,43 @@
 import { useSyncExternalStore } from "react";
 
 const themeKey = "cleanlytics.workspace.theme";
-let temporaryTheme = "light";
+export type ThemeChoice = "light" | "dark" | "system";
+let temporaryTheme: ThemeChoice = "light";
 
-export function readTheme() {
+export function readThemeChoice(): ThemeChoice {
   try {
-    return localStorage.getItem(themeKey) ?? temporaryTheme;
+    const val = localStorage.getItem(themeKey);
+    if (val === "dark" || val === "light" || val === "system") return val;
+    return temporaryTheme;
   } catch {
     return temporaryTheme;
   }
 }
 
+export function readTheme(): "light" | "dark" {
+  const choice = readThemeChoice();
+  if (choice === "system") {
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches) {
+      return "dark";
+    }
+    return "light";
+  }
+  return choice;
+}
+
 function subscribeTheme(callback: () => void) {
   window.addEventListener("storage", callback);
   window.addEventListener(themeKey, callback);
+  const mq = typeof window !== "undefined" ? window.matchMedia?.("(prefers-color-scheme: dark)") : undefined;
+  mq?.addEventListener?.("change", callback);
   return () => {
     window.removeEventListener("storage", callback);
     window.removeEventListener(themeKey, callback);
+    mq?.removeEventListener?.("change", callback);
   };
 }
 
-export function saveTheme(theme: "light" | "dark") {
+export function saveTheme(theme: ThemeChoice) {
   temporaryTheme = theme;
   try {
     localStorage.setItem(themeKey, theme);
@@ -36,30 +53,6 @@ export function useWorkspaceTheme() {
   return useSyncExternalStore(subscribeTheme, readTheme, () => "light") === "dark";
 }
 
-const guidanceKey = "cleanlytics.workspace.guidance";
-let temporaryGuidance = true;
-
-function readGuidance() {
-  try { return (localStorage.getItem(guidanceKey) ?? (temporaryGuidance ? "guided" : "advanced")) === "guided"; }
-  catch { return temporaryGuidance; }
-}
-
-function subscribeGuidance(callback: () => void) {
-  window.addEventListener("storage", callback);
-  window.addEventListener(guidanceKey, callback);
-  return () => {
-    window.removeEventListener("storage", callback);
-    window.removeEventListener(guidanceKey, callback);
-  };
-}
-
-export function saveWorkspaceGuidance(guided: boolean) {
-  temporaryGuidance = guided;
-  try { localStorage.setItem(guidanceKey, guided ? "guided" : "advanced"); }
-  catch { /* Keep the preference for the current session. */ }
-  window.dispatchEvent(new Event(guidanceKey));
-}
-
-export function useWorkspaceGuidance() {
-  return useSyncExternalStore(subscribeGuidance, readGuidance, () => true);
+export function useThemeChoice(): ThemeChoice {
+  return useSyncExternalStore(subscribeTheme, readThemeChoice, () => "light");
 }

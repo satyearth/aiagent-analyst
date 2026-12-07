@@ -1,11 +1,11 @@
 "use client";
 
-import { Projects } from "@/app/workspace/projects";
+import { MyFiles } from "@/app/workspace/my-files";
 
 export default function FilesPage() {
   return (
     <div className="bn-page">
-      <Projects beginner />
+      <MyFiles />
     </div>
   );
 }
