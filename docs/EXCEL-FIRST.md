@@ -1,0 +1,121 @@
+# Cleanlytics — Excel & CSV First Specification
+
+## 1. Product Reset Overview
+
+Cleanlytics is a privacy-first, 100% browser-local web application built around **four consumer-friendly operations**:
+
+**Upload → Clean → Preview → Dashboard**
+
+Users without technical, SQL, or BI knowledge upload an Excel workbook (`.xlsx`) or CSV file (`.csv`) and receive cleaned data, interactive charts, calculated KPIs, plain-language insights, and downloadable outputs entirely inside their browser.
+
+### Core Privacy & Execution Invariants
+
+- **100% Browser-Local Execution**: DuckDB-Wasm, ECharts, `read-excel-file`, OPFS, IndexedDB, and client-side PDF/XLSX/CSV export run inside the browser.
+- **Zero Data Exfiltration**: Files, rows, queries, cleaning steps, and outputs never leave the device.
+- **Zero External Services**: No user accounts, API keys, backend servers, cloud databases, or paid models required.
+- **User Data & Recovery Safety**: Existing local IndexedDB (`datasets`, `projects`, `beginnerUploads`), OPFS snapshots, and user backups remain accessible in **My Files** and **Settings**. Pre-reset state is tagged in Git at `checkpoint/pre-excel-first-reset`.
+
+---
+
+## 2. Simplified Site Architecture & Routes
+
+### Kept Public Routes & Interfaces
+
+| Surface | Route | Purpose |
+| --- | --- | --- |
+| **Homepage** | `/` | Privacy-first landing page positioned around turning spreadsheets into clean data and dashboards. |
+| **Upload** | `/upload` | Stage 1: Upload `.xlsx` or `.csv`, inspect workbook structure, preview sheets/tables cleanly. |
+| **Cleaning** | `/clean` | Stage 2: Plain-language automatic issue detection, visual before/after previews, confirmation-gated fixes, undo/redo. |
+| **Cleaned Data** | `/preview` | Stage 3: Full-width Excel-style spreadsheet viewer/editor with search, sort, filter, cell editing, Original vs Cleaned comparison, and download. |
+| **Dashboard** | `/dashboard` | Stage 4: Automatic KPI cards, interactive charts, filters, plain-language insights, optional simple customization, and downloads. |
+| **My Files** | `/files` | Saved workbooks, unfinished uploads, sheet groups, rename/duplicate/download/delete, backup restore. |
+| **Settings** | `/settings` | Light / Dark / System theme, browser storage indicator, Backup & Restore, separated Clear Saved Data. |
+
+Legacy `/workspace` redirects to `/upload` so existing bookmarks recover cleanly.
+
+### Removed Obsolete BI Interfaces
+
+- Beginner / Advanced mode toggle
+- SQL Studio (`sql-editor.tsx`)
+- Smart AI Assistant & WebLLM worker UI (`assistant*.tsx`, `model.worker.ts`)
+- Data Model manual editor (`data-model.tsx`)
+- Transformation Studio (`transform-data.tsx`)
+- Standalone Data Profiling & Statistics/Forecasting/Clustering modules (`data-profiling.tsx`, `analytics.tsx`, `module7-*.tsx`)
+- Manual Visualization Builder (`visualization-*.tsx`), Manual Dashboard Builder (`dashboard-*.tsx`), Manual Report Builder (`reports*.tsx`)
+- Multi-format non-Excel/CSV upload UX (`import-data.tsx`)
+- Permanent multi-group sidebar shell (`workspace-shell.tsx`) and `/workspace/[module]` / `/workspace/beginner/[view]` routes
+
+### Navigation Model
+
+- **Minimal Horizontal Header**: `Cleanlytics | My Files | Theme | Settings`
+- **No permanent sidebar**
+- **Workflow Progress Indicator** (inside active workflow pages `/upload`, `/clean`, `/preview`, `/dashboard`):
+  `Upload → Clean → Preview → Dashboard`
+  Supports safe backward navigation between stages without discarding saved data.
+
+---
+
+## 3. Preserved Internal Engines (`src/lib/data/`)
+
+- `workbook-structure.ts` — header detection, offset/multi-row headers, side-by-side/stacked regions, summary/exercise/note classification
+- `engine.ts` — DuckDB-Wasm table registration, OPFS/Parquet materialization, paginated queries, inspection
+- `import-parsers.ts` — encoding detection (`UTF-8`, `UTF-16`, `Windows-1252`), delimiter handling, date preservation, deduplicated headers
+- `cleaning.ts` & `cleaning-options.ts` — batch/row cleaning steps, review checks, duplicate/missing/format normalization
+- `pipeline.ts` — ordered transform pipeline execution and snapshot lineage
+- `workbook-analytics.ts` & `beginner-semantics.ts` — semantic roles, multi-sheet relationship inference, business/financial KPIs & insights across 30+ domains
+- `catalog.ts` & `backup.ts` — IndexedDB/OPFS persistence and ZIP project backup/restore
+- `export.ts`, `xlsx.ts`, `pdf.ts`, `chart-renderer.ts`, `chart-option.ts`, `chart-theme.ts` — formula-safe CSV, XLSX, PDF/PNG exports and ECharts rendering
+
+---
+
+## 4. Implementation Checklist (Phases 1–10)
+
+### Phase 1: Scope Reduction, Checkpoint & Foundation
+- [x] Create recoverable Git tag `checkpoint/pre-excel-first-reset` before removing obsolete BI UI.
+- [x] Create `docs/EXCEL-FIRST.md`.
+- [x] Replace multi-group permanent sidebar with minimal horizontal header (`Cleanlytics | My Files | Theme | Settings`) and 4-stage workflow bar (`Upload → Clean → Preview → Dashboard`).
+- [x] Create clean routes (`/upload`, `/clean`, `/preview`, `/dashboard`, `/files`, `/settings`) and `/workspace` → `/upload` redirect.
+- [x] Remove obsolete BI UI modules, public routes (`/workspace/[module]`, `/workspace/beginner/[view]`), and dead BI dependencies (`codemirror*`, `sql-formatter`, `gridstack`, `@mlc-ai/web-llm`, `model.worker.ts`).
+- [x] Pass `npm run lint` and `npm run build` with existing storage untouched.
+
+### Phase 2: Homepage & 4-Stage Navigation Polish
+- [ ] Update homepage copy & preview (`Persuade` mode) to focus clearly on Excel & CSV upload → clean → preview → dashboard.
+- [ ] Single clear primary CTA into `/upload`, consistent Warm Stone / Obsidian tokens, zero BI jargon.
+- [ ] Responsive verification across desktop/tablet/mobile Light & Dark.
+
+### Phase 3: Excel (`.xlsx`) & CSV Import Reliability
+- [ ] Upload UX strictly `.xlsx` & `.csv` (drag/drop, Choose file, Try sample data, Resume recent work).
+- [ ] Auto-inspect upon upload with cancel, progress state, and human-friendly error messages.
+- [ ] Preserve multi-sheet workbook grouping, cached formula values, offset/merged/multi-row headers, multi-region selection only when ambiguous.
+
+### Phase 4: Comprehensive Smart Cleaning (`/clean`)
+- [ ] Auto-scan selected sheets with plain-language issue grouping, before/after examples, and impact notes.
+- [ ] Preselect ONLY lossless safe formatting fixes; require explicit user choice for deletions, duplicates, missing fills, category merges, outliers, ambiguous dates.
+- [ ] Single primary `Review & Clean` action, fast `"Your data is ready"` path for clean files, undo/redo, step skip.
+
+### Phase 5: Full-Width Excel-Style Cleaned Data Page (`/preview`)
+- [ ] Full-width Excel-like spreadsheet grid: worksheet tabs, column letters/headers, row numbers, sticky headers, horizontal/vertical scroll, column resize.
+- [ ] Search, sort, filter, cell selection, copy/paste, inline cell editing persisted locally.
+- [ ] Human-readable dates/numbers, blank display instead of `NULL`, Original vs Cleaned comparison + highlight changes, undo/redo, compact history, Download cleaned file, primary CTA **`Proceed to dashboard`**.
+
+### Phase 6: Semantic & Multi-Sheet Relationship Intelligence
+- [ ] Accurate automatic business role classification (KPIs, trends, categories, IDs, dates) across 30+ domains + General/Custom.
+- [ ] Multi-sheet relationship detection requiring explicit confirmation before combining sheets.
+- [ ] Guardrails preventing aggregated IDs, fabricated values, or unverified metrics.
+
+### Phase 7: Automatic & Customizable Dashboard (`/dashboard`)
+- [ ] Executive title/summary, date & category filters recalculating KPIs + charts consistently.
+- [ ] 4–6 justified KPI cards + trend/comparison/distribution charts + plain-language findings & limitations.
+- [ ] Optional customization (period, category filter, chart type switcher, color palette, reorder, hide/restore, fullscreen, reset saved locally).
+
+### Phase 8: Exports, My Files & Simple Settings
+- [ ] Local downloads: Cleaned Excel (`.xlsx` with honest disclosure), Cleaned CSV (formula-safe), Analysis Excel, Dashboard PDF/PNG, Original file.
+- [ ] `My Files`: completed & unfinished files grouped cleanly, Resume, Open Cleaned Data, Open Dashboard, Rename/Duplicate/Download/Delete.
+- [ ] `Settings`: Theme (Light / Dark / System), local storage indicator, Backup & Restore, separated destructive reset.
+
+### Phase 9: Performance, Accessibility & Visual QA
+- [ ] Verify 10K, 100K, and 1M row responsiveness (`tests/benchmark.mjs` / dedicated benchmark), keyboard nav, screen-reader contrast, and `impeccable detect --json --changed`.
+
+### Phase 10: Real-World Verification & Delivery
+- [ ] Verify `tests/fixtures/Cleanlytics_Real_World_Test.xlsx` against `tests/fixtures/Cleanlytics_Test_Answer_Key.txt` plus additional messy/clean files.
+- [ ] Pass `npm run lint`, `npm run build`, `npm audit`, Edge regression suites, update docs, commit atomically, push to `origin`, and serve cleanly on dual-stack `localhost:3000`.

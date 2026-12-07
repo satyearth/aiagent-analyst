@@ -67,29 +67,9 @@ export function WorkbookTabs({ data }: { data: Dataset }) {
 
 export type FlowStage = "upload" | "understand" | "review" | "results";
 
-const FLOW_STAGES: { id: FlowStage; label: string }[] = [
-  { id: "upload", label: "1. Upload" },
-  { id: "understand", label: "2. Understand" },
-  { id: "review", label: "3. Review" },
-  { id: "results", label: "4. Results" },
-];
-
 export function BeginnerStageTrack({ stage }: { stage?: FlowStage }) {
-  if (!stage) return null;
-  const activeIdx = FLOW_STAGES.findIndex(s => s.id === stage);
-  return (
-    <ol className="bn-stages" aria-label="Analysis steps">
-      {FLOW_STAGES.map((item, idx) => (
-        <li
-          key={item.id}
-          aria-current={idx === activeIdx ? "step" : undefined}
-          className={idx === activeIdx ? "bn-stage bn-stage-active" : idx < activeIdx ? "bn-stage bn-stage-done" : "bn-stage"}
-        >
-          <span>{item.label}</span>
-        </li>
-      ))}
-    </ol>
-  );
+  void stage;
+  return null;
 }
 
 export function BeginnerHeader({ title, description, stage, data, children }: {

@@ -1,0 +1,24 @@
+"use client";
+
+import { useDatasets } from "@/app/workspace/datasets";
+import { BeginnerResultsWorkspace } from "@/app/workspace/beginner-results";
+import { BeginnerEmpty, BeginnerHeader } from "@/app/workspace/beginner-ui";
+
+export default function PreviewPage() {
+  const { active } = useDatasets();
+  if (!active) {
+    return (
+      <div className="bn-page">
+        <BeginnerHeader
+          title="Cleaned Data"
+          description="Inspect, edit, compare, and download your spreadsheet."
+        />
+        <BeginnerEmpty
+          title="No spreadsheet loaded yet"
+          description="Upload an Excel workbook or CSV file first to review your cleaned data."
+        />
+      </div>
+    );
+  }
+  return <BeginnerResultsWorkspace key={`preview:${active.id}`} data={active} initialTab="data" />;
+}

@@ -12,19 +12,10 @@
     "test:import": "node tests/import.mjs"
   },
   "dependencies": {
-    "@codemirror/autocomplete": "^6.20.4",
-    "@codemirror/commands": "^6.11.2",
-    "@codemirror/lang-sql": "^6.10.0",
-    "@codemirror/lint": "^6.9.8",
-    "@codemirror/state": "^6.7.6",
-    "@codemirror/view": "^6.44.2",
     "@duckdb/duckdb-wasm": "1.33.1-dev57.0",
-    "@mlc-ai/web-llm": "^0.2.89",
     "@tanstack/react-table": "^8.21.3",
-    "codemirror": "^6.0.2",
     "echarts": "^6.1.0",
     "fflate": "^0.8.3",
-    "gridstack": "^14.1.1",
     "idb": "^8.0.4",
     "jspdf": "^4.2.1",
     "next": "^16.4.6",
@@ -32,7 +23,6 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "read-excel-file": "^9.3.20",
-    "sql-formatter": "^15.10.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
