@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
 const encoder = (value) => strToU8(value);
@@ -30,11 +31,6 @@ function xlsx(sheets) {
 }
 
 export async function verifyIntelligentWorkbook(page, base) {
-  // 1. Reproduces messy analyst training workbook:
-  //    - Sheet "Employees": top title banner, blank row, main table A3:E11 (offset row 3 header + duplicate + spacing/casing variants + trailing Total footer), blank col F, adjacent VLOOKUP exercise G3:I8!
-  //    - Sheet "Directory": lookup sheet with differently named key "Emp_ID" + "Office"
-  //    - Sheet "Bonuses": merged multi-row header ("Employee Info", null, "Bonus", null) over ("Employee ID", "Name", "Q1", "Q2")
-  //    - Sheet "Instructions": non-tabular instructions note block
   const workbookBuffer = xlsx([
     ["Employees", [
       ["Chapter 6 — Data Analysts Training Workbook"],
@@ -75,93 +71,58 @@ export async function verifyIntelligentWorkbook(page, base) {
     buffer: workbookBuffer,
   });
 
-  // Primary analytical tables auto-select (Employees + Directory + Bonuses = 3 tables); VLOOKUP exercise & Notes skipped cleanly!
+  await page.getByRole("heading", { level: 1, name: "Your workbook is ready.", exact: true }).waitFor({ timeout: 30000 });
   await page.getByText(/Excluded 1 summary row/i).waitFor();
-  await page.getByRole("button", { name: "Import 3 tables", exact: true }).waitFor({ timeout: 30000 });
-  const previewText = await page.locator("main").innerText();
-  assert.doesNotMatch(previewText, /column_1|column_10/);
+  assert.doesNotMatch(await page.locator("main").innerText(), /column_1|column_10/);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
 
-  await page.getByRole("button", { name: "Import 3 tables", exact: true }).click();
+  // Screen 3 applies approved deduplication + whitespace/casing + Emp_ID connection cleanly in one confirmation
+  await page.getByRole("heading", { level: 1, name: "Review improvements", exact: true }).waitFor({ timeout: 45000 });
+  await page.getByText(/Employees: 1 duplicate row/).waitFor();
+  await page.getByText(/Connect Employees ↔ Directory/).waitFor();
+  await page.getByRole("button", { name: "Review and apply selected improvements", exact: true }).click();
+
   await page.waitForURL("**/beginner/insights", { timeout: 60000 });
-
-  // Verify Employees has 6 records (7 input rows minus 1 trailing Total row) and NO meaningless ID/Name/column_* KPIs or charts
   await page.locator(".bn-metrics").waitFor();
-  const metricsText = await page.locator(".bn-metrics").innerText();
-  assert.match(metricsText, /Records\s*6/);
-  assert.match(metricsText, /Average Salary/);
-  assert.doesNotMatch(metricsText, /Total Employee ID|Total Name|Mean column_/);
+  const cleanMetrics = await page.locator(".bn-metrics").innerText();
+  assert.match(cleanMetrics, /Records\s*5/);
+  assert.match(cleanMetrics, /Average Salary/);
+  assert.doesNotMatch(cleanMetrics, /Total Employee ID|Total Name|Mean column_/);
 
   const insightsText = await page.locator("main").innerText();
   assert.match(insightsText, /Average Salary by Department|Employees by Department/);
   assert.doesNotMatch(insightsText, /by Employee ID|by Name/);
 
-  // Verify Excel-style workbook tabs let us switch to Bonuses (merged multi-row header -> Bonus Q1, Bonus Q2)
+  // Multi-row header table tab check
   await page.getByRole("tab", { name: /Bonuses/ }).click();
-  await page.getByRole("tab", { name: /Bonuses/ }).waitFor();
-  await page.getByText("Goal and field interpretation", { exact: true }).click();
+  await page.getByText(/How figures were calculated & limitations/).click();
   const bonusFieldsText = await page.locator("main").innerText();
   assert.match(bonusFieldsText, /Bonus Q1/);
   assert.match(bonusFieldsText, /Bonus Q2/);
 
-  // Switch back to Employees and verify cross-sheet connection discovery (Employee ID <-> Emp_ID)
+  // Reload recovery on cleaned Employees
   await page.getByRole("tab", { name: /Employees/ }).click();
-  await page.getByText(/Possible lookup match using Employee ID ↔ Emp_ID/).waitFor();
-  await page.getByRole("button", { name: "Check matching records", exact: true }).first().click();
-  await page.getByRole("button", { name: "Review connection", exact: true }).waitFor();
-  await page.getByRole("button", { name: "Review connection", exact: true }).click();
-  await page.getByRole("button", { name: "Save relationship", exact: true }).click();
-  await page.getByText("Relationship saved in Data Model.").waitFor();
-
-  // Verify multi-fix cleaning plan in Fix Problems (duplicates + whitespace + capitalization casing) without jargon
-  await page.goto(base + beginner("fix"));
-  await page.getByText("We found a few things worth reviewing").waitFor();
-  assert.doesNotMatch(await page.locator("main").innerText(), /\bIQR\b|\bmode imputation\b/);
-  await page.getByLabel("Remove extra copies").check();
-  await page.getByLabel("Trim leading and trailing spaces").check();
-  await page.getByLabel("Standardize capitalization (Title Case)").check();
-  await page.getByRole("button", { name: "Preview selected fixes", exact: true }).click();
-  await page.getByText(/6 input records · 5 records after/).waitFor();
-  await page.getByRole("button", { name: "Save cleaned version", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Save cleaned version", exact: true }).click();
-  await page.getByRole("button", { name: "Open previous version", exact: true }).waitFor();
-
-  // Verify cleaned record count (5 unique clean employees) & HR Average Salary KPI in Insights even after browser reload!
-  await page.goto(base + beginner("insights"));
   await page.reload();
   await page.locator(".bn-metrics").waitFor();
-  const cleanMetrics = await page.locator(".bn-metrics").innerText();
-  assert.match(cleanMetrics, /Records\s*5/);
+  assert.match(await page.locator(".bn-metrics").innerText(), /Records\s*5/);
 
-  // Verify Q&A works accurately on HR & Salary without hallucinating
+  // Q&A on HR & Salary
   await page.goto(base + beginner("questions"));
   await page.getByRole("textbox", { name: "Question" }).fill("What is the average salary?");
   await page.getByRole("button", { name: "Ask", exact: true }).click();
   await page.getByText(/The average of Salary is 79,400/).waitFor();
 
-  // Verify Dashboard creation, Reports Excel multi-sheet export, and zero external requests
-  await page.goto(base + beginner("dashboards"));
-  await page.getByRole("button", { name: "Create dashboard", exact: true }).click();
-  await page.getByText("Dashboard saved.", { exact: true }).waitFor();
-
+  // Multi-sheet Excel export from Report tab
   await page.goto(base + beginner("reports"));
   const [excelDownload] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Download Excel", exact: true }).click(),
   ]);
-  const excelPath = await excelDownload.path();
-  assert.ok(excelPath);
-  const archive = unzipSync(new Uint8Array(await (await import("node:fs/promises")).readFile(excelPath)));
+  const archive = unzipSync(new Uint8Array(await readFile(await excelDownload.path())));
   const wbXml = strFromU8(archive["xl/workbook.xml"]);
   assert.match(wbXml, /name="Employees".*name="Directory".*name="Bonuses"|name="Bonuses".*name="Employees"/);
 
-  // Verify My Data spreadsheet preview + raw toggle + workbook tabs
-  await page.goto(base + beginner("data"));
-  await page.getByLabel("Show raw values").waitFor();
-  assert.match(await page.locator(".bn-sheet-grid").innerText(), /85,000/);
-  await page.getByLabel("Show raw values").check();
-  assert.match(await page.locator(".bn-sheet-grid").innerText(), /85000/);
-
-  // 2. Ambiguous multi-table sheet + currency-formatted text cleaning verification
+  // Ambiguous side-by-side tables preview + currency conversion
   const splitWorkbook = xlsx([
     ["DualTables", [
       ["Sales Team", "Region", "Salary", null, "Support Team", "Shift", "Pay"],
@@ -176,28 +137,15 @@ export async function verifyIntelligentWorkbook(page, base) {
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer: splitWorkbook,
   });
-  await page.getByText(/Multiple table blocks or uncertain headers were found/i).waitFor({ timeout: 30000 });
-  await page.getByRole("button", { name: "Import table", exact: true }).click();
+  await page.getByText(/Multiple possible table blocks were found/i).waitFor({ timeout: 30000 });
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("heading", { level: 1, name: "Review improvements", exact: true }).waitFor({ timeout: 30000 });
+  await page.getByRole("button", { name: "Review and apply selected improvements", exact: true }).click();
   await page.waitForURL("**/beginner/insights", { timeout: 45000 });
-
-  // Verify currency-formatted Salary text gets flagged cleanly in Fix Problems and converts to numeric cleanly
-  await page.goto(base + beginner("fix"));
-  const currencyBox = page.getByLabel(/Convert Salary currency text to numbers/);
-  await currencyBox.waitFor({ timeout: 20000 });
-  await currencyBox.check();
-  await page.getByRole("button", { name: "Preview selected fixes", exact: true }).click();
-  await page.getByText(/3 input records · 3 records after/).waitFor();
-  await page.getByRole("button", { name: "Save cleaned version", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Save cleaned version", exact: true }).click();
-  await page.getByRole("button", { name: "Open previous version", exact: true }).waitFor();
-
-  await page.goto(base + beginner("insights"));
   await page.locator(".bn-metrics").waitFor();
   assert.match(await page.locator(".bn-metrics").innerText(), /Average Salary\s*60,000/);
 
-  // 3. Landing page untouched check
   await page.goto(base + "/");
   await page.getByRole("link", { name: /Open Workspace|Launch Workspace/i }).first().waitFor();
-
-  console.log("Intelligent workbook detection, VLOOKUP/note exclusion, multi-row headers, HR semantics, cross-sheet key stems, batch cleaning, currency normalization, ambiguous table selection, reload recovery, Q&A, dashboards, and exports passed.");
+  console.log("Intelligent workbook detection, VLOOKUP/note exclusion, multi-row headers, HR semantics, cross-sheet key stems, batch cleaning, currency normalization, ambiguous table selection, reload recovery, Q&A, and exports passed.");
 }

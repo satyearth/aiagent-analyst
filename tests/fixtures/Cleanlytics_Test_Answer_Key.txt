@@ -1,0 +1,80 @@
+CLEANLYTICS — MANUAL TEST ANSWER KEY
+Synthetic business: Northstar Retail | January–June 2026
+Do NOT import this answer key. Import only Cleanlytics_Real_World_Test.xlsx.
+
+1. Workbook structure
+Sales: A4:I245 (headers row 4, 241 data rows before cleaning).
+Sales side blocks: K4:L6 (payment-status lookup), K9:L11 (sheet checks).
+These are separate regions; do not include them in order analysis.
+Customers: A1:F41 (40 records).
+Products: A1:E13 (12 records).
+Expenses: A4:E40 (36 records); A3:E3 contains merged group headings.
+Expenses notes: A45:B47 (separate non-transaction region).
+Inventory: A1:E13 (12 product snapshots).
+Raw primary-table rows: 341
+After approved duplicate removal: 340
+
+2. Intentional data-quality cases
+Sales: one exact duplicate order O0031 (last row); 3 channel formatting inconsistencies; two text-form dates; two text-form numbers (quantity and discount); one customer ID C999 absent from Customers.
+Customers: whitespace/case in Region and City; one missing Preferred Contact. Leave missing value blank unless user explicitly chooses a fill.
+Expenses: two inconsistent Marketing labels; one amount stored as text.
+Inventory: one zero-stock item; zero is valid, not a missing value.
+Do not remove the unmatched customer order, zero stock, or any other records automatically.
+Only the duplicate should be removed after explicit user approval. Normalize clearly equivalent category labels and parse unambiguous typed values after approval.
+Original workbook, formulas and source ranges must remain accessible.
+
+3. Expected relationships
+Sales.Customer ID -> Customers.Customer ID: many-to-one; 239 matched unique orders, 1 unmatched.
+Sales.Product ID -> Products.Product ID: many-to-one; all 240 unique orders match.
+Inventory.Product ID -> Products.Product ID: one-to-one for this snapshot.
+Expenses: independent transaction table; compare by reporting month, not by joining every sale to every expense.
+Preserve the unmatched order in sales totals. Avoid multiplying rows.
+Never sum inventory stock across a join to individual sales.
+
+4. Expected KPIs (after approved cleaning; all 240 unique orders retained)
+Orders: 240
+Customer master records: 40
+Distinct customer IDs in sales (including C999): 41
+Products in catalog: 12
+Units sold: 702
+Net sales (quantity x unit price minus per-order discount): INR 799,098
+Cost of goods sold (quantity x product unit cost): INR 474,495
+Gross profit (net sales minus cost of goods sold): INR 324,603
+Operating expenses: INR 408,450
+Operating result (gross profit minus operating expenses; before other costs/taxes): INR -83,847
+Paid orders: 213
+Pending orders: 27
+Inventory stock units (snapshot): 358
+Out-of-stock products: 1
+Products below reorder level (strictly less than): 5
+
+5. Chart verification — net sales in INR
+Monthly:
+2026-01: 92,896
+2026-02: 146,671
+2026-03: 136,339
+2026-04: 160,075
+2026-05: 127,480
+2026-06: 135,637
+
+By product category:
+Electronics: 294,261
+Home & Office: 381,536
+Lifestyle: 81,984
+Stationery: 41,317
+
+By sales channel:
+Online: 244,831
+Store: 278,411
+Wholesale: 275,856
+
+Top product by net sales: Office Chair — INR 264,347
+
+6. UX acceptance
+- Upload once, detect five worksheets and meaningful tables.
+- No mandatory technical setup for a straightforward workbook.
+- Present concise cleaning and connection decisions; apply only approved changes.
+- Show meaningful business KPIs and charts, not counts of arbitrary ID columns.
+- Keep original workbook and source ranges intact.
+- Generate dashboard and report from verified results; preserve approved decisions and saved work after reload.
+- Check local-only operation, exports, and mode switching.
