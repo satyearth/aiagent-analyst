@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Brand } from "@/components/brand";
 import { Glyph } from "./glyph";
 import { moduleGroups, modules, moduleUrl, type ModuleId } from "./modules";
-import { saveTheme, useWorkspaceGuidance, useWorkspaceTheme } from "./theme";
+import { saveTheme, saveWorkspaceGuidance, useWorkspaceGuidance, useWorkspaceTheme } from "./theme";
+import { beginnerPages, beginnerUrl, type BeginnerPage } from "./beginner-pages";
 
 import { useDatasets } from "./datasets";
 import { LoadingState } from "./workspace-state";
@@ -42,6 +43,17 @@ function WorkspaceNavigation({ id, active, onNavigate }: { id: string; active: M
   );
 }
 
+function BeginnerNavigation({ id, active, onNavigate }: { id: string; active?: BeginnerPage; onNavigate?: () => void }) {
+  return <nav id={id} aria-label="Beginner workspace" className="bn-nav">
+    <div className="ws-nav-group">
+      {beginnerPages.map(page => <Link key={page.id} href={beginnerUrl(page.id)} title={page.label}
+        aria-label={page.label} aria-current={page.id === active ? "page" : undefined} onClick={onNavigate}>
+        <Glyph name={page.icon} /><span>{page.label}</span>
+      </Link>)}
+    </div>
+  </nav>;
+}
+
 function WorkspaceFooter({ active, onNavigate }: { active: ModuleId; onNavigate?: () => void }) {
   return <footer className="ws-side-footer">
     <nav className="ws-nav-group" aria-label="Workspace preferences">
@@ -57,9 +69,13 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const { project, projects, manage, datasets, active: dataset, select, error } = useDatasets();
   const [switchError, setSwitchError] = useState("");
   const pathname = usePathname();
+  const router = useRouter();
   const active = modules.find(m => moduleUrl(m.id) === pathname) ?? modules[0];
   const dark = useWorkspaceTheme();
   const guided = useWorkspaceGuidance();
+  const beginner = guided ? beginnerPages.find(page => beginnerUrl(page.id) === pathname) : undefined;
+  const beginnerNav = guided && (beginner || active.id === "settings");
+  const breadcrumb = beginner ? { label: beginner.label, icon: beginner.icon } : { label: active.title, icon: active.id };
   const datasetLabels = useMemo(() => {
     const counts = new Map<string, number>();
     const seen = new Map<string, number>();
@@ -91,6 +107,18 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     void manage("open", id).catch(err => setSwitchError(String(err)));
   }
 
+  function switchMode() {
+    const current = beginnerPages.find(page => beginnerUrl(page.id) === pathname);
+    saveWorkspaceGuidance(!guided);
+    if (!guided || current?.id === "home") router.push("/workspace");
+    else if (current) router.push(moduleUrl(current.icon));
+    if (drawer.current?.open) drawer.current.close();
+  }
+
+  function closeNavigation() {
+    drawer.current?.close();
+  }
+
   return (
     <div className="ws" data-dark={dark} data-guided={guided} data-collapsed={collapsed}>
       <a href="#workspace-content" className="skip">Skip to workspace content</a>
@@ -109,7 +137,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             <Glyph name="collapse" />
           </button>
         </div>
-        <WorkspaceNavigation id="workspace-navigation" active={active.id} />
+        {beginnerNav ? <BeginnerNavigation id="workspace-navigation" active={beginner?.id} />
+          : <WorkspaceNavigation id="workspace-navigation" active={active.id} />}
         <WorkspaceFooter active={active.id} />
       </aside>
 
@@ -131,10 +160,10 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                 <Glyph name="menu" />
               </button>
               <nav className="ws-crumb" aria-label="Breadcrumb">
-                <span className="ws-crumb-icon" aria-hidden="true"><Glyph name={active.id} /></span>
+                <span className="ws-crumb-icon" aria-hidden="true"><Glyph name={breadcrumb.icon} /></span>
                 <Link href="/workspace">Workspace</Link>
                 <Glyph name="chevron" />
-                <strong aria-current="page">{active.title}</strong>
+                <strong aria-current="page">{breadcrumb.label}</strong>
               </nav>
             </div>
 
@@ -174,6 +203,10 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                 {datasets.length > 6 && <SelectSearch label="datasets" choices={datasetLabels} value={dataset?.id} change={id => void select(id)} />}
               </div>
 
+              <button type="button" className="ws-tool bn-mode" aria-label={guided ? "Switch to Advanced mode" : "Switch to Beginner mode"}
+                title={guided ? "Switch to Advanced mode" : "Switch to Beginner mode"} onClick={switchMode}>
+                {guided ? "Beginner" : "Advanced"}<Glyph name="chevron" />
+              </button>
               <button
                 type="button"
                 className="ws-tool ws-theme-switch"
@@ -192,11 +225,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             </div>
           </header>
 
-          <main id="workspace-content" className="ws-content" data-module={active.id} tabIndex={-1}>
+          <main id="workspace-content" className="ws-content" data-module={beginner?.icon ?? active.id} data-beginner={Boolean(beginner)} tabIndex={-1}>
             {(switchError || error) && <p role="alert">{switchError || error}</p>}
             {project ? (
               <WorkspaceDialogs key={`${project.id}:${pathname}`}>
-                {guided && dataset && <WorkspaceGuide module={active.id} />}
+                {guided && !beginner && dataset && <WorkspaceGuide module={active.id} />}
                 <div className="ws-module">{children}</div>
               </WorkspaceDialogs>
             ) : (
@@ -223,7 +256,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               <Glyph name="close" />
             </button>
           </div>
-          <WorkspaceNavigation id="workspace-mobile-modules" active={active.id} onNavigate={() => drawer.current?.close()} />
+          {beginnerNav ? <BeginnerNavigation id="workspace-mobile-modules" active={beginner?.id} onNavigate={closeNavigation} />
+            : <WorkspaceNavigation id="workspace-mobile-modules" active={active.id} onNavigate={closeNavigation} />}
+          <button type="button" className="ws-tool bn-mode-mobile" onClick={switchMode}>
+            Switch to {guided ? "Advanced" : "Beginner"} mode
+          </button>
           <WorkspaceFooter active={active.id} onNavigate={() => drawer.current?.close()} />
         </div>
       </dialog>

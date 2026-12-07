@@ -9,7 +9,7 @@ import type { ProjectAction } from "@/lib/data/catalog";
 import { download } from "@/lib/data/download";
 import { Glyph } from "./glyph";
 
-export function Projects({ recent = false }: { recent?: boolean }) {
+export function Projects({ recent = false, beginner = false }: { recent?: boolean; beginner?: boolean }) {
   const { confirm, prompt } = useWorkspaceDialog();
   const { projects, project, projectStats, datasets, active, manage, restore } = useDatasets();
   const [busy, setBusy] = useState(false);
@@ -73,11 +73,11 @@ export function Projects({ recent = false }: { recent?: boolean }) {
     {!recent && (
       <header className="ws-page-head">
         <div>
-          <h1>Projects</h1>
-          <p>Create, switch, organize, and back up local browser projects.</p>
+          <h1>{beginner ? "My Projects" : "Projects"}</h1>
+          <p>{beginner ? "Open, organize, or back up projects saved in this browser." : "Create, switch, organize, and back up local browser projects."}</p>
         </div>
         <div className="ws-bar-group">
-          {usage !== undefined && <span className="ws-card-sub">Browser storage: {(usage / (1024 * 1024)).toFixed(2)} MB</span>}
+          {!beginner && usage !== undefined && <span className="ws-card-sub">Browser storage: {(usage / (1024 * 1024)).toFixed(2)} MB</span>}
           <button className="ws-primary" disabled={busy} onClick={() => void nameProject("create")}>Create project</button>
         </div>
       </header>
@@ -155,7 +155,9 @@ export function Projects({ recent = false }: { recent?: boolean }) {
         ) : (
           <div className="ws-bar ws-dataset-empty">
             <p>This project is empty. Import a file to begin working with data.</p>
-            <Link className="ws-tool" href="/workspace/import-data">Import a dataset</Link>
+            <Link className="ws-tool" href={beginner ? "/workspace/beginner/upload" : "/workspace/import-data"}>
+              {beginner ? "Upload your data" : "Import a dataset"}
+            </Link>
           </div>
         )}
         <div className="ws-bar ws-project-risk"><p>Deleting a project also deletes its datasets.</p>

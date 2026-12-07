@@ -25,6 +25,7 @@ export function buildChartOption(
   labels = false,
   legend = false,
   integerTicks = false,
+  smoothLines = true,
 ): EChartsOption {
   const theme: ChartTheme =
     typeof inkOrTheme === "string"
@@ -72,7 +73,7 @@ export function buildChartOption(
             : {
                 name: result.columns[1] ?? "Value",
                 type: line ? "line" : "bar",
-                smooth: line ? 0.35 : undefined,
+                smooth: line ? smoothLines ? 0.35 : false : undefined,
                 showSymbol: line ? rows.length <= 24 : undefined,
                 symbol: "circle",
                 symbolSize: 6,
