@@ -7,7 +7,7 @@ import { Brand } from "@/components/brand";
 import { Glyph } from "./glyph";
 import { moduleGroups, modules, moduleUrl, type ModuleId } from "./modules";
 import { saveTheme, saveWorkspaceGuidance, useWorkspaceGuidance, useWorkspaceTheme } from "./theme";
-import { beginnerPages, beginnerUrl, type BeginnerPage } from "./beginner-pages";
+import { beginnerNavPages, beginnerPages, beginnerUrl, type BeginnerPage } from "./beginner-pages";
 
 import { useDatasets } from "./datasets";
 import { LoadingState } from "./workspace-state";
@@ -44,10 +44,12 @@ function WorkspaceNavigation({ id, active, onNavigate }: { id: string; active: M
 }
 
 function BeginnerNavigation({ id, active, onNavigate }: { id: string; active?: BeginnerPage; onNavigate?: () => void }) {
+  const analysisStages = new Set<BeginnerPage>(["upload", "data", "fix", "insights", "dashboards", "reports"]);
+  const normalizedActive = active && analysisStages.has(active) ? "upload" : active;
   return <nav id={id} aria-label="Beginner workspace" className="bn-nav">
     <div className="ws-nav-group">
-      {beginnerPages.map(page => <Link key={page.id} href={beginnerUrl(page.id)} title={page.label}
-        aria-label={page.label} aria-current={page.id === active ? "page" : undefined} onClick={onNavigate}>
+      {beginnerNavPages.map(page => <Link key={page.id} href={beginnerUrl(page.id)} title={page.label}
+        aria-label={page.label} aria-current={page.id === normalizedActive ? "page" : undefined} onClick={onNavigate}>
         <Glyph name={page.icon} /><span>{page.label}</span>
       </Link>)}
     </div>
@@ -168,42 +170,46 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             </div>
 
             <div className="ws-tools">
-              <div className="ws-select" title={project?.name ?? "Current project"}>
-                <Glyph name="projects" />
-                <span className="ws-select-value" aria-hidden="true">{project?.name ?? "Opening projects…"}</span>
-                <span className="ws-select-arrow" aria-hidden="true"><Glyph name="chevron" /></span>
-                <select
-                  aria-label="Current project"
-                  disabled={!project}
-                  value={project?.id ?? ""}
-                  onChange={e => switchProject(e.target.value)}
-                >
-                  {projects.map(p => (
-                    <option key={p.id} value={p.id}>{p.name}</option>
-                  ))}
-                </select>
-                {projects.length > 6 && <SelectSearch label="projects" choices={projects.map(item => ({ id: item.id, label: item.name }))} value={project?.id} change={switchProject} />}
-              </div>
+              {(!beginnerNav || pathname === "/workspace/settings") && (
+                <>
+                  <div className="ws-select" title={project?.name ?? "Current project"}>
+                    <Glyph name="projects" />
+                    <span className="ws-select-value" aria-hidden="true">{project?.name ?? "Opening projects…"}</span>
+                    <span className="ws-select-arrow" aria-hidden="true"><Glyph name="chevron" /></span>
+                    <select
+                      aria-label="Current project"
+                      disabled={!project}
+                      value={project?.id ?? ""}
+                      onChange={e => switchProject(e.target.value)}
+                    >
+                      {projects.map(p => (
+                        <option key={p.id} value={p.id}>{p.name}</option>
+                      ))}
+                    </select>
+                    {projects.length > 6 && <SelectSearch label="projects" choices={projects.map(item => ({ id: item.id, label: item.name }))} value={project?.id} change={switchProject} />}
+                  </div>
 
-              <div className="ws-select" title={datasetLabels.find(item => item.id === dataset?.id)?.label ?? "Current dataset"}>
-                <Glyph name="database" />
-                <span className="ws-select-value" aria-hidden="true">
-                  {dataset ? (dataset.workbookTableName ?? dataset.sheet ?? dataset.name) : "No dataset"}
-                </span>
-                <span className="ws-select-arrow" aria-hidden="true"><Glyph name="chevron" /></span>
-                <select
-                  disabled={!datasets.length}
-                  aria-label="Current dataset"
-                  value={dataset?.id ?? ""}
-                  onChange={e => void select(e.target.value)}
-                >
-                  {!datasets.length && <option value="">No dataset</option>}
-                  {datasetLabels.map(d => (
-                    <option key={d.id} value={d.id} title={d.label}>{d.label}</option>
-                  ))}
-                </select>
-                {datasets.length > 6 && <SelectSearch label="datasets" choices={datasetLabels} value={dataset?.id} change={id => void select(id)} />}
-              </div>
+                  <div className="ws-select" title={datasetLabels.find(item => item.id === dataset?.id)?.label ?? "Current dataset"}>
+                    <Glyph name="database" />
+                    <span className="ws-select-value" aria-hidden="true">
+                      {dataset ? (dataset.workbookTableName ?? dataset.sheet ?? dataset.name) : "No dataset"}
+                    </span>
+                    <span className="ws-select-arrow" aria-hidden="true"><Glyph name="chevron" /></span>
+                    <select
+                      disabled={!datasets.length}
+                      aria-label="Current dataset"
+                      value={dataset?.id ?? ""}
+                      onChange={e => void select(e.target.value)}
+                    >
+                      {!datasets.length && <option value="">No dataset</option>}
+                      {datasetLabels.map(d => (
+                        <option key={d.id} value={d.id} title={d.label}>{d.label}</option>
+                      ))}
+                    </select>
+                    {datasets.length > 6 && <SelectSearch label="datasets" choices={datasetLabels} value={dataset?.id} change={id => void select(id)} />}
+                  </div>
+                </>
+              )}
 
               <button type="button" className="ws-tool bn-mode" aria-label={guided ? "Switch to Advanced mode" : "Switch to Beginner mode"}
                 title={guided ? "Switch to Advanced mode" : "Switch to Beginner mode"} onClick={switchMode}>

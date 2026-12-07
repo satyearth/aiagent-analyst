@@ -32,12 +32,12 @@ export function ChartPlot({ draw, label }: { draw: DrawPlot; label: string }) {
   return <div className="ws-chart" role="img" aria-label={label} ref={host} />;
 }
 
-export function ResultTable({result}:{result:Result}) {
+export function ResultTable({result, nullLabel = "NULL"}:{result:Result; nullLabel?:string}) {
   const numeric = result.columns.map((_, index) => {
     const values = result.rows.flatMap(row => row[index] == null ? [] : [row[index]]);
     return values.length > 0 && values.every(value => value.trim() !== "" && Number.isFinite(Number(value)));
   });
-  return <div className="ws-grid-scroll" tabIndex={0} role="region" aria-label="Result table"><table><thead><tr>{result.columns.map((c,i)=><th scope="col" key={i}>{c}</th>)}</tr></thead><tbody>{result.rows.map((r,i)=><tr key={i}>{r.map((v,j)=><td key={j} data-numeric={numeric[j] || undefined}>{v??"NULL"}</td>)}</tr>)}</tbody></table></div>;
+  return <div className="ws-grid-scroll" tabIndex={0} role="region" aria-label="Result table"><table><thead><tr>{result.columns.map((c,i)=><th scope="col" key={i}>{c}</th>)}</tr></thead><tbody>{result.rows.map((r,i)=><tr key={i}>{r.map((v,j)=><td key={j} data-numeric={numeric[j] || undefined}>{v??nullLabel}</td>)}</tr>)}</tbody></table></div>;
 }
 export function Chart({result,kind,color,labels=false,legend=false,integerTicks=false,smoothLines=true,onPick}:{result:Result;kind:string;color?:string;labels?:boolean;legend?:boolean;integerTicks?:boolean;smoothLines?:boolean;onPick?:(value:string)=>void}) {
   const ref=useRef<HTMLDivElement>(null);

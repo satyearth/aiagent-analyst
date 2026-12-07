@@ -4,14 +4,16 @@ import { useWorkspaceDialog } from "./workspace-dialog";
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useDatasets } from "./datasets";
-import type { ProjectAction } from "@/lib/data/catalog";
+import type { Dataset, ProjectAction } from "@/lib/data/catalog";
 import { download } from "@/lib/data/download";
 import { Glyph } from "./glyph";
 
 export function Projects({ recent = false, beginner = false }: { recent?: boolean; beginner?: boolean }) {
+  const router = useRouter();
   const { confirm, prompt } = useWorkspaceDialog();
-  const { projects, project, projectStats, datasets, active, manage, restore } = useDatasets();
+  const { projects, project, projectStats, datasets, active, manage, restore, select } = useDatasets();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -88,9 +90,9 @@ export function Projects({ recent = false, beginner = false }: { recent?: boolea
           <div>
             <h2 style={{ border: 0, padding: 0 }}>{project.name}</h2>
             <p className="ws-card-sub">
-              {datasets.length} {datasets.length === 1 ? "table" : "tables"}
-              {!beginner && ` · ${bytes.toLocaleString()} recorded bytes`}
-              {active && ` · ${(active.workbookTableName ?? active.sheet ?? active.name)} (${active.rowCount.toLocaleString()} rows × ${active.columns.length} cols)`}
+              {beginner
+                ? `${datasets.filter(d => !d.parentId).length} ${datasets.filter(d => !d.parentId).length === 1 ? "table" : "tables"} · Updated ${new Date(project.opened).toLocaleDateString()}`
+                : `${datasets.length} datasets · ${bytes.toLocaleString()} recorded bytes${active ? ` · ${active.name} · ${active.rowCount} rows × ${active.columns.length} columns` : ""}`}
             </p>
           </div>
           {beginner && (
@@ -179,39 +181,85 @@ export function Projects({ recent = false, beginner = false }: { recent?: boolea
           <button className="ws-tool ws-danger" disabled={busy} onClick={async () => { if (await confirm("Delete " + project.name + " and its " + datasets.length + " datasets?", "Delete project", true)) void run("delete", project.id); }}>Delete project</button>
         </div>
       </>}
-      {!recent && beginner && <>
-        <h2>Tables in this project</h2>
-        {datasets.length > 0 ? (
-          <div className="ws-grid-scroll" style={{ maxHeight: 340 }}>
-            <table>
-              <thead>
-                <tr>
-                  <th>Table</th>
-                  <th>Workbook</th>
-                  <th>Shape</th>
-                </tr>
-              </thead>
-              <tbody>
-                {datasets.map(d => (
-                  <tr key={d.id}>
-                    <td>
-                      <strong>{d.workbookTableName ?? d.sheet ?? d.name}{d.parentId ? " (Cleaned)" : ""}</strong>
-                      {d.step && <small> · {d.step.label}</small>}
-                    </td>
-                    <td>{d.workbookName ?? d.format.toUpperCase()}</td>
-                    <td>{d.rowCount.toLocaleString()} rows × {d.columns.length} cols</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="ws-bar ws-dataset-empty">
-            <p>No tables imported yet. Upload a spreadsheet or data file to start.</p>
-            <Link className="ws-primary" href="/workspace/beginner/upload">Upload Data</Link>
-          </div>
-        )}
-      </>}
+      {!recent && beginner && (() => {
+        const roots = datasets.filter(d => !d.parentId);
+        const groups: { key: string; title: string; items: { root: Dataset; latest: Dataset }[]; hasCleaned: boolean; hasBoard: boolean; hasReport: boolean }[] = [];
+        for (const root of roots) {
+          const versions = datasets
+            .filter(d => d.id === root.id || d.rootOriginalId === root.id || d.parentId === root.id)
+            .sort((a, b) => (b.step?.at ?? 0) - (a.step?.at ?? 0));
+          const latest = versions[0] ?? root;
+          const gKey = root.workbookName && root.fingerprint ? `${root.workbookName}::${root.fingerprint}` : root.id;
+          const title = root.workbookName ?? root.name;
+          const existing = groups.find(g => g.key === gKey);
+          const hasCleaned = Boolean(latest.parentId);
+          const hasBoard = Boolean(latest.boards?.items.length || root.boards?.items.length);
+          const hasReport = Boolean(latest.reports?.length || root.reports?.length);
+          if (existing) {
+            existing.items.push({ root, latest });
+            existing.hasCleaned ||= hasCleaned;
+            existing.hasBoard ||= hasBoard;
+            existing.hasReport ||= hasReport;
+          } else {
+            groups.push({ key: gKey, title, items: [{ root, latest }], hasCleaned, hasBoard, hasReport });
+          }
+        }
+        return (
+          <>
+            <h2>Workbooks & files in this project</h2>
+            {groups.length > 0 ? (
+              <ul className="bn-list">
+                {groups.map(group => {
+                  const statusList = [
+                    group.hasCleaned ? "Cleaned" : "Source",
+                    group.hasBoard ? "Dashboard" : "",
+                    group.hasReport ? "Report" : "",
+                  ].filter(Boolean).join(" · ");
+                  return (
+                    <li key={group.key} className="bn-item bn-stack" style={{ gap: "var(--space-2)" }}>
+                      <div className="bn-line">
+                        <div>
+                          <h3>{group.title}</h3>
+                          <p className="bn-soft">
+                            {group.items.length} {group.items.length === 1 ? "table" : "tables"} · {statusList}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          className="ws-tool"
+                          onClick={() => void select(group.items[0].latest.id).then(() => router.push("/workspace/beginner/insights"))}
+                        >
+                          Open results
+                        </button>
+                      </div>
+                      {group.items.length > 1 && (
+                        <div className="bn-wb-strip">
+                          {group.items.map(({ root, latest }) => (
+                            <button
+                              key={root.id}
+                              type="button"
+                              className="bn-wb-tab"
+                              onClick={() => void select(latest.id).then(() => router.push("/workspace/beginner/insights"))}
+                            >
+                              <span>{root.workbookTableName ?? root.sheet ?? root.name}{latest.parentId ? " (Cleaned)" : ""}</span>
+                              <small>{latest.rowCount.toLocaleString()}</small>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <div className="ws-bar ws-dataset-empty">
+                <p>No files uploaded yet. Start an analysis to upload your workbook.</p>
+                <Link className="ws-primary" href="/workspace/beginner/upload">New Analysis</Link>
+              </div>
+            )}
+          </>
+        );
+      })()}
       {busy && <p role="status">Updating project…</p>}
       {notice && <p role="status" data-tone="success">{notice}</p>}
       {error && <p role="alert">{error}</p>}

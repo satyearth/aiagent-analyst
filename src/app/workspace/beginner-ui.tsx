@@ -23,7 +23,8 @@ export function WorkbookTabs({ data }: { data: Dataset }) {
     : undefined;
 
   const siblings = workbookKey
-    ? datasets.filter(d => !d.parentId && `${d.workbookName ?? ""}::${d.fingerprint ?? ""}` === workbookKey)
+    ? datasets
+        .filter(d => !d.parentId && `${d.workbookName ?? ""}::${d.fingerprint ?? ""}` === workbookKey)
         .sort((a, b) => (a.workbookSheetIndex ?? 999) - (b.workbookSheetIndex ?? 999) || a.name.localeCompare(b.name))
     : [];
 
@@ -37,9 +38,13 @@ export function WorkbookTabs({ data }: { data: Dataset }) {
       </span>
       <div className="bn-wb-strip" role="tablist">
         {siblings.map(item => {
+          const versions = datasets
+            .filter(d => d.id === item.id || d.rootOriginalId === item.id || d.parentId === item.id)
+            .sort((a, b) => (b.step?.at ?? 0) - (a.step?.at ?? 0));
+          const latest = versions[0] ?? item;
           const isCurrent = item.id === rootId || item.id === data.id;
-          const activeVersion = isCurrent ? data : item;
-          const label = shortDatasetLabel(item) + (activeVersion.parentId ? " (Cleaned)" : "");
+          const shown = isCurrent ? data : latest;
+          const label = shortDatasetLabel(item) + (shown.parentId ? " (Cleaned)" : "");
           return (
             <button
               key={item.id}
@@ -48,10 +53,10 @@ export function WorkbookTabs({ data }: { data: Dataset }) {
               aria-selected={isCurrent}
               className={isCurrent ? "bn-wb-tab bn-wb-tab-active" : "bn-wb-tab"}
               title={item.workbookRange ? `${item.name} (${item.workbookRange})` : item.name}
-              onClick={() => { if (!isCurrent) void select(item.id); }}
+              onClick={() => { if (!isCurrent) void select(latest.id); }}
             >
               <span>{label}</span>
-              <small>{activeVersion.rowCount.toLocaleString()}</small>
+              <small>{shown.rowCount.toLocaleString()}</small>
             </button>
           );
         })}
@@ -60,22 +65,27 @@ export function WorkbookTabs({ data }: { data: Dataset }) {
   );
 }
 
-const STAGES: { id: string; label: string; pages: BeginnerPage[] }[] = [
-  { id: "upload", label: "Upload", pages: ["upload"] },
-  { id: "understand", label: "Inspect", pages: ["data", "insights"] },
-  { id: "prepare", label: "Clean", pages: ["fix"] },
-  { id: "build", label: "Analyze", pages: ["dashboards", "questions"] },
-  { id: "share", label: "Export", pages: ["reports"] },
+export type FlowStage = "upload" | "understand" | "review" | "results";
+
+const FLOW_STAGES: { id: FlowStage; label: string }[] = [
+  { id: "upload", label: "1. Upload" },
+  { id: "understand", label: "2. Understand" },
+  { id: "review", label: "3. Review" },
+  { id: "results", label: "4. Results" },
 ];
 
-export function BeginnerStageTrack({ page }: { page: BeginnerPage }) {
-  const activeIdx = STAGES.findIndex(s => s.pages.includes(page));
-  if (activeIdx < 0) return null;
+export function BeginnerStageTrack({ stage }: { stage?: FlowStage }) {
+  if (!stage) return null;
+  const activeIdx = FLOW_STAGES.findIndex(s => s.id === stage);
   return (
-    <ol className="bn-stages" aria-label="Workflow steps">
-      {STAGES.map((stage, idx) => (
-        <li key={stage.id} className={idx === activeIdx ? "bn-stage bn-stage-active" : idx < activeIdx ? "bn-stage bn-stage-done" : "bn-stage"}>
-          <Link href={beginnerUrl(stage.pages[0])}>{stage.label}</Link>
+    <ol className="bn-stages" aria-label="Analysis steps">
+      {FLOW_STAGES.map((item, idx) => (
+        <li
+          key={item.id}
+          aria-current={idx === activeIdx ? "step" : undefined}
+          className={idx === activeIdx ? "bn-stage bn-stage-active" : idx < activeIdx ? "bn-stage bn-stage-done" : "bn-stage"}
+        >
+          <span>{item.label}</span>
         </li>
       ))}
     </ol>
@@ -83,10 +93,10 @@ export function BeginnerStageTrack({ page }: { page: BeginnerPage }) {
 }
 
 export function BeginnerHeader({ title, description, stage, data, children }: {
-  title: string; description: string; stage?: BeginnerPage; data?: Dataset; children?: ReactNode;
+  title: string; description: string; stage?: FlowStage; data?: Dataset; children?: ReactNode;
 }) {
   return <>
-    {stage && <BeginnerStageTrack page={stage} />}
+    {stage && <BeginnerStageTrack stage={stage} />}
     <header className="bn-header">
       <div><h1>{title}</h1><p>{description}</p></div>
       {children && <div className="bn-actions">{children}</div>}
@@ -103,7 +113,7 @@ export function BeginnerEmpty({ title, description }: { title: string; descripti
   return <section className="bn-empty bn-panel">
     <span className="ws-empty-icon"><Glyph name="database" /></span>
     <div><h2>{title}</h2><p>{description}</p></div>
-    <BeginnerLink to="upload" primary>Upload your data</BeginnerLink>
+    <BeginnerLink to="upload" primary>New Analysis</BeginnerLink>
   </section>;
 }
 

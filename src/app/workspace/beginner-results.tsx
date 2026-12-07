@@ -2,21 +2,30 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
-import { analyzeBeginner, buildBeginnerBoard, buildBeginnerReport, checkQuality, rowPage, type BeginnerAnalysis } from "@/lib/data/beginner-analysis";
-import { beginnerDomains, beginnerGoal, beginnerGoals, words, type BeginnerGoal } from "@/lib/data/beginner-semantics";
+import { useCallback, useMemo, useState } from "react";
+import { rowPage, checkQuality } from "@/lib/data/beginner-analysis";
+import { analyzeBeginner } from "@/lib/data/beginner-analysis";
+import { beginnerDomains, words } from "@/lib/data/beginner-semantics";
 import { editDataset, updateBoards, type Dataset } from "@/lib/data/catalog";
 import { newWidget } from "@/lib/data/boards";
 import type { Board } from "@/lib/data/board-types";
 import type { Filter } from "@/lib/data/analytics";
 import { chartPalette } from "@/lib/data/chart-theme";
 import { download } from "@/lib/data/download";
+import { page } from "@/lib/data/engine";
+import {
+  buildWorkbookBoard,
+  buildWorkbookReport,
+  computeWorkbookAnalysis,
+  type WorkbookChartCard,
+} from "@/lib/data/workbook-analytics";
 import { beginnerUrl } from "./beginner-pages";
 import { BeginnerHeader, BeginnerLink, BeginnerPending, errorText, shortDatasetLabel, useBeginnerResource } from "./beginner-ui";
 import { Chart, ResultTable } from "./chart";
 import { useDatasets } from "./datasets";
-import { BeginnerConnections } from "./beginner-connections";
 import type { Report } from "@/lib/data/report-schema";
+
+export type ResultsTab = "overview" | "data" | "dashboard" | "report";
 
 function useAction() {
   const [busy, setBusy] = useState("");
@@ -43,336 +52,194 @@ function useAction() {
   return { busy: Boolean(busy), run, feedback };
 }
 
-function readAnalysis(data: Dataset) {
-  return analyzeBeginner(data, beginnerDomains.includes(data.beginnerDomain ?? "") ? data.beginnerDomain : undefined);
-}
-
-function number(value: string) {
-  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 }).format(Number(value));
-}
-
 function safeName(name: string) {
   return name.replace(/[<>:"/\\|?*\p{Cc}]/gu, "-").slice(0, 120) || "Cleanlytics";
 }
 
-function InsightPlot({ data, plot, customizable, hidden, onToggleHide, onStyleChange }: {
-  data?: Dataset;
-  plot: BeginnerAnalysis["plots"][number];
+function formatCellValue(value: string | null, type: string, colName: string, rawMode: boolean) {
+  if (value === null || value === "") return null;
+  if (rawMode) return value;
+  const isoMidnight = value.match(/^(\d{4}-\d{2}-\d{2})T00:00:00(?:\.\d+)?Z?$/);
+  if (isoMidnight) return isoMidnight[1];
+  if (/\b(id|code|zip|postal|year|phone|no|number)\b/i.test(colName)) return value;
+  if (/INT|DOUBLE|FLOAT|DECIMAL|REAL/i.test(type) && /^-?\d+(?:\.\d+)?$/.test(value)) {
+    const n = Number(value);
+    if (Number.isFinite(n)) return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(n);
+  }
+  return value;
+}
+
+function ChartCard({ data, chart, customizable, hidden, onToggleHide, onStyleChange }: {
+  data: Dataset;
+  chart: WorkbookChartCard;
   customizable?: boolean;
   hidden?: boolean;
   onToggleHide?: () => void;
   onStyleChange?: (nextKind: string, nextColor: string) => void;
 }) {
   const { refreshAll } = useDatasets();
-  const [kind, setKind] = useState(plot.mapping.kind);
+  const [kind, setKind] = useState(chart.mapping.kind);
   const [color, setColor] = useState("");
   const action = useAction();
 
   if (hidden) {
     return <section className="bn-panel bn-line">
-      <p className="bn-soft">{plot.title} hidden from view.</p>
+      <p className="bn-soft">{chart.title} hidden.</p>
       {onToggleHide && <button type="button" className="ws-tool" onClick={onToggleHide}>Show visual</button>}
     </section>;
   }
 
-  const showsShare = plot.mapping.kind === "bar" && plot.result.rows.length <= 10 &&
-    plot.result.rows.every(row => row[1] != null && Number(row[1]) >= 0) &&
-    plot.result.rows.some(row => Number(row[1]) > 0);
-  const available = plot.mapping.kind === "line" ? [["line", "Line"], ["area", "Area"]]
-    : plot.mapping.kind === "bar" ? [["bar", "Columns"], ...(showsShare ? [["donut", "Contribution"]] : [])]
+  const showsShare = chart.mapping.kind === "bar" && chart.result.rows.length <= 10
+    && chart.result.rows.every(row => row[1] != null && Number(row[1]) >= 0)
+    && chart.result.rows.some(row => Number(row[1]) > 0);
+  const available = chart.mapping.kind === "line" ? [["line", "Line"], ["area", "Area"]]
+    : chart.mapping.kind === "bar" ? [["bar", "Columns"], ...(showsShare ? [["donut", "Contribution"]] : [])]
       : [["histogram", "Distribution"]];
 
-  return <section className="bn-panel bn-stack">
-    <div className="bn-line">
-      <div><h2>{plot.title}</h2><p className="bn-soft">{plot.note}</p></div>
-      {customizable && onToggleHide && (
-        <button type="button" className="ws-tool" aria-label={`Remove ${plot.title}`} onClick={onToggleHide}>Hide</button>
-      )}
-    </div>
-    <Chart result={plot.result} kind={kind} color={color || undefined} integerTicks={plot.mapping.aggregation === "count"} smoothLines={false} />
-    {plot.finding && <p>{plot.finding}</p>}
-    <details>
-      <summary>Chart options and values</summary>
-      <div className="bn-stack">
-        <div className="bn-actions">
-          {available.length > 1 && <label>Chart <select value={kind} onChange={event => {
-            const k = event.target.value;
-            setKind(k);
-            onStyleChange?.(k, color);
-          }}>
-            {available.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-          </select></label>}
-          <label>Color <select value={color} onChange={event => {
-            const c = event.target.value;
-            setColor(c);
-            onStyleChange?.(kind, c);
-          }}>
-            <option value="">Theme default</option>
-            {["Blue", "Orange", "Teal", "Purple", "Gold", "Green"].map((name, index) => <option key={name} value={chartPalette[index]}>{name}</option>)}
-          </select></label>
-          {data && <button className="ws-tool" disabled={action.busy} onClick={() => void action.run("Saving chart…", async () => {
-            await updateBoards(data.id, previous => {
-              const active = previous.items.find(board => board.id === previous.active);
-              const board = active ?? { id: crypto.randomUUID(), name: "My insights", filters: [], widgets: [] };
-              const initial = newWidget(data, Math.max(0, ...board.widgets.map(widget => widget.y + widget.h)));
-              const widget = { ...initial, title: plot.title.slice(0, 240), mapping: { ...plot.mapping, kind }, color: color || chartPalette[0] };
-              const next = { ...board, widgets: [...board.widgets, widget] };
-              return { ...previous, active: board.id, items: active ? previous.items.map(item => item.id === board.id ? next : item) : [...previous.items, next] };
-            });
-            await refreshAll();
-            return "Chart added to your active dashboard.";
-          })}>Add to dashboard</button>}
-          <button className="ws-tool" disabled={action.busy} onClick={() => void action.run("Exporting chart…", async () => {
-            const [{ createChart }, { buildChartOption }, { paperChart }] = await Promise.all([
-              import("@/lib/data/chart-renderer"), import("@/lib/data/chart-option"), import("@/lib/data/chart-theme"),
-            ]);
-            const element = document.createElement("div");
-            const chart = await createChart(element, "canvas", 960, 520);
-            try {
-              const options = buildChartOption(plot.result, kind, paperChart, color || undefined, false, false, plot.mapping.aggregation === "count", false);
-              chart.setOption({
-                ...options,
-                animation: false,
-                backgroundColor: paperChart.surface,
-                title: { text: plot.title, left: 16, top: 12, textStyle: { color: paperChart.text, fontSize: 17 } },
-                grid: { ...options.grid, top: 54 },
-              });
-              const image = chart.renderToCanvas({ pixelRatio: 2, backgroundColor: paperChart.surface });
-              const blob = await new Promise<Blob>((resolve, reject) => image.toBlob(
-                value => value ? resolve(value) : reject(new Error("Could not encode the chart.")), "image/png"));
-              download(blob, safeName(plot.title) + ".png");
-              return "Chart downloaded.";
-            } finally { chart.dispose(); }
-          })}>Download chart image</button>
-        </div>
-        <div className="bn-preview"><ResultTable result={plot.result} /></div>
+  return (
+    <section className="bn-panel bn-stack">
+      <div className="bn-line">
+        <div><h2>{chart.title}</h2><p className="bn-soft">{chart.note}</p></div>
+        {customizable && onToggleHide && (
+          <button type="button" className="ws-tool" aria-label={`Hide ${chart.title}`} onClick={onToggleHide}>Hide</button>
+        )}
       </div>
-    </details>
-    {action.feedback}
-  </section>;
-}
-
-function Results({ analysis, data }: { analysis: BeginnerAnalysis; data?: Dataset }) {
-  return <>
-    <div className="bn-metrics">
-      {analysis.metrics.map(metric => <div className="bn-metric" key={metric.title}>
-        <span>{metric.title}</span><strong title={metric.value}>{number(metric.value)}</strong><small>{metric.note}</small>
-      </div>)}
-    </div>
-    {analysis.plots.length ? <div className="bn-plots">
-      {analysis.plots.map(plot => <InsightPlot key={plot.title} data={data} plot={plot} />)}
-    </div> : <p className="bn-message">No reliable chart was found. Review the records in My Data or choose fields in Advanced Analytics.</p>}
-    {(analysis.notes.length > 0 || analysis.definitions.length > 0) && (
-      <details className="bn-panel">
-        <summary>How these results were calculated</summary>
-        <div className="bn-stack" style={{ marginTop: "var(--space-2)" }}>
-          {analysis.notes.length > 0 && <ul className="bn-notes">{analysis.notes.map(note => <li key={note}>{note}</li>)}</ul>}
-          {analysis.definitions.length > 0 && (
-            <ul className="bn-notes">
-              {analysis.definitions.map(d => <li key={d.term}><strong>{d.term}:</strong> {d.meaning}</li>)}
-            </ul>
-          )}
-        </div>
-      </details>
-    )}
-  </>;
-}
-
-function QualitySummary({ data }: { data: Dataset }) {
-  const state = useBeginnerResource(data, checkQuality);
-  if (!state.data) return <BeginnerPending error={state.error} retry={state.retry} busy="Checking data quality…" />;
-  const issueCount = state.data.issues.length;
-  const description = issueCount === 1 ? "One item was flagged for review. Your original data was kept."
-    : issueCount > 1 ? `${issueCount.toLocaleString()} items were flagged for review. Your original data was kept.`
-      : "The automated checks found no issues in this version.";
-  return <section className="bn-panel bn-line">
-    <div><h2>{issueCount ? "We found a few things worth reviewing" : "Your data is ready"}</h2>
-      <p className="bn-soft">{description}</p>
-    </div>
-    <BeginnerLink to="fix">Review data quality</BeginnerLink>
-  </section>;
-}
-
-export function BeginnerInsights({ data }: { data: Dataset }) {
-  const { refreshAll } = useDatasets();
-  const [goal, setGoal] = useState(beginnerGoal(data.beginnerGoal));
-  const analysis = useBeginnerResource(data, readAnalysis);
-  const action = useAction();
-  const target = goal === "report" ? "reports" : goal === "dashboard" ? "dashboards" : goal === "clean" ? "fix" : "data";
-  const next = { reports: "Prepare a report", dashboards: "Create a dashboard", fix: "Review possible fixes", data: "See your records" }[target];
-
-  return <div className="bn-page">
-    <BeginnerHeader
-      title="Insights"
-      stage="insights"
-      data={data}
-      description={`${data.name} · Results for the selected version`}
-    >
-      <BeginnerLink to={target} primary>{next}</BeginnerLink>
-      <Link className="ws-tool" href="/workspace/analytics">Advanced analytics</Link>
-    </BeginnerHeader>
-    <QualitySummary data={data} />
-    {analysis.data && analysis.data.semantic.clarifications.length > 0 && (
-      <section className="bn-panel bn-stack">
-        <h2>Things worth double-checking</h2>
-        <ul className="bn-notes">
-          {analysis.data.semantic.clarifications.slice(0, 4).map(c => <li key={c.column}>{c.question}</li>)}
-        </ul>
-      </section>
-    )}
-    {!analysis.data ? <BeginnerPending error={analysis.error} retry={analysis.retry} busy="Finding useful insights…" /> : <>
-      <Results data={data} analysis={analysis.data} />
-      {goal === "complete" && <section className="bn-panel bn-line">
-        <div><h2>Keep and share these results</h2><p className="bn-soft">Create an editable dashboard or prepare a downloadable report from this version.</p></div>
-        <div className="bn-actions"><BeginnerLink to="dashboards">Create a dashboard</BeginnerLink><BeginnerLink to="reports">Prepare a report</BeginnerLink></div>
-      </section>}
-      <details className="bn-panel">
-        <summary>Goal and field interpretation</summary>
+      <Chart result={chart.result} kind={kind} color={color || undefined} integerTicks={chart.mapping.aggregation === "count"} smoothLines={false} />
+      {chart.finding && <p>{chart.finding}</p>}
+      <details>
+        <summary>Customize & view values</summary>
         <div className="bn-stack" style={{ marginTop: "var(--space-2)" }}>
           <div className="bn-actions">
-            <label>Goal <select value={goal} disabled={action.busy} onChange={event => {
-              const value = event.target.value as BeginnerGoal;
-              setGoal(value);
-              void action.run("Saving your goal…", async () => { await editDataset(data.id, () => ({ beginnerGoal: value })); await refreshAll(); });
-            }}>{(Object.entries(beginnerGoals) as [BeginnerGoal, string][]).map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>
-            <label>Data type <select value={data.beginnerDomain && beginnerDomains.includes(data.beginnerDomain) ? data.beginnerDomain : ""} disabled={action.busy}
-              onChange={event => {
-                const value = event.target.value;
-                void action.run("Updating interpretation…", async () => { await editDataset(data.id, () => ({ beginnerDomain: value || undefined })); await refreshAll(); });
-              }}>
-              <option value="">Automatic · {analysis.data.semantic.domain}</option>
-              {beginnerDomains.map(value => <option key={value}>{value}</option>)}
+            {available.length > 1 && (
+              <label>Style <select value={kind} onChange={e => { setKind(e.target.value); onStyleChange?.(e.target.value, color); }}>
+                {available.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+              </select></label>
+            )}
+            <label>Color <select value={color} onChange={e => { setColor(e.target.value); onStyleChange?.(kind, e.target.value); }}>
+              <option value="">Theme default</option>
+              {["Blue", "Orange", "Teal", "Purple", "Gold", "Green"].map((name, idx) => <option key={name} value={chartPalette[idx]}>{name}</option>)}
             </select></label>
+            <button className="ws-tool" disabled={action.busy} onClick={() => void action.run("Adding chart…", async () => {
+              await updateBoards(data.id, previous => {
+                const active = previous.items.find(board => board.id === previous.active);
+                const board = active ?? { id: crypto.randomUUID(), name: "My dashboard", filters: [], widgets: [] };
+                const initial = newWidget(data, Math.max(0, ...board.widgets.map(w => w.y + w.h)));
+                const widget = { ...initial, title: chart.title.slice(0, 240), mapping: { ...chart.mapping, kind }, color: color || chartPalette[0] };
+                const next = { ...board, widgets: [...board.widgets, widget] };
+                return { ...previous, active: board.id, items: active ? previous.items.map(i => i.id === board.id ? next : i) : [...previous.items, next] };
+              });
+              await refreshAll();
+              return "Chart added to dashboard.";
+            })}>Add to dashboard</button>
+            <button className="ws-tool" disabled={action.busy} onClick={() => void action.run("Downloading image…", async () => {
+              const [{ createChart }, { buildChartOption }, { paperChart }] = await Promise.all([
+                import("@/lib/data/chart-renderer"), import("@/lib/data/chart-option"), import("@/lib/data/chart-theme"),
+              ]);
+              const element = document.createElement("div");
+              const instance = await createChart(element, "canvas", 960, 520);
+              try {
+                const options = buildChartOption(chart.result, kind, paperChart, color || undefined, false, false, chart.mapping.aggregation === "count", false);
+                instance.setOption({
+                  ...options,
+                  animation: false,
+                  backgroundColor: paperChart.surface,
+                  title: { text: chart.title, left: 16, top: 12, textStyle: { color: paperChart.text, fontSize: 17 } },
+                  grid: { ...options.grid, top: 54 },
+                });
+                const canvas = instance.renderToCanvas({ pixelRatio: 2, backgroundColor: paperChart.surface });
+                const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(
+                  val => val ? resolve(val) : reject(new Error("Could not encode image.")), "image/png"));
+                download(blob, `${safeName(chart.title)}.png`);
+                return "Chart downloaded.";
+              } finally { instance.dispose(); }
+            })}>Download image</button>
           </div>
-          <p className="bn-soft">{analysis.data.semantic.evidence.length
-            ? `Suggested based on column cues: ${analysis.data.semantic.evidence.join(", ")}.`
-            : "There isn’t enough domain evidence; showing reliable general breakdowns."}</p>
-          <div className="bn-preview"><ResultTable result={{
-            columns: ["Field", "Likely role", "Basis"],
-            rows: analysis.data.semantic.fields.map(field => [field.name, field.role, `${field.confidence} · ${field.evidence}`]),
-          }} /></div>
+          <div className="bn-preview"><ResultTable result={chart.result} nullLabel="—" /></div>
         </div>
       </details>
-    </>}
-    {action.feedback}
-    <BeginnerConnections data={data} />
-  </div>;
+      {action.feedback}
+    </section>
+  );
 }
 
-export function BeginnerDashboards({ data }: { data: Dataset }) {
-  const router = useRouter();
-  const { datasets, project, refreshAll } = useDatasets();
-  const analysis = useBeginnerResource(data, readAnalysis);
-  const action = useAction();
-  const [from, setFrom] = useState("");
-  const [until, setUntil] = useState("");
-  const [hiddenPlots, setHiddenPlots] = useState<Record<string, boolean>>({});
-  const [plotStyles, setPlotStyles] = useState<Record<string, { kind: string; color: string }>>({});
-  const items = data.boards?.items ?? [];
-  const dates = analysis.data?.semantic.fields.filter(field => field.role === "Date and time") ?? [];
-  const date = dates.length === 1 ? dates[0].name : undefined;
-  const invalidPeriod = Boolean(from && until && from > until);
+async function fetchSampleRows(data: Dataset) {
+  const result = await page(data, { ...rowPage, limit: 20 });
+  return { columns: data.columns.map(c => c.name), types: data.columns.map(c => c.type), rows: result.rows };
+}
 
-  async function saveDashboard() {
-    const baseBoard = buildBeginnerBoard(data, analysis.data!);
-    const customizedWidgets = baseBoard.widgets
-      .filter(w => !hiddenPlots[w.title])
-      .map(w => {
-        const override = plotStyles[w.title];
-        if (!override) return w;
-        return {
-          ...w,
-          mapping: { ...w.mapping, kind: override.kind },
-          ...(override.color ? { color: override.color } : {}),
-        };
-      });
-    const filters: Filter[] = [];
-    if (date && from) filters.push({ field: date, mode: "from", value: from });
-    if (date && until) filters.push({ field: date, mode: "until", value: until });
-    const next: Board = { ...baseBoard, widgets: customizedWidgets, filters };
-    await updateBoards(data.id, previous => ({ ...previous, items: [...previous.items, next], active: next.id }));
-    await refreshAll();
-    return "Dashboard saved.";
+function CleanedDataTab({ data }: { data: Dataset }) {
+  const { datasets, select } = useDatasets();
+  const sample = useBeginnerResource(data, fetchSampleRows);
+  const [rawValues, setRawValues] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
+  const rootId = data.rootOriginalId ?? data.id;
+  const latestCleaned = datasets
+    .filter(d => d.parentId && (d.rootOriginalId === rootId || d.parentId === data.id))
+    .sort((a, b) => (b.step?.at ?? 0) - (a.step?.at ?? 0))[0];
+
+  async function downloadSource() {
+    setBusy(true);
+    setFailure("");
+    try {
+      const { original } = await import("@/lib/data/catalog");
+      download(await original(data), data.workbookName ?? (data.sheet ? data.name.split(" · ")[0] : data.name));
+    } catch (err) { setFailure(errorText(err)); }
+    finally { setBusy(false); }
   }
 
-  async function dashboardPdf(board: Board) {
-    const [{ executeWidgetQuery }, { exportDashboardPdf }, { getBoardPages, activeBoardPage }] = await Promise.all([
-      import("@/lib/data/dashboard-engine"), import("@/lib/data/dashboard-export"), import("@/lib/data/boards"),
-    ]);
-    const entries = [];
-    for (const page of getBoardPages(board).filter(item => !item.hidden)) {
-      for (const widget of page.widgets.filter(item => !item.hidden)) {
-        entries.push([widget.id, await executeWidgetQuery({
-          data, datasets, project, widget, filters: page.filters, nestedFilters: page.nestedFilters, savedQueries: data.queries?.saved ?? [],
-        })] as const);
-      }
-    }
-    await exportDashboardPdf(board, data, "all", activeBoardPage(board).id, Object.fromEntries(entries), null);
-    return "Dashboard PDF downloaded.";
-  }
-
-  const visiblePlotsCount = useMemo(
-    () => (analysis.data?.plots ?? []).filter(p => !hiddenPlots[p.title]).length,
-    [analysis.data?.plots, hiddenPlots],
-  );
-
-  return <div className="bn-page">
-    <BeginnerHeader
-      title="Dashboards"
-      stage="dashboards"
-      data={data}
-      description={`Customize key figures and charts for ${shortDatasetLabel(data)}, then save or download.`}
-    >
-      <button className="ws-primary" disabled={!analysis.data || action.busy || invalidPeriod} onClick={() => void action.run("Saving dashboard…", saveDashboard)}>Create dashboard</button>
-    </BeginnerHeader>
-    {action.feedback}
-    {date && <details className="bn-panel">
-      <summary>Reporting period</summary>
-      <div className="bn-inline-form">
-        <label>From <input type="date" value={from} max={until || undefined} onChange={event => setFrom(event.target.value)} /></label>
-        <label>Through <input type="date" value={until} min={from || undefined} onChange={event => setUntil(event.target.value)} /></label>
-      </div>
-      <p className="bn-soft">Date filters apply to the saved dashboard using {date}.</p>
-      {invalidPeriod && <p role="alert">The starting date must be on or before the ending date.</p>}
-    </details>}
-    {items.length > 0 && <section className="bn-panel bn-stack">
-      <h2>Saved dashboards</h2>
-      {items.map(board => <article className="bn-item bn-line" key={board.id}>
-        <div><h3>{board.name}</h3><p className="bn-soft">{board.widgets.length} widgets</p></div>
-        <div className="bn-actions">
-          <button className="ws-tool" aria-label={`Open ${board.name}`} disabled={action.busy} onClick={() => void action.run("Opening dashboard…", async () => {
-            await updateBoards(data.id, previous => ({ ...previous, active: board.id }));
-            router.push("/workspace/dashboard-builder");
-          })}>Open dashboard</button>
-          <button className="ws-tool" disabled={action.busy} onClick={() => void action.run("Preparing dashboard PDF…", () => dashboardPdf(board))}>Download summary PDF</button>
+  return (
+    <section className="bn-panel bn-stack" aria-label="Cleaned data">
+      <div className="bn-line">
+        <div>
+          <h2>{shortDatasetLabel(data)}{data.parentId ? " · Cleaned" : " · Original"}</h2>
+          <p className="bn-soft">
+            {data.rowCount.toLocaleString()} records · {data.columns.length} columns
+            {data.workbookSummaryNote ? ` · ${data.workbookSummaryNote}` : ""}
+          </p>
         </div>
-      </article>)}
-    </section>}
-    <div className="bn-line">
-      <h2>What your dashboard will include</h2>
-      {Object.values(hiddenPlots).some(Boolean) && (
-        <button type="button" className="ws-tool" onClick={() => setHiddenPlots({})}>Restore all visuals ({visiblePlotsCount} shown)</button>
-      )}
-    </div>
-    {analysis.data ? <>
-      <div className="bn-metrics">
-        {analysis.data.metrics.map(metric => <div className="bn-metric" key={metric.title}>
-          <span>{metric.title}</span><strong title={metric.value}>{number(metric.value)}</strong><small>{metric.note}</small>
-        </div>)}
+        <div className="bn-actions">
+          {data.parentId && (
+            <button className="ws-tool" onClick={() => void select(data.parentId!)}>View original table</button>
+          )}
+          {!data.parentId && latestCleaned && (
+            <button className="ws-tool" onClick={() => void select(latestCleaned.id)}>View cleaned version</button>
+          )}
+          <label className="bn-check" style={{ paddingInline: "var(--space-1)" }}>
+            <input type="checkbox" checked={rawValues} onChange={e => setRawValues(e.target.checked)} />
+            <span>Show raw values</span>
+          </label>
+          <button className="ws-tool" disabled={busy} onClick={() => void downloadSource()}>
+            {busy ? "Preparing…" : data.parentId ? "Download saved data" : "Download original file"}
+          </button>
+          <Link className="ws-tool" href="/workspace/data-preview">Full grid</Link>
+        </div>
       </div>
-      {analysis.data.plots.length ? <div className="bn-plots">
-        {analysis.data.plots.map(plot => <InsightPlot
-          key={plot.title}
-          data={data}
-          plot={plot}
-          customizable
-          hidden={Boolean(hiddenPlots[plot.title])}
-          onToggleHide={() => setHiddenPlots(prev => ({ ...prev, [plot.title]: !prev[plot.title] }))}
-          onStyleChange={(kind, color) => setPlotStyles(prev => ({ ...prev, [plot.title]: { kind, color } }))}
-        />)}
-      </div> : <p className="bn-message">No charts match the current data structure cleanly.</p>}
-    </> : <BeginnerPending error={analysis.error} retry={analysis.retry} busy="Preparing dashboard preview…" />}
-  </div>;
+      {failure && <p role="alert" className="bn-message">{failure}</p>}
+      {sample.data ? (
+        <div className="bn-preview bn-sheet-grid">
+          <table>
+            <thead>
+              <tr>{sample.data.columns.map(col => <th key={col}>{col}</th>)}</tr>
+            </thead>
+            <tbody>
+              {sample.data.rows.map((row, rIdx) => (
+                <tr key={rIdx}>
+                  {row.map((cell, cIdx) => {
+                    const colName = sample.data!.columns[cIdx] ?? "";
+                    const formatted = formatCellValue(cell, sample.data!.types[cIdx] ?? "VARCHAR", colName, rawValues);
+                    return formatted === null
+                      ? <td key={cIdx} className="bn-null-cell" title="Blank value">—</td>
+                      : <td key={cIdx}>{formatted}</td>;
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : <BeginnerPending error={sample.error} retry={sample.retry} busy="Loading table records…" />}
+    </section>
+  );
 }
 
 function workbookSelection(data: Dataset, datasets: Dataset[]) {
@@ -388,150 +255,426 @@ function workbookSelection(data: Dataset, datasets: Dataset[]) {
       return true;
     })
     .sort((left, right) => (left.workbookSheetIndex ?? Infinity) - (right.workbookSheetIndex ?? Infinity) || left.name.localeCompare(right.name))
-    .map(item => ({
-      label: item.workbookTableName ?? item.sheet!,
-      data: item.id === root.id ? data : item,
-    }));
+    .map(item => {
+      const versions = datasets
+        .filter(d => d.id === item.id || d.rootOriginalId === item.id || d.parentId === item.id)
+        .sort((a, b) => (b.step?.at ?? 0) - (a.step?.at ?? 0));
+      return { label: item.workbookTableName ?? item.sheet!, data: versions[0] ?? item };
+    });
 }
 
-export function BeginnerReports({ data }: { data: Dataset }) {
-  const { datasets, refreshAll } = useDatasets();
-  const analysis = useBeginnerResource(data, readAnalysis);
-  const action = useAction();
+export function BeginnerResultsWorkspace({ data, initialTab = "overview" }: { data: Dataset; initialTab?: ResultsTab }) {
+  const router = useRouter();
+  const { datasets, project, refreshAll } = useDatasets();
+  const [tab, setTab] = useState<ResultsTab>(initialTab);
+  const [from, setFrom] = useState("");
+  const [until, setUntil] = useState("");
+  const [hiddenPlots, setHiddenPlots] = useState<Record<string, boolean>>({});
+  const [plotStyles, setPlotStyles] = useState<Record<string, { kind: string; color: string }>>({});
   const [activeReport, setActiveReport] = useState<string>();
-  const reports = data.reports ?? [];
-  const selected = reports.find(report => report.id === activeReport);
-  const workbook = workbookSelection(data, datasets);
-  const excelBook = workbook.length > 1;
+  const action = useAction();
 
-  async function pdf(report: Report) {
-    const { exportReportPdf } = await import("@/lib/data/pdf");
-    download(await exportReportPdf(data, report), safeName(report.title) + ".pdf");
-    return "PDF downloaded.";
+  const relKey = useMemo(
+    () => (project?.model?.relationships ?? []).map(r => `${r.id}:${r.active}`).join(","),
+    [project?.model?.relationships],
+  );
+  const loadAnalysis = useCallback(
+    (target: Dataset) => computeWorkbookAnalysis(
+      target,
+      datasets,
+      project?.model?.relationships ?? [],
+      beginnerDomains.includes(target.beginnerDomain ?? "") ? target.beginnerDomain : undefined,
+    ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [datasets.length, relKey],
+  );
+  const resource = useBeginnerResource(data, loadAnalysis);
+  const analysis = resource.data;
+
+  const bookLabel = data.workbookName?.replace(/\.[^.]+$/, "") ?? shortDatasetLabel(data);
+  const boards = (analysis?.primary ?? data).boards?.items ?? data.boards?.items ?? [];
+  const reports = (analysis?.primary ?? data).reports ?? data.reports ?? [];
+  const selectedReport = reports.find(r => r.id === activeReport);
+  const workbookSheets = workbookSelection(data, datasets);
+  const multiSheetExcel = workbookSheets.length > 1;
+  const dateField = analysis?.singleTable.semantic.fields.find(f => f.role === "Date and time")?.name;
+  const invalidPeriod = Boolean(from && until && from > until);
+
+  async function handleSaveDashboard() {
+    if (!analysis) return;
+    const targetDs = analysis.primary;
+    const base = buildWorkbookBoard(targetDs, analysis);
+    const widgets = base.widgets
+      .filter(w => !hiddenPlots[w.title])
+      .map(w => {
+        const s = plotStyles[w.title];
+        return s ? { ...w, mapping: { ...w.mapping, kind: s.kind }, ...(s.color ? { color: s.color } : {}) } : w;
+      });
+    const filters: Filter[] = [];
+    if (dateField && from) filters.push({ field: dateField, mode: "from", value: from });
+    if (dateField && until) filters.push({ field: dateField, mode: "until", value: until });
+    const next: Board = { ...base, widgets, filters };
+    await updateBoards(targetDs.id, prev => ({ ...prev, items: [...prev.items, next], active: next.id }));
+    await refreshAll();
+    return "Dashboard saved.";
   }
 
-  return <div className="bn-page">
-    <BeginnerHeader
-      title="Reports"
-      stage="reports"
-      data={data}
-      description="Create a PDF summary or download clean values for spreadsheets."
-    >
-      <Link className="ws-tool" href="/workspace/reports">Open report editor</Link>
-    </BeginnerHeader>
-    {action.feedback}
-    <section className="bn-panel bn-stack">
-      <div><h2>Export results</h2><p className="bn-soft">The PDF uses computed results. CSV exports the active table version.</p>
-        <p className="bn-soft">{excelBook
-          ? `Excel export includes this table plus ${workbook.length - 1} other tables from the workbook. It contains clean column names and values (formulas and original cell styling are not carried over).`
-          : "Excel export contains clean values and column names of the active table (formulas and original cell styling are not carried over)."}</p></div>
-      <div className="bn-actions">
-        <button className="ws-primary" disabled={!analysis.data || action.busy} onClick={() => void action.run("Saving report…", async () => {
-          const report = buildBeginnerReport(data, analysis.data!);
-          await editDataset(data.id, record => ({ reports: [report, ...(record.reports ?? [])] }));
-          setActiveReport(report.id);
-          await refreshAll();
-          return "Report saved.";
-        })}>Create report</button>
-        <button className="ws-tool" disabled={!analysis.data || action.busy}
-          onClick={() => void action.run("Preparing PDF…", () => pdf(selected ?? buildBeginnerReport(data, analysis.data!)))}>Download PDF</button>
-        <button className="ws-tool" disabled={!analysis.data || action.busy}
-          onClick={() => void action.run("Preparing results…", async () => {
-            const { resultCsv } = await import("@/lib/data/export");
-            const result = {
-              columns: ["Metric", "Value", "Basis"],
-              rows: analysis.data!.metrics.map(metric => [metric.title, metric.value, metric.note]),
-            };
-            download(resultCsv(result), safeName(shortDatasetLabel(data)) + "-results.csv");
-            return "Analysis figures downloaded.";
-          })}>Download figures</button>
-        {(["xlsx", "csv"] as const).map(format => <button className="ws-tool" key={format} disabled={action.busy}
-          onClick={() => void action.run("Preparing " + format.toUpperCase() + "…", async () => {
-            if (format === "xlsx" && excelBook) {
-              if (workbook.reduce((sum, sheet) => sum + sheet.data.rowCount * sheet.data.columns.length, 0) > 200000
-                || workbook.some(sheet => sheet.data.rowCount > 1048575 || sheet.data.columns.length > 16384)) {
-                throw new Error("This workbook exceeds the browser’s combined export limit. Open each table and download it as CSV to keep all records.");
-              }
-              const [{ page }, { multiSheetWorkbookExport }] = await Promise.all([import("@/lib/data/engine"), import("@/lib/data/xlsx")]);
-              const sheets = [];
-              for (const sheet of workbook) {
-                const { rows } = await page(sheet.data, { ...rowPage, limit: sheet.data.rowCount });
-                if (rows.length !== sheet.data.rowCount) throw new Error(`The exported row count does not match ${sheet.label}.`);
-                sheets.push({
-                  name: sheet.label, columns: sheet.data.columns.map(column => column.name),
-                  types: sheet.data.columns.map(column => column.type), rows, freezeHeader: true, autoFilter: true,
-                });
-              }
-              download(multiSheetWorkbookExport(sheets), safeName(data.workbookName ?? "Cleanlytics workbook") + "-results.xlsx");
-              return "Excel workbook downloaded.";
-            }
-            if (format === "xlsx" && (data.rowCount > 1048575 || data.columns.length > 16384)) {
-              throw new Error("This table exceeds Excel’s worksheet limit. Download CSV to keep all records and columns.");
-            }
-            const { exportRows } = await import("@/lib/data/export");
-            download(await exportRows(data, format, new AbortController().signal, () => {}), safeName(shortDatasetLabel(data)) + "." + format);
-            return format.toUpperCase() + " downloaded.";
-          })}>Download {format === "xlsx" ? "Excel" : "CSV"}</button>)}
-      </div>
-    </section>
-    {reports.length > 0 && <section className="bn-panel bn-stack">
-      <h2>Saved reports</h2>
-      {reports.map(report => <article key={report.id} className="bn-item bn-line">
-        <div><h3>{report.title}</h3><p className="bn-soft">{report.description || "Saved report"}</p></div>
-        <button className="ws-tool" aria-label={"Download " + report.title} disabled={action.busy} onClick={() => void action.run("Preparing PDF…", () => pdf(report))}>Download PDF</button>
-      </article>)}
-    </section>}
-    {!selected && analysis.data && <Results analysis={analysis.data} />}
-    {selected && <section className="bn-panel bn-stack">
-      <h2>{selected.title}</h2>
-      {selected.sections.map(section => <article className="bn-item" key={section.id}>
-        <h3>{section.title}</h3><p className="bn-soft">{section.text}</p>
-        {section.result && <Chart result={section.result} kind={section.kind} color={section.color} labels={section.labels} />}
-      </article>)}
-    </section>}
-    {!analysis.data && <BeginnerPending error={analysis.error} retry={analysis.retry} busy="Preparing your report…" />}
-  </div>;
+  async function handleDashboardPdf(board: Board) {
+    const targetDs = analysis?.primary ?? data;
+    const [{ executeWidgetQuery }, { exportDashboardPdf }, { getBoardPages, activeBoardPage }] = await Promise.all([
+      import("@/lib/data/dashboard-engine"), import("@/lib/data/dashboard-export"), import("@/lib/data/boards"),
+    ]);
+    const entries = [];
+    for (const pg of getBoardPages(board).filter(i => !i.hidden)) {
+      for (const w of pg.widgets.filter(i => !i.hidden)) {
+        const preChart = analysis?.charts.find(c => c.title === w.title);
+        const preKpi = analysis?.kpis.find(k => k.title === w.title);
+        if (preChart || preKpi) {
+          const result = preChart
+            ? preChart.result
+            : { columns: [preKpi!.title], rows: [[preKpi!.value]] };
+          entries.push([w.id, {
+            result,
+            notes: preChart?.finding ? [preChart.finding] : [],
+            metrics: { queryMs: 0, rowCount: result.rows.length, sampled: false, truncated: false, cached: true, fetchedAt: Date.now() },
+          }] as const);
+        } else {
+          try {
+            entries.push([w.id, await executeWidgetQuery({
+              data: targetDs, datasets, project, widget: w, filters: pg.filters, nestedFilters: pg.nestedFilters, savedQueries: targetDs.queries?.saved ?? [],
+            })] as const);
+          } catch {
+            // Skip widget if its custom single-table binding cannot be re-evaluated standalone
+          }
+        }
+      }
+    }
+    await exportDashboardPdf(board, targetDs, "all", activeBoardPage(board).id, Object.fromEntries(entries), null);
+    return "Dashboard PDF downloaded.";
+  }
+
+  async function handleReportPdf(report: Report) {
+    const targetDs = analysis?.primary ?? data;
+    const { exportReportPdf } = await import("@/lib/data/pdf");
+    download(await exportReportPdf(targetDs, report), `${safeName(report.title)}.pdf`);
+    return "PDF report downloaded.";
+  }
+
+  async function downloadCleanedExcel() {
+    if (multiSheetExcel) {
+      if (workbookSheets.reduce((s, sh) => s + sh.data.rowCount * sh.data.columns.length, 0) > 200000
+        || workbookSheets.some(sh => sh.data.rowCount > 1048575 || sh.data.columns.length > 16384)) {
+        throw new Error("Combined workbook exceeds Excel browser export limit. Download CSV per table instead.");
+      }
+      const [{ multiSheetWorkbookExport }] = await Promise.all([import("@/lib/data/xlsx")]);
+      const sheets = [];
+      for (const sheet of workbookSheets) {
+        const res = await page(sheet.data, { search: "", filters: [], sorting: [], offset: 0, limit: sheet.data.rowCount });
+        sheets.push({
+          name: sheet.label,
+          columns: sheet.data.columns.map(c => c.name),
+          types: sheet.data.columns.map(c => c.type),
+          rows: res.rows,
+          freezeHeader: true,
+          autoFilter: true,
+        });
+      }
+      download(multiSheetWorkbookExport(sheets), `${safeName(bookLabel)}-cleaned.xlsx`);
+      return "Cleaned Excel workbook downloaded.";
+    }
+    const { exportRows } = await import("@/lib/data/export");
+    download(await exportRows(data, "xlsx", new AbortController().signal, () => {}), `${safeName(bookLabel)}-cleaned.xlsx`);
+    return "Excel file downloaded.";
+  }
+
+  return (
+    <div className="bn-page">
+      <BeginnerHeader
+        title="Your Results"
+        stage="results"
+        data={data}
+        description={analysis?.reportingPeriod ? `${bookLabel} · ${analysis.reportingPeriod}` : `${bookLabel} · Computed locally`}
+      >
+        <BeginnerLink to="upload" primary>New Analysis</BeginnerLink>
+        <BeginnerLink to="questions">Ask Questions</BeginnerLink>
+        <Link className="ws-tool" href="/workspace/analytics">Advanced mode</Link>
+      </BeginnerHeader>
+
+      <nav className="bn-result-tabs" role="tablist" aria-label="Results sections">
+        {([
+          ["overview", "Overview"],
+          ["data", "Cleaned Data"],
+          ["dashboard", "Dashboard"],
+          ["report", "Report"],
+        ] as [ResultsTab, string][]).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            className={tab === id ? "bn-result-tab bn-result-tab-active" : "bn-result-tab"}
+            onClick={() => setTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      {action.feedback}
+
+      {!analysis && tab !== "data" && (
+        <BeginnerPending error={resource.error} retry={resource.retry} busy="Calculating results and charts…" />
+      )}
+
+      {tab === "overview" && analysis && (
+        <div className="bn-stack" role="tabpanel">
+          <div className="bn-line">
+            <h2>Insights</h2>
+            <Link className="ws-tool" href={beginnerUrl("fix")}>Review data quality</Link>
+          </div>
+
+          <div className="bn-metrics">
+            {analysis.kpis.map(kpi => (
+              <div className="bn-metric" key={kpi.title}>
+                <span>{kpi.title}</span>
+                <strong title={kpi.value}>{kpi.value}</strong>
+                <small>{kpi.note}</small>
+              </div>
+            ))}
+          </div>
+
+          {analysis.insights.length > 0 && (
+            <section className="bn-panel bn-stack">
+              <h3>Key findings</h3>
+              <ul className="bn-notes">{analysis.insights.map(line => <li key={line}>{line}</li>)}</ul>
+            </section>
+          )}
+
+          {analysis.charts.length > 0 ? (
+            <div className="bn-plots">
+              {analysis.charts.map(chart => (
+                <ChartCard key={chart.title} data={analysis.primary} chart={chart} />
+              ))}
+            </div>
+          ) : (
+            <p className="bn-message">No automatic chart matched cleanly. Inspect rows in Cleaned Data or open Advanced Analytics.</p>
+          )}
+
+          {(analysis.limitations.length > 0 || analysis.definitions.length > 0) && (
+            <details className="bn-panel">
+              <summary>How figures were calculated & limitations</summary>
+              <div className="bn-stack" style={{ marginTop: "var(--space-2)" }}>
+                {analysis.limitations.length > 0 && (
+                  <ul className="bn-notes">{analysis.limitations.map(l => <li key={l}>{l}</li>)}</ul>
+                )}
+                {analysis.definitions.length > 0 && (
+                  <ul className="bn-notes">
+                    {analysis.definitions.map(d => <li key={d.term}><strong>{d.term}:</strong> {d.meaning}</li>)}
+                  </ul>
+                )}
+                <p className="bn-soft">Detected subject area: {analysis.singleTable.semantic.domain} ({analysis.singleTable.semantic.confidence}).</p>
+                <div className="bn-preview">
+                  <ResultTable nullLabel="—" result={{
+                    columns: ["Field", "Likely role", "Basis"],
+                    rows: analysis.singleTable.semantic.fields.map(f => [f.name, f.role, `${f.confidence} · ${f.evidence}`]),
+                  }} />
+                </div>
+              </div>
+            </details>
+          )}
+        </div>
+      )}
+
+      {tab === "data" && <CleanedDataTab data={data} />}
+
+      {tab === "dashboard" && analysis && (
+        <div className="bn-stack" role="tabpanel">
+          <section className="bn-panel bn-line">
+            <div>
+              <h2>Executive Dashboard</h2>
+              <p className="bn-soft">Save this dashboard to your project or customize visual styles below.</p>
+            </div>
+            <div className="bn-actions">
+              <button className="ws-primary" disabled={action.busy || invalidPeriod} onClick={() => void action.run("Saving dashboard…", handleSaveDashboard)}>Create dashboard</button>
+              <button className="ws-tool" disabled={action.busy} onClick={() => void action.run("Preparing PDF…", () => handleDashboardPdf(boards[0] ?? buildWorkbookBoard(analysis.primary, analysis)))}>Download summary PDF</button>
+            </div>
+          </section>
+
+          {dateField && (
+            <details className="bn-panel">
+              <summary>Filter saved dashboard period</summary>
+              <div className="bn-inline-form">
+                <label>From <input type="date" value={from} max={until || undefined} onChange={e => setFrom(e.target.value)} /></label>
+                <label>Through <input type="date" value={until} min={from || undefined} onChange={e => setUntil(e.target.value)} /></label>
+              </div>
+              {invalidPeriod && <p role="alert">Start date must be on or before end date.</p>}
+            </details>
+          )}
+
+          {boards.length > 0 && (
+            <section className="bn-panel bn-stack">
+              <h3>Saved dashboards</h3>
+              {boards.map(board => (
+                <article className="bn-item bn-line" key={board.id}>
+                  <div><strong>{board.name}</strong><p className="bn-soft">{board.widgets.length} widgets</p></div>
+                  <div className="bn-actions">
+                    <button className="ws-tool" onClick={() => void action.run("Opening dashboard…", async () => {
+                      await updateBoards(analysis.primary.id, prev => ({ ...prev, active: board.id }));
+                      router.push("/workspace/dashboard-builder");
+                    })}>Open in builder</button>
+                    <button className="ws-tool" disabled={action.busy} onClick={() => void action.run("Preparing PDF…", () => handleDashboardPdf(board))}>Download PDF</button>
+                  </div>
+                </article>
+              ))}
+            </section>
+          )}
+
+          <div className="bn-metrics">
+            {analysis.kpis.map(k => (
+              <div className="bn-metric" key={k.title}><span>{k.title}</span><strong>{k.value}</strong><small>{k.note}</small></div>
+            ))}
+          </div>
+
+          <div className="bn-plots">
+            {analysis.charts.map(chart => (
+              <ChartCard
+                key={chart.title}
+                data={analysis.primary}
+                chart={chart}
+                customizable
+                hidden={Boolean(hiddenPlots[chart.title])}
+                onToggleHide={() => setHiddenPlots(p => ({ ...p, [chart.title]: !p[chart.title] }))}
+                onStyleChange={(kind, color) => setPlotStyles(p => ({ ...p, [chart.title]: { kind, color } }))}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {tab === "report" && analysis && (
+        <div className="bn-stack" role="tabpanel">
+          <section className="bn-panel bn-stack">
+            <div>
+              <h2>Summary Report & Exports</h2>
+              <p className="bn-soft">
+                {multiSheetExcel
+                  ? `Excel workbook export includes ${workbookSheets.length} sheets from your latest versions with clean values and headers (formulas and cell formatting are not carried over).`
+                  : "Excel export includes clean values and column headers (formulas and cell styling are not carried over)."}
+              </p>
+            </div>
+            <div className="bn-actions">
+              <button className="ws-primary" disabled={action.busy} onClick={() => void action.run("Saving report…", async () => {
+                const rep = buildWorkbookReport(analysis.primary, analysis);
+                await editDataset(analysis.primary.id, rec => ({ reports: [rep, ...(rec.reports ?? [])] }));
+                setActiveReport(rep.id);
+                await refreshAll();
+                return "Report saved.";
+              })}>Create report</button>
+              <button className="ws-tool" disabled={action.busy} onClick={() => void action.run("Preparing PDF…", () => handleReportPdf(selectedReport ?? buildWorkbookReport(analysis.primary, analysis)))}>Download PDF</button>
+              <button className="ws-tool" disabled={action.busy} onClick={() => void action.run("Preparing Excel…", downloadCleanedExcel)}>Download Excel</button>
+              <button className="ws-tool" disabled={action.busy} onClick={() => void action.run("Preparing CSV…", async () => {
+                const { resultCsv } = await import("@/lib/data/export");
+                download(resultCsv({ columns: ["Metric", "Value", "Basis"], rows: analysis.kpis.map(k => [k.title, k.value, k.note]) }), `${safeName(bookLabel)}-figures.csv`);
+                return "Analysis figures downloaded.";
+              })}>Download figures (CSV)</button>
+              <Link className="ws-tool" href="/workspace/reports">Open report editor</Link>
+            </div>
+          </section>
+
+          {reports.length > 0 && (
+            <section className="bn-panel bn-stack">
+              <h3>Saved reports</h3>
+              {reports.map(r => (
+                <article key={r.id} className="bn-item bn-line">
+                  <div><strong>{r.title}</strong><p className="bn-soft">{r.description || "Saved summary report"}</p></div>
+                  <button className="ws-tool" onClick={() => void action.run("Preparing PDF…", () => handleReportPdf(r))}>Download PDF</button>
+                </article>
+              ))}
+            </section>
+          )}
+
+          <section className="bn-panel bn-stack">
+            <h3>Key business figures</h3>
+            <div className="bn-preview">
+              <ResultTable nullLabel="—" result={{ columns: ["Metric", "Value", "Basis"], rows: analysis.kpis.map(k => [k.title, k.value, k.note]) }} />
+            </div>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function BeginnerInsights({ data }: { data: Dataset }) {
+  return <BeginnerResultsWorkspace data={data} initialTab="overview" />;
+}
+export function BeginnerDashboards({ data }: { data: Dataset }) {
+  return <BeginnerResultsWorkspace data={data} initialTab="dashboard" />;
+}
+export function BeginnerReports({ data }: { data: Dataset }) {
+  return <BeginnerResultsWorkspace data={data} initialTab="report" />;
 }
 
 export function BeginnerQuestions({ data }: { data: Dataset }) {
-  const { refreshAll } = useDatasets();
+  const { datasets, project, refreshAll } = useDatasets();
   const action = useAction();
   const [question, setQuestion] = useState("");
-  const analysis = useBeginnerResource(data, readAnalysis);
-  const suggestions = ["How many records are there?", "What should I check?", "Which charts make sense?"];
+  const relKey = useMemo(
+    () => (project?.model?.relationships ?? []).map(r => `${r.id}:${r.active}`).join(","),
+    [project?.model?.relationships],
+  );
+  const loadQContext = useCallback(
+    async (d: Dataset) => {
+      const [single, book] = await Promise.all([
+        analyzeBeginner(d, beginnerDomains.includes(d.beginnerDomain ?? "") ? d.beginnerDomain : undefined),
+        computeWorkbookAnalysis(d, datasets, project?.model?.relationships ?? []),
+      ]);
+      return { single, book };
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [datasets.length, relKey],
+  );
+  const ctx = useBeginnerResource(data, loadQContext);
+  const suggestions = ["Summarize key results", "How many records are there?", "What should I check?"];
 
   function ask(text: string) {
     const clean = text.trim();
     if (!clean || action.busy) return;
     void action.run("Checking your data…", async () => {
       const prompt = words(clean);
+      const book = ctx.data?.book ?? await computeWorkbookAnalysis(data, datasets, project?.model?.relationships ?? []);
+      const single = ctx.data?.single ?? book.singleTable;
       let answer: string;
       let related: Awaited<ReturnType<typeof import("@/lib/data/beginner-question").analyticalAnswer>>;
+
       if (/\b(missing|quality|check|duplicate|issues|fix|problem|clean)\b/.test(prompt)) {
         const quality = await checkQuality(data);
         answer = quality.items.length
-          ? `The quality check flagged ${quality.items.length} items: ${quality.items.slice(0, 3).map(item => item.title).join(". ")}. Review them in Fix Problems.`
-          : "The automated quality checks did not flag anything in this version.";
-      } else if (!/\bmonth\b/.test(prompt) && /\b(how many|count|number of|size)\b.*\b(rows|records)\b/.test(prompt)) {
-        answer = `The selected version has ${data.rowCount.toLocaleString()} records.`;
-      } else if (/\b(columns|fields)\b/.test(prompt)) {
-        answer = `This version contains ${data.columns.length} fields: ${data.columns.slice(0, 12).map(column => column.name).join(", ")}${data.columns.length > 12 ? ", and others." : "."}`;
+          ? `The quality check flagged ${quality.items.length} items: ${quality.items.slice(0, 3).map(i => i.title).join(". ")}.`
+          : "No issues were flagged in the current table version.";
+      } else if (!/\bmonth\b/.test(prompt) && /\b(how many|count|number of|size)\b.*\b(rows|records|orders)\b/.test(prompt)) {
+        answer = `The selected table has ${data.rowCount.toLocaleString()} records.`;
+      } else if (/\b(net sales|gross profit|operating expenses|operating result|units sold)\b/.test(prompt)) {
+        const matched = book.kpis.filter(k => prompt.includes(words(k.title)));
+        answer = matched.length
+          ? matched.map(m => `${m.title} is ${m.value} (${m.note})`).join(". ") + "."
+          : book.kpis.map(m => `${m.title}: ${m.value}`).join(" · ") + ".";
       } else {
-        const available = analysis.data ?? await readAnalysis(data);
         const { analyticalAnswer } = await import("@/lib/data/beginner-question");
-        related = await analyticalAnswer(data, prompt, available);
+        related = await analyticalAnswer(data, prompt, single);
         if (related) {
           answer = related.answer;
-        } else if (/\b(summary|summarize|overview|key figures|explain.*dashboard)\b/.test(prompt)) {
-          answer = available.metrics.map(metric => `${metric.title} ${number(metric.value)} (${metric.note})`).join(". ") + ".";
+        } else if (/\b(summary|summarize|overview|key figures|key results)\b/.test(prompt)) {
+          answer = book.kpis.map(m => `${m.title}: ${m.value}`).join(" · ") + ".";
         } else if (/\b(chart|charts|trend|visualize|visualise|plot)\b/.test(prompt)) {
-          answer = available.plots.length
-            ? `These charts fit the observed values: ${available.plots.map(plot => plot.title).join(", ")}. Open Insights for the chart data.`
-            : "No automatic chart is available here. Choose fields in Advanced Analytics for a custom view.";
+          answer = book.charts.length
+            ? `Available charts: ${book.charts.map(c => c.title).join(", ")}.`
+            : "Open Overview in Results for charts fitting this table.";
         } else {
-          answer = "Try asking for the record count, an average or group breakdown, a quality check, or chart ideas. For custom SQL, open Smart Assistant.";
+          answer = "Ask about net sales, gross profit, operating expenses, record counts, averages, or data quality.";
         }
       }
+
       await editDataset(data.id, current => ({
         beginnerQuestions: [...(current.beginnerQuestions ?? []), { ...related, question: clean, answer: answer.slice(0, 10000) }].slice(-30),
       }));
@@ -540,30 +683,42 @@ export function BeginnerQuestions({ data }: { data: Dataset }) {
     });
   }
 
-  return <div className="bn-page">
-    <BeginnerHeader
-      title="Ask Questions"
-      stage="questions"
-      data={data}
-      description={`Ask about ${shortDatasetLabel(data)}. Answers come locally from the active version.`}
-    >
-      <Link className="ws-tool" href="/workspace/smart-assistant">Open Smart Assistant</Link>
-    </BeginnerHeader>
-    <section className="bn-panel bn-stack">
-      <div className="bn-actions">{suggestions.map(prompt => <button className="ws-tool" key={prompt} disabled={action.busy} onClick={() => ask(prompt)}>{prompt}</button>)}</div>
-      <div className="bn-stack" aria-live="polite">
-        {(data.beginnerQuestions ?? []).map((turn, index) => <article key={index} className="bn-item">
-          <h3>{turn.question}</h3><p>{turn.answer}</p>
-          {turn.result && turn.chart && <><Chart result={turn.result} kind={turn.chart} smoothLines={false} />
-            <details><summary>Show answer values</summary><div className="bn-preview"><ResultTable result={turn.result} /></div></details></>}
-        </article>)}
+  return (
+    <div className="bn-page">
+      <BeginnerHeader
+        title="Ask Questions"
+        data={data}
+        description={`Ask in plain language about ${shortDatasetLabel(data)}. Answers come locally from your data.`}
+      >
+        <Link className="ws-tool" href="/workspace/smart-assistant">Advanced Assistant</Link>
+      </BeginnerHeader>
+      <section className="bn-panel bn-stack">
+        <div className="bn-actions">
+          {suggestions.map(s => <button className="ws-tool" key={s} disabled={action.busy} onClick={() => ask(s)}>{s}</button>)}
+        </div>
+        <div className="bn-stack" aria-live="polite">
+          {(data.beginnerQuestions ?? []).map((turn, idx) => (
+            <article key={idx} className="bn-item">
+              <h3>{turn.question}</h3>
+              <p>{turn.answer}</p>
+              {turn.result && turn.chart && (
+                <>
+                  <Chart result={turn.result} kind={turn.chart} smoothLines={false} />
+                  <details><summary>Show values</summary><div className="bn-preview"><ResultTable result={turn.result} nullLabel="—" /></div></details>
+                </>
+              )}
+            </article>
+          ))}
+        </div>
+        <form className="bn-inline-form" onSubmit={e => { e.preventDefault(); ask(question); }}>
+          <label>Question <input value={question} maxLength={1000} onChange={e => setQuestion(e.target.value)} placeholder="What is Net sales or average salary?" /></label>
+          <button className="ws-primary" disabled={action.busy || !question.trim()}>Ask</button>
+        </form>
+        {action.feedback}
+      </section>
+      <div className="bn-actions">
+        <BeginnerLink to="insights">Back to Results</BeginnerLink>
       </div>
-      <form className="bn-inline-form" onSubmit={event => { event.preventDefault(); ask(question); }}>
-        <label>Question <input value={question} maxLength={1000} onChange={event => setQuestion(event.target.value)} placeholder="Summarize my data" /></label>
-        <button className="ws-primary" disabled={action.busy || !question.trim()}>Ask</button>
-      </form>
-      {action.feedback}
-    </section>
-    <div className="bn-actions"><BeginnerLink to="insights">Open insights</BeginnerLink><BeginnerLink to="fix">Review quality</BeginnerLink><Link className="ws-tool" href={beginnerUrl("data")}>See records</Link></div>
-  </div>;
+    </div>
+  );
 }

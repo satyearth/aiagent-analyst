@@ -153,7 +153,7 @@ export function BeginnerQuality({ data }: { data: Dataset }) {
   return <div className="bn-page">
     <BeginnerHeader
       title="Fix Problems"
-      stage="fix"
+      stage="review"
       data={data}
       description="Review data issues grouped in plain language. Nothing is modified until you confirm."
     >

@@ -1119,3 +1119,28 @@ html:has(.ws) { scroll-padding-top: calc(var(--workspace-sticky-offset, 60px) + 
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
 }
 .ws-action-menu-list button { justify-content: flex-start; text-align: start; width: 100%; }
+
+
+.bn-result-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 2px;
+}
+.bn-result-tab {
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-bottom: 2px solid transparent;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: transparent;
+  color: var(--soft);
+  font-weight: 500;
+  cursor: pointer;
+}
+.bn-result-tab:hover { color: var(--text); background: var(--surface-alt); }
+.bn-result-tab-active {
+  color: var(--text);
+  border-bottom-color: var(--focus);
+  font-weight: 600;
+}
