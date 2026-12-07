@@ -70,6 +70,38 @@ export async function analyticalAnswer(data: Dataset, prompt: string, analysis: 
     return { answer: leader + " at " + format(rows[0][1]) + " for " + metric.title + ".", chart: "bar", result: { ...result, rows: rows.slice(0, 12) } };
   }
 
+  if (/\b(best|top|highest|lowest|performed|most)\b/.test(prompt) || /\bby\s+[a-z0-9 ]+/.test(prompt)) {
+    const categories = analysis.semantic.fields.filter(field => field.chartable && field.subtype === "category" && !numeric(field.type));
+    const matchedCat = categories.find(cat => (" " + prompt + " ").includes(" " + words(cat.name) + " "));
+    if (matchedCat) {
+      const wantAvg = /\b(average|mean|salary|wage|rate|pay)\b/.test(prompt) || fieldNames.some(f => f.subtype === "compensation");
+      const measureField = fieldNames.length === 1
+        ? fieldNames[0]
+        : (analysis.semantic.fields.find(f => f.subtype === "compensation" && numeric(f.type))
+          ?? analysis.semantic.fields.find(f => f.additive && numeric(f.type)));
+      const aggregation = measureField ? (wantAvg || !measureField.additive ? "avg" : "sum") : "count";
+      const metricTitle = measureField
+        ? (aggregation === "avg" ? `Average ${measureField.name}` : `Total ${measureField.name}`)
+        : "Records";
+      const result = await aggregate(data, {
+        kind: "bar",
+        dimension: matchedCat.name,
+        measure: measureField?.name ?? first,
+        second: first,
+        aggregation,
+        sort: /\blowest\b/.test(prompt) ? "ascending" : "descending",
+      }, []);
+      const rows = result.rows.filter(row => row[0] && row[1] != null);
+      if (rows.length && rows[0][1] != null) {
+        return {
+          answer: `${metricTitle} by ${matchedCat.name}: ${rows[0][0]} leads at ${format(rows[0][1])}.`,
+          chart: "bar",
+          result: { ...result, rows: rows.slice(0, 15) },
+        };
+      }
+    }
+  }
+
   const statistic = prompt.match(/\b(average|mean|minimum|maximum|median)\b/)?.[0];
   if (statistic && fieldNames.length === 1) {
     const field = fieldNames[0].name;

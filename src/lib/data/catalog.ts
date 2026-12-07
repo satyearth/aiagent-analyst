@@ -36,6 +36,19 @@ export interface Dataset {
   workbookName?: string;
   workbookHeaderRow?: number;
   workbookSheetIndex?: number;
+  workbookRange?: string;
+  workbookTableName?: string;
+  workbookTableRole?: import("./workbook-structure").DetectedRegionRole;
+  workbookSummaryNote?: string;
+  workbookImportOptions?: {
+    headerRow?: number;
+    startRow?: number;
+    maxRows?: number;
+    colStart?: number;
+    colEnd?: number;
+    headerOverride?: string[];
+    excludeRows?: number[];
+  };
   beginnerGoal?: import("./beginner-semantics").BeginnerGoal;
   beginnerDomain?: string;
   beginnerImportKey?: string;
@@ -83,6 +96,7 @@ export interface BeginnerUploadDraft {
   files: { id: string; file: File }[];
   headers: Record<string, number>;
   excluded: string[];
+  included?: string[];
   goal: import("./beginner-semantics").BeginnerGoal;
 }
 interface Catalog extends DBSchema {

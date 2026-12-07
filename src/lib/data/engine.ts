@@ -24,6 +24,8 @@ export interface ImportOptions {
   maxRows?: number;
   colStart?: number;
   colEnd?: number;
+  headerOverride?: string[];
+  excludeRows?: number[];
   jsonArrayMode?: "stringify" | "expand";
 }
 
@@ -114,7 +116,7 @@ export async function workbook(file: Blob, ext = "xlsx"): Promise<WorkbookSheet[
   }
   if (ext === "pdf") return parsePdfTables(file);
   const { default: read } = await import("read-excel-file/browser");
-  return read(await file.arrayBuffer());
+  return read(await file.arrayBuffer(), { trim: false });
 }
 
 function sliceSheetRows(rows: WorkbookSheet["data"], options?: ImportOptions) {
@@ -122,14 +124,25 @@ function sliceSheetRows(rows: WorkbookSheet["data"], options?: ImportOptions) {
   const startIdx = options?.startRow ? Math.max(0, options.startRow - 1) : headerIdx + 1;
   const colFrom = Math.max(0, (options?.colStart ?? 1) - 1);
   const colTo = options?.colEnd ? Math.max(colFrom + 1, options.colEnd) : undefined;
+  const excluded = options?.excludeRows?.length ? new Set(options.excludeRows) : undefined;
   const clip = (row: WorkbookSheet["data"][number]) => row.slice(colFrom, colTo);
 
   const rawHeader = headerIdx >= 0 ? clip(rows[headerIdx] ?? []) : [];
-  const dataRows = rows.slice(startIdx, options?.maxRows ? startIdx + options.maxRows : undefined).map(clip);
-  const width = dataRows.reduce((max, row) => Math.max(max, row.length), rawHeader.length);
+  const endIdx = options?.maxRows ? Math.min(rows.length, startIdx + options.maxRows) : rows.length;
+  const dataRows: WorkbookSheet["data"] = [];
+  for (let r = startIdx; r < endIdx; r++) {
+    if (excluded?.has(r + 1)) continue;
+    dataRows.push(clip(rows[r] ?? []));
+  }
+  const width = Math.max(
+    options?.headerOverride?.length ?? 0,
+    dataRows.reduce((max, row) => Math.max(max, row.length), rawHeader.length),
+  );
   if (!width) throw new Error("The selected range is empty.");
 
   const header = dedupeHeaders(Array.from({ length: width }, (_, i) => {
+    const custom = options?.headerOverride?.[i];
+    if (custom && custom.trim()) return custom.trim();
     const val = rawHeader[i];
     return val == null ? "" : String(val);
   }));
@@ -150,7 +163,8 @@ function normalizeDelimited(rawBytes: Uint8Array, ext: string, options?: ImportO
   // Fast-path clean UTF-8 CSV without custom overrides or duplicate/missing headers
   const defaultCsv = ext === "csv" && decoded.encoding === "utf-8" && delim === "," && !meta.duplicateHeaders &&
     (options?.headerRow === 1 || meta.hasHeader) &&
-    (options?.headerRow === undefined || options.headerRow === 1) && !options?.startRow && !options?.maxRows;
+    (options?.headerRow === undefined || options.headerRow === 1) && !options?.startRow && !options?.maxRows
+    && !options?.colStart && !options?.colEnd && !options?.excludeRows?.length && !options?.headerOverride?.length;
   if (defaultCsv) {
     return { bytes: rawBytes, format: "csv" as const, detected: { encoding: decoded.encoding, delimiter: ",", hasHeader: true } };
   }
@@ -339,8 +353,13 @@ export async function ensureTable(data: Dataset) {
       const conn=await (await database()).connect();
       try{await conn.query("DROP TABLE IF EXISTS "+table(data.id));}finally{await conn.close();}
     }
-    await materialize(data,await original(data),undefined,
-      data.workbookHeaderRow === undefined ? undefined : { headerRow: data.workbookHeaderRow });
+    await materialize(
+      data,
+      await original(data),
+      undefined,
+      data.workbookImportOptions
+        ?? (data.workbookHeaderRow === undefined ? undefined : { headerRow: data.workbookHeaderRow }),
+    );
   })();
   loaded.set(data.id,job);loadedVersion.set(data.id,key);
   try{await job;}catch(e){if(loaded.get(data.id)===job){loaded.delete(data.id);loadedVersion.delete(data.id);}throw e;}

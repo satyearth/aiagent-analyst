@@ -1,113 +1,362 @@
-import { discard, inspect, page, workbook } from "./engine";
-import { extractZipDatasetFiles, validateFileHeader, type WorkbookSheet } from "./import-parsers";
-import type { Dataset } from "./catalog";
 import type { Result } from "./analytics";
+import type { Dataset } from "./catalog";
+import { discard, inspectWithMeta, page, workbook, type ImportOptions } from "./engine";
+import { decodeBytes, detectDelimitedMeta, splitDelimitedLine, type WorkbookSheet } from "./import-parsers";
+import {
+  detectWorksheetStructure,
+  type DetectedRegion,
+  type DetectedRegionRole,
+} from "./workbook-structure";
 
 export const beginnerAccept = ".csv,.tsv,.txt,.xlsx,.ods,.json,.jsonl,.ndjson,.parquet,.xml,.pdf,.zip";
 
 export interface UploadTable {
   key: string;
+  title: string;
   file: File;
   sheet?: WorkbookSheet;
-  title: string;
+  sheetIndex: number;
   data?: Dataset;
   preview?: Result;
   headerRow?: number;
-  sheetIndex?: number;
+  autoHeaderRow?: number;
   headerNote?: string;
   error?: string;
-  blanks?: number;
-  duplicateHeaders?: number;
-  blankColumns?: number;
+  blanks: number;
+  blankColumns: number;
+  duplicateHeaders: number;
+  workbookName?: string;
+  tableName?: string;
+  tableRole?: DetectedRegionRole;
+  range?: string;
+  colStart?: number;
+  colEnd?: number;
+  dataStartRow?: number;
+  dataEndRow?: number;
+  excludeRows?: number[];
+  headerRows?: number[];
+  headerOverride?: string[];
+  summaryNote?: string;
+  regionReason?: string;
+  ambiguous?: boolean;
+  ambiguityReason?: string;
+  defaultSelected: boolean;
 }
 
-function filled(cell: unknown) {
-  return cell != null && String(cell).trim() !== "";
-}
+const cellText = (v: unknown) => {
+  if (v === null || v === undefined) return "";
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? "" : v.toISOString().slice(0, 10);
+  return String(v).trim();
+};
 
-function fieldName(cell: unknown) {
-  return typeof cell === "string" && /[\p{L}]/u.test(cell) && /^[\p{L}][\p{L}\p{N} _%#()./-]{0,63}$/u.test(cell)
-    && !/^(true|false|null|n\/a)$/i.test(cell);
-}
+function regionImportOptions(item: UploadTable, headerOverrideRow?: number): ImportOptions | undefined {
+  const effectiveHeader = headerOverrideRow !== undefined ? headerOverrideRow : item.headerRow;
+  if (
+    effectiveHeader === undefined
+    && !item.colStart
+    && !item.colEnd
+    && !item.excludeRows?.length
+    && !item.headerOverride?.length
+  ) {
+    return undefined;
+  }
 
-export function workbookLayout(rows: WorkbookSheet["data"]) {
-  const samples = rows.slice(0, 36).map((row, index) => ({ row, index, values: row.filter(filled) })).filter(item => item.values.length);
-  if (!samples.length && !rows.some(row => row.some(filled))) return { empty: true, row: 0, note: "Empty worksheet" };
-  const first = samples[0];
-  const candidate = samples.slice(0, 12).find((item, index) => {
-    if (item.index > 19 || item.values.length < 2 || !item.values.every(fieldName)) return false;
-    if (samples.slice(0, index).some(prior => prior.values.length >= item.values.length)) return false;
-    const followers = samples.slice(index + 1, index + 5);
-    const knownLabels = item.values.filter(cell => /\b(id|code|name|date|time|category|status|region|product|customer|price|amount|quantity|revenue|cost|email|city|country)\b/i.test(String(cell).replaceAll("_", " ")));
-    return followers.length >= 1 && followers.every(follower => follower.values.length <= item.values.length)
-      && (knownLabels.length >= 2 || followers.some(follower => follower.values.length >= 2 && follower.values.some(cell => !fieldName(cell))));
-  });
-  if (candidate) return { empty: false, row: candidate.index + 1, note: "Header detected from labels above data rows." };
+  const manualOverride = headerOverrideRow !== undefined && headerOverrideRow !== item.autoHeaderRow;
+  const headerRow = effectiveHeader ?? 1;
+  const startRow = manualOverride
+    ? (headerRow === 0 ? 1 : headerRow + 1)
+    : (item.dataStartRow ?? (headerRow === 0 ? 1 : headerRow + 1));
+  const maxRows = item.dataEndRow && item.dataEndRow >= startRow
+    ? item.dataEndRow - startRow + 1
+    : undefined;
+
   return {
-    empty: false,
-    row: 0,
-    note: first?.values.every(fieldName)
-      ? "Header is uncertain. Keeping every row until you confirm a header."
-      : "No reliable header found. Keeping every row.",
+    headerRow,
+    ...(item.colStart || item.colEnd || item.dataEndRow || item.excludeRows?.length ? {
+      startRow,
+      maxRows,
+      colStart: item.colStart,
+      colEnd: item.colEnd,
+      excludeRows: item.excludeRows?.length ? item.excludeRows : undefined,
+      headerOverride: !manualOverride && item.headerOverride?.length ? item.headerOverride : undefined,
+    } : {}),
   };
 }
 
-export async function inspectUploadTable(item: UploadTable, row?: number): Promise<UploadTable> {
-  let data: Dataset | undefined;
+export function workbookLayout(rows: WorkbookSheet["data"]) {
+  const structure = detectWorksheetStructure("Sheet", rows);
+  const primary = structure.regions.find(r => r.role === "primary") ?? structure.regions[0];
+  if (!primary) return { row: 0, message: "No usable rows detected.", blanks: 0, blankColumns: 0, duplicateHeaders: 0 };
+
+  let duplicateHeaders = 0;
+  const seen = new Set<string>();
+  for (const h of primary.headers) {
+    const key = h.toLowerCase();
+    if (seen.has(key)) duplicateHeaders++;
+    seen.add(key);
+  }
+  const blankColumns = 0;
+  const headerNote = primary.headerRows.length > 1
+    ? `Combined multi-row header detected (rows ${primary.headerRows.join("–")}).`
+    : primary.headerRow > 0
+      ? "Header detected."
+      : "No reliable header found. Keeping every row.";
+
+  return {
+    row: primary.headerRow,
+    message: headerNote,
+    blanks: primary.internalBlankRows,
+    blankColumns,
+    duplicateHeaders,
+    structure,
+    primary,
+  };
+}
+
+export async function inspectUploadTable(item: UploadTable, manualHeader?: number): Promise<UploadTable> {
+  const options = regionImportOptions(item, manualHeader);
+  const effectiveHeader = manualHeader !== undefined ? manualHeader : item.headerRow;
+  let inspected: Dataset | undefined;
   try {
-    data = await inspect(item.file, item.sheet, row === undefined ? undefined : { headerRow: row });
-    if (item.sheet) {
-      data = { ...data, name: item.title, workbookHeaderRow: row, workbookSheetIndex: item.sheetIndex };
-    }
-    const sample = await page(data, { search: "", filters: [], sorting: [], offset: 0, limit: 5 });
-    const columns = data.columns.map(column => column.name);
-    return { ...item, headerRow: row, error: undefined, data, preview: { columns, rows: sample.rows } };
-  } catch (error) {
-    if (data) await discard(data.id).catch(() => {});
-    return { ...item, headerRow: row, data: undefined, preview: undefined, error: error instanceof Error ? error.message : String(error) };
+    const res = await inspectWithMeta(item.file, item.sheet, options);
+    inspected = res.dataset;
+    const samplePage = await page(inspected, { search: "", filters: [], sorting: [], offset: 0, limit: 6 });
+    const sample: Result = { columns: inspected.columns.map(c => c.name), rows: samplePage.rows };
+    const shortTable = item.tableName ?? item.sheet?.sheet ?? item.file.name.replace(/\.[^.]+$/, "");
+    const displayName = item.sheet
+      ? (item.range && item.tableRole !== "primary" && !shortTable.startsWith(item.sheet.sheet)
+        ? `${item.file.name} · ${item.sheet.sheet} (${shortTable})`
+        : item.tableName && item.tableName !== item.sheet.sheet
+          ? `${item.file.name} · ${item.tableName}`
+          : `${item.file.name} · ${item.sheet.sheet}`)
+      : item.file.name;
+
+    const dataset: Dataset = {
+      ...inspected,
+      name: displayName,
+      workbookName: item.workbookName ?? (item.sheet ? item.file.name : undefined),
+      workbookHeaderRow: effectiveHeader,
+      workbookSheetIndex: item.sheet ? item.sheetIndex : undefined,
+      workbookRange: item.range,
+      workbookTableName: shortTable,
+      workbookTableRole: item.tableRole,
+      workbookSummaryNote: item.summaryNote,
+      workbookImportOptions: options ? {
+        headerRow: options.headerRow,
+        startRow: options.startRow,
+        maxRows: options.maxRows,
+        colStart: options.colStart,
+        colEnd: options.colEnd,
+        headerOverride: options.headerOverride,
+        excludeRows: options.excludeRows,
+      } : undefined,
+    };
+
+    const headerNote = item.headerNote && manualHeader === undefined
+      ? item.headerNote
+      : manualHeader !== undefined
+        ? "Header set by you."
+        : effectiveHeader === 0
+          ? "Using automatic column names."
+          : "Header detected.";
+
+    return {
+      ...item,
+      data: dataset,
+      preview: sample,
+      headerRow: effectiveHeader,
+      headerNote,
+      error: undefined,
+    };
+  } catch (failure) {
+    if (inspected) void discard(inspected.id).catch(() => {});
+    return {
+      ...item,
+      data: undefined,
+      preview: undefined,
+      headerRow: effectiveHeader,
+      error: failure instanceof Error ? failure.message : String(failure),
+    };
   }
 }
 
-async function inspectFile(file: File): Promise<UploadTable[]> {
-  const ext = file.name.split(".").at(-1)?.toLowerCase() ?? "";
-  const base = { key: crypto.randomUUID(), file, title: file.name };
-  try {
-    if (ext === "zip") {
-      const entries = await extractZipDatasetFiles(file);
-      return (await Promise.all(entries.map(inspectFile))).flat();
-    }
-    if (!["xlsx", "ods", "xml", "pdf"].includes(ext)) return [await inspectUploadTable(base)];
-    await validateFileHeader(file, ext);
-    const sheets = await workbook(file, ext);
-    if (!sheets.length) throw new Error("No readable tables were found.");
-    const tables: UploadTable[] = [];
-    for (const [sheetIndex, sheet] of sheets.entries()) {
-      const layout = workbookLayout(sheet.data);
-      const title = file.name + " · " + sheet.sheet;
-      const labels = layout.row > 0 ? sheet.data[layout.row - 1].filter(filled).map(cell => String(cell).trim().toLowerCase()) : [];
-      const occupied = new Set<number>();
-      let width = 0;
-      const dataRows = sheet.data.slice(layout.row);
-      for (const row of dataRows) {
-        width = Math.max(width, row.length);
-        row.forEach((cell, index) => { if (filled(cell)) occupied.add(index); });
-      }
-      const item = {
-        ...base, key: crypto.randomUUID(), title, sheet, sheetIndex, headerNote: layout.note,
-        blanks: dataRows.filter(row => !row.some(filled)).length,
-        duplicateHeaders: labels.length - new Set(labels).size,
-        blankColumns: width - occupied.size,
-      };
-      tables.push(layout.empty ? { ...item, error: "Empty worksheet" } : await inspectUploadTable(item, layout.row));
-    }
-    return tables;
-  } catch (error) {
-    return [{ ...base, error: error instanceof Error ? error.message : String(error) }];
+function buildRegionItem(
+  file: File,
+  key: string,
+  sheet: WorkbookSheet | undefined,
+  sheetIndex: number,
+  region: DetectedRegion,
+  totalUsable: number,
+  ambiguous: boolean,
+  ambiguityReason?: string,
+): UploadTable {
+  const shortTable = totalUsable > 1 && region.role !== "primary"
+    ? `${sheet?.sheet ?? file.name} · ${region.role === "exercise" ? "Helper / exercise" : region.role === "note" ? "Notes" : region.range}`
+    : (sheet?.sheet ?? file.name.replace(/\.[^.]+$/, ""));
+  const title = sheet
+    ? (totalUsable > 1 && region.role !== "primary" ? `${file.name} · ${shortTable}` : `${file.name} · ${sheet.sheet}`)
+    : file.name;
+
+  let duplicateHeaders = 0;
+  const seen = new Set<string>();
+  for (const h of region.headers) {
+    const k = h.toLowerCase();
+    if (seen.has(k)) duplicateHeaders++;
+    seen.add(k);
   }
+
+  return {
+    key,
+    title,
+    file,
+    sheet,
+    sheetIndex,
+    headerRow: region.headerRow,
+    autoHeaderRow: region.headerRow,
+    headerNote: region.headerRows.length > 1
+      ? `Combined headers detected (rows ${region.headerRows.join("–")}).`
+      : region.headerRow > 0
+        ? "Header detected."
+        : "No reliable header found. Keeping every row.",
+    blanks: region.internalBlankRows,
+    blankColumns: 0,
+    duplicateHeaders,
+    workbookName: sheet ? file.name : undefined,
+    tableName: shortTable,
+    tableRole: region.role,
+    range: region.range,
+    colStart: region.colStart,
+    colEnd: region.colEnd,
+    dataStartRow: region.dataStartRow,
+    dataEndRow: region.dataEndRow,
+    excludeRows: region.excludedRows,
+    headerRows: region.headerRows,
+    headerOverride: region.headerRows.length > 1 ? region.headers : undefined,
+    summaryNote: region.summaryNote,
+    regionReason: region.reason,
+    ambiguous,
+    ambiguityReason,
+    defaultSelected: region.selected,
+  };
 }
 
-export async function inspectUploads(files: File[]) {
+export async function inspectUploads(files: File[]): Promise<UploadTable[]> {
   const tables: UploadTable[] = [];
-  for (const file of files) tables.push(...await inspectFile(file));
+
+  for (const file of files) {
+    const ext = file.name.split(".").pop()?.toLowerCase() ?? "csv";
+    if (["xlsx", "ods", "xml", "pdf"].includes(ext)) {
+      let sheets: WorkbookSheet[];
+      try {
+        sheets = await workbook(file, ext);
+      } catch (failure) {
+        tables.push({
+          key: `${file.name}:error`,
+          title: file.name,
+          file,
+          sheetIndex: 0,
+          blanks: 0,
+          blankColumns: 0,
+          duplicateHeaders: 0,
+          error: failure instanceof Error ? failure.message : String(failure),
+          defaultSelected: false,
+        });
+        continue;
+      }
+
+      for (const [sheetIndex, sheet] of sheets.entries()) {
+        const structure = detectWorksheetStructure(sheet.sheet, sheet.data);
+        const usableRegions = structure.regions.filter(r => r.rowCount > 0 || structure.regions.length === 1);
+
+        if (!usableRegions.length || !sheet.data.some(row => row.some(cell => cellText(cell) !== ""))) {
+          tables.push({
+            key: `${sheetIndex}:empty`,
+            title: `${file.name} · ${sheet.sheet}`,
+            file,
+            sheet,
+            sheetIndex,
+            blanks: 0,
+            blankColumns: 0,
+            duplicateHeaders: 0,
+            workbookName: file.name,
+            tableName: sheet.sheet,
+            error: "Empty worksheet",
+            defaultSelected: false,
+          });
+          continue;
+        }
+
+        // Order primary analytical regions first inside each worksheet
+        const ordered = [...usableRegions].sort((a, b) => {
+          const rank = (role: DetectedRegionRole) =>
+            role === "primary" ? 0 : role === "secondary" ? 1 : role === "reference" ? 2 : role === "summary" ? 3 : role === "exercise" ? 4 : 5;
+          return rank(a.role) - rank(b.role);
+        });
+
+        for (const [idx, region] of ordered.entries()) {
+          const baseItem = buildRegionItem(
+            file,
+            `${sheetIndex}:${idx}:${region.range}`,
+            sheet,
+            sheetIndex,
+            region,
+            ordered.length,
+            structure.ambiguous,
+            structure.ambiguityReason,
+          );
+          tables.push(await inspectUploadTable(baseItem));
+        }
+      }
+    } else if (["csv", "tsv", "txt"].includes(ext)) {
+      const baseItem: UploadTable = {
+        key: `${file.name}:0`,
+        title: file.name,
+        file,
+        sheetIndex: 0,
+        blanks: 0,
+        blankColumns: 0,
+        duplicateHeaders: 0,
+        tableName: file.name.replace(/\.[^.]+$/, ""),
+        tableRole: "primary",
+        defaultSelected: true,
+      };
+      try {
+        const { text } = decodeBytes(new Uint8Array(await file.arrayBuffer()));
+        const delim = ext === "tsv" ? "\t" : detectDelimitedMeta(text).delimiter;
+        const rows = text.split(/\r?\n/).filter(Boolean).slice(0, 200).map(l => splitDelimitedLine(l, delim));
+        const structure = detectWorksheetStructure(file.name, rows);
+        const primary = structure.regions.find(r => r.role === "primary") ?? structure.regions[0];
+        if (primary && primary.headerRow === 0) {
+          baseItem.headerRow = 0;
+          baseItem.autoHeaderRow = 0;
+          baseItem.headerNote = "No reliable header found. Keeping every row.";
+        } else if (primary && primary.headerRow > 1) {
+          baseItem.headerRow = primary.headerRow;
+          baseItem.autoHeaderRow = primary.headerRow;
+          baseItem.dataStartRow = primary.dataStartRow;
+          baseItem.colStart = primary.colStart;
+          baseItem.colEnd = primary.colEnd;
+          baseItem.excludeRows = primary.excludedRows;
+        }
+      } catch {
+        // Fallback to direct delimited inspection
+      }
+      tables.push(await inspectUploadTable(baseItem));
+    } else {
+      tables.push(await inspectUploadTable({
+        key: `${file.name}:0`,
+        title: file.name,
+        file,
+        sheetIndex: 0,
+        blanks: 0,
+        blankColumns: 0,
+        duplicateHeaders: 0,
+        tableName: file.name.replace(/\.[^.]+$/, ""),
+        tableRole: "primary",
+        defaultSelected: true,
+      }));
+    }
+  }
+
   return tables;
 }
