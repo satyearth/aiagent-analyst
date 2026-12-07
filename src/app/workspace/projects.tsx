@@ -87,8 +87,25 @@ export function Projects({ recent = false, beginner = false }: { recent?: boolea
         <div className="ws-bar">
           <div>
             <h2 style={{ border: 0, padding: 0 }}>{project.name}</h2>
-            <p className="ws-card-sub">{datasets.length} datasets · {bytes.toLocaleString()} recorded bytes{active && " · " + active.name + " · " + active.rowCount + " rows × " + active.columns.length + " columns"}</p>
+            <p className="ws-card-sub">
+              {datasets.length} {datasets.length === 1 ? "table" : "tables"}
+              {!beginner && ` · ${bytes.toLocaleString()} recorded bytes`}
+              {active && ` · ${(active.workbookTableName ?? active.sheet ?? active.name)} (${active.rowCount.toLocaleString()} rows × ${active.columns.length} cols)`}
+            </p>
           </div>
+          {beginner && (
+            <details className="ws-action-menu">
+              <summary className="ws-tool">Actions</summary>
+              <div className="ws-action-menu-list">
+                <button className="ws-tool" disabled={busy} onClick={() => void nameProject("rename")}>Rename project</button>
+                <button className="ws-tool" disabled={busy} onClick={() => void run("duplicate", project.id)}>Duplicate project</button>
+                <button className="ws-tool" onClick={() => void exportBackup()}>Download backup (.zip)</button>
+                <button className="ws-tool" onClick={() => backupInput.current?.click()}>Restore backup</button>
+                <button className="ws-tool ws-danger" disabled={busy} onClick={async () => { if (await confirm("Delete " + project.name + " and its " + datasets.length + " datasets?", "Delete project", true)) void run("delete", project.id); }}>Delete project</button>
+              </div>
+              <input hidden aria-label="Restore backup" ref={backupInput} type="file" accept=".zip,.cleanlytics.zip" onChange={e => void importBackup(e.target.files?.[0])} />
+            </details>
+          )}
         </div>
       )}
 
@@ -100,7 +117,7 @@ export function Projects({ recent = false, beginner = false }: { recent?: boolea
             <li key={p.id}>
               <button className="ws-project-row" disabled={busy} aria-label={p.name} aria-pressed={isCurrent} onClick={() => void run("open", p.id)}>
                 <span className="ws-tile"><Glyph name="projects" /></span><span className="ws-project-name"><strong>{p.name}</strong>
-                  <small>{stat.count} {stat.count === 1 ? "dataset" : "datasets"} · {stat.bytes.toLocaleString()} B</small></span>
+                  <small>{stat.count} {stat.count === 1 ? "table" : "tables"}{!beginner ? ` · ${stat.bytes.toLocaleString()} B` : ""}</small></span>
                 <small className="ws-project-date">Opened {new Date(p.opened).toLocaleString()}</small>
                 <span className="ws-project-end">{isCurrent && <span className="ws-badge ws-badge-ok">Active</span>}<Glyph name="chevron" /></span>
               </button>
@@ -109,7 +126,7 @@ export function Projects({ recent = false, beginner = false }: { recent?: boolea
         })}
       </ul>
 
-      {!recent && <>
+      {!recent && !beginner && <>
         <div className="ws-management">
           <fieldset disabled={busy}>
             <legend>Manage project</legend>
@@ -155,14 +172,45 @@ export function Projects({ recent = false, beginner = false }: { recent?: boolea
         ) : (
           <div className="ws-bar ws-dataset-empty">
             <p>This project is empty. Import a file to begin working with data.</p>
-            <Link className="ws-tool" href={beginner ? "/workspace/beginner/upload" : "/workspace/import-data"}>
-              {beginner ? "Upload your data" : "Import a dataset"}
-            </Link>
+            <Link className="ws-tool" href="/workspace/import-data">Import a dataset</Link>
           </div>
         )}
         <div className="ws-bar ws-project-risk"><p>Deleting a project also deletes its datasets.</p>
           <button className="ws-tool ws-danger" disabled={busy} onClick={async () => { if (await confirm("Delete " + project.name + " and its " + datasets.length + " datasets?", "Delete project", true)) void run("delete", project.id); }}>Delete project</button>
         </div>
+      </>}
+      {!recent && beginner && <>
+        <h2>Tables in this project</h2>
+        {datasets.length > 0 ? (
+          <div className="ws-grid-scroll" style={{ maxHeight: 340 }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>Table</th>
+                  <th>Workbook</th>
+                  <th>Shape</th>
+                </tr>
+              </thead>
+              <tbody>
+                {datasets.map(d => (
+                  <tr key={d.id}>
+                    <td>
+                      <strong>{d.workbookTableName ?? d.sheet ?? d.name}{d.parentId ? " (Cleaned)" : ""}</strong>
+                      {d.step && <small> · {d.step.label}</small>}
+                    </td>
+                    <td>{d.workbookName ?? d.format.toUpperCase()}</td>
+                    <td>{d.rowCount.toLocaleString()} rows × {d.columns.length} cols</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="ws-bar ws-dataset-empty">
+            <p>No tables imported yet. Upload a spreadsheet or data file to start.</p>
+            <Link className="ws-primary" href="/workspace/beginner/upload">Upload Data</Link>
+          </div>
+        )}
       </>}
       {busy && <p role="status">Updating project…</p>}
       {notice && <p role="status" data-tone="success">{notice}</p>}

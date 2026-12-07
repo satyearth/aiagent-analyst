@@ -187,7 +187,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
               <div className="ws-select" title={datasetLabels.find(item => item.id === dataset?.id)?.label ?? "Current dataset"}>
                 <Glyph name="database" />
-                <span className="ws-select-value" aria-hidden="true">{dataset?.name ?? "No dataset"}</span>
+                <span className="ws-select-value" aria-hidden="true">
+                  {dataset ? (dataset.workbookTableName ?? dataset.sheet ?? dataset.name) : "No dataset"}
+                </span>
                 <span className="ws-select-arrow" aria-hidden="true"><Glyph name="chevron" /></span>
                 <select
                   disabled={!datasets.length}

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { beginnerAccept, inspectUploads, inspectUploadTable, type UploadTable } from "@/lib/data/beginner-import";
 import { beginnerGoals, type BeginnerGoal } from "@/lib/data/beginner-semantics";
 import { discard } from "@/lib/data/engine";
@@ -14,27 +14,49 @@ import { useDatasets } from "./datasets";
 import { Glyph } from "./glyph";
 import { LoadingState } from "./workspace-state";
 
+function roleLabel(item: UploadTable) {
+  if (!item.data) return "Skipped";
+  if (item.tableRole === "exercise") return "Helper / exercise";
+  if (item.tableRole === "note") return "Notes";
+  if (item.tableRole === "summary") return "Summary block";
+  if (item.tableRole === "reference") return "Reference table";
+  if (item.tableRole === "secondary") return "Additional table";
+  return "Ready to import";
+}
+
 function Worksheet({ item, checked, toggle, update, disabled }: {
   item: UploadTable; checked: boolean; toggle: () => void; update: (row: number) => void; disabled: boolean;
 }) {
   const id = useId();
+  const shortTitle = item.tableName ?? item.title;
+  const metaParts = [
+    item.data ? `${item.data.rowCount.toLocaleString()} records · ${item.data.columns.length} columns` : item.error,
+    item.range ? `Range ${item.range}` : "",
+  ].filter(Boolean).join(" · ");
+
   return <article className="bn-worksheet">
     <div className="bn-line">
       <label className="bn-check" htmlFor={id}>
         <input id={id} type="checkbox" checked={checked} disabled={disabled || !item.data} onChange={toggle} />
-        <span><strong>{item.title}</strong><small>{item.data ? item.data.rowCount.toLocaleString() + " records · " + item.data.columns.length + " columns" : item.error}</small></span>
+        <span><strong>{shortTitle}</strong><small>{metaParts}</small></span>
       </label>
-      {item.data && <span className="ws-badge">Ready to import</span>}
+      <span className="ws-badge">{roleLabel(item)}</span>
     </div>
-    {item.headerNote && item.headerNote !== item.error && <p className="bn-soft">{item.headerNote}{item.headerRow ? " Row " + item.headerRow + "." : ""}</p>}
+    {item.headerNote && item.headerNote !== item.error && (
+      <p className="bn-soft">
+        {item.headerNote}{item.headerRow ? ` Row ${item.headerRow}.` : ""}
+        {item.regionReason && item.tableRole && item.tableRole !== "primary" ? ` ${item.regionReason}` : ""}
+      </p>
+    )}
+    {item.summaryNote && <p className="bn-soft">{item.summaryNote}</p>}
     {Boolean(item.blanks || item.duplicateHeaders || item.blankColumns) && <p className="bn-soft">
-      {[item.blanks ? item.blanks + " blank rows in source" : "", item.blankColumns ? item.blankColumns + " blank columns in source" : "",
-        item.duplicateHeaders ? item.duplicateHeaders + " repeated column labels renamed" : ""].filter(Boolean).join(" · ")}
+      {[item.blanks ? `${item.blanks} blank separator rows skipped` : "", item.blankColumns ? `${item.blankColumns} blank columns skipped` : "",
+        item.duplicateHeaders ? `${item.duplicateHeaders} duplicate column labels renamed` : ""].filter(Boolean).join(" · ")}
     </p>}
-    {(item.preview || item.sheet && item.sheet.data.some(row => row.length)) && <details>
+    {(item.preview || (item.sheet && item.sheet.data.some(row => row.length))) && <details open={Boolean(item.ambiguous && item.data)}>
       <summary>Preview and header settings</summary>
       {item.preview && <div className="bn-preview"><ResultTable result={item.preview} /></div>}
-      {item.data && <p className="bn-soft">{item.data.columns.map(column => column.name + " (" + column.type + ")").join(" · ")}</p>}
+      {item.data && <p className="bn-soft">{item.data.columns.map(column => `${column.name} (${column.type})`).join(" · ")}</p>}
       {item.sheet && <form className="bn-inline-form" onSubmit={event => {
         event.preventDefault();
         update(Number(new FormData(event.currentTarget).get("header")));
@@ -63,7 +85,8 @@ export function BeginnerUpload() {
   const input = useRef<HTMLInputElement>(null);
   const mounted = useRef(false);
   const temporary = useRef(new Set<string>());
-  const draft = useRef<BeginnerUploadDraft>({ files: [], headers: {}, excluded: [], goal: "complete" });
+  const draft = useRef<BeginnerUploadDraft>({ files: [], headers: {}, excluded: [], included: [], goal: "complete" });
+
   useEffect(() => {
     mounted.current = true;
     const tables = temporary.current;
@@ -79,7 +102,7 @@ export function BeginnerUpload() {
     void readBeginnerUpload(projectId).then(previous => {
       if (!live) return;
       if (previous?.files.length) {
-        draft.current = previous;
+        draft.current = { included: [], ...previous };
         setHasDraft(true);
         setGoal(previous.goal);
       }
@@ -107,7 +130,7 @@ export function BeginnerUpload() {
       for (const entry of entries) {
         const parsed = await inspectUploads([entry.file]);
         for (const [index, source] of parsed.entries()) {
-          const key = entry.id + ":" + index;
+          const key = `${entry.id}:${index}`;
           const saved = datasets.find(data => data.beginnerImportKey === key);
           if (saved) {
             if (source.data) void discard(source.data.id).catch(() => {});
@@ -134,7 +157,14 @@ export function BeginnerUpload() {
       setHasDraft(false);
       setItems(old => [...old, ...next]);
       setDone(old => [...old, ...restored]);
-      setSelected(old => [...old, ...next.flatMap(item => item.data && !draft.current.excluded.includes(item.key) ? [item.key] : [])]);
+      const includedSet = new Set(draft.current.included ?? []);
+      const autoKeys = next.flatMap(item => {
+        if (!item.data) return [];
+        if (draft.current.excluded.includes(item.key)) return [];
+        if (item.defaultSelected || includedSet.has(item.key)) return [item.key];
+        return [];
+      });
+      setSelected(old => [...old, ...autoKeys]);
     } catch (failure) { if (mounted.current) setError(errorText(failure)); }
     finally { if (mounted.current) setBusy(""); }
   }
@@ -153,8 +183,12 @@ export function BeginnerUpload() {
       }
       setItems(previous => previous.map(candidate => candidate.key === item.key ? revised : candidate));
       setSelected(previous => revised.data ? [...new Set([...previous, item.key])] : previous.filter(key => key !== item.key));
-      await persist({ ...draft.current, headers: { ...draft.current.headers, [item.key]: row },
-        excluded: draft.current.excluded.filter(key => key !== item.key) });
+      await persist({
+        ...draft.current,
+        headers: { ...draft.current.headers, [item.key]: row },
+        excluded: draft.current.excluded.filter(key => key !== item.key),
+        included: [...new Set([...(draft.current.included ?? []), item.key])],
+      });
       setBusy("");
     }
   }
@@ -176,7 +210,7 @@ export function BeginnerUpload() {
       }
       if (!mounted.current) return;
       await select(tables[0].data!.id);
-      await persist({ files: [], headers: {}, excluded: [], goal });
+      await persist({ files: [], headers: {}, excluded: [], included: [], goal });
       const targets: Record<BeginnerGoal, BeginnerPage> = { clean: "fix", complete: "insights", understand: "insights", dashboard: "dashboards", report: "reports" };
       if (mounted.current) router.push(beginnerUrl(targets[goal]));
     } catch (failure) {
@@ -192,11 +226,28 @@ export function BeginnerUpload() {
     setDone([]);
     setHasDraft(false);
     setError("");
-    void persist({ files: [], headers: {}, excluded: [], goal });
+    void persist({ files: [], headers: {}, excluded: [], included: [], goal });
   }
 
+  const fileGroups = useMemo(() => {
+    const groups: { fileName: string; items: UploadTable[] }[] = [];
+    for (const item of items) {
+      const fileName = item.file.name;
+      const existing = groups.find(g => g.fileName === fileName);
+      if (existing) existing.items.push(item);
+      else groups.push({ fileName, items: [item] });
+    }
+    return groups;
+  }, [items]);
+
+  const anyAmbiguous = items.some(i => i.ambiguous);
+
   return <div className="bn-page">
-    <BeginnerHeader title="Upload Data" description="Open a spreadsheet or another data file. Everything is read in this browser." />
+    <BeginnerHeader
+      title="Upload Data"
+      stage="upload"
+      description="Open a spreadsheet or data file. Cleanlytics reads worksheets locally in your browser."
+    />
     {hasDraft && <section className="bn-panel bn-line">
       <div><h2>Resume your upload</h2><p className="bn-soft">This project has an unfinished upload saved in this browser.</p></div>
       <div className="bn-actions">
@@ -209,28 +260,75 @@ export function BeginnerUpload() {
       onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragged(false); }}
       onDrop={event => { event.preventDefault(); setDragged(false); void inspect(Array.from(event.dataTransfer.files)); }}>
       <div className="bn-upload-icon"><Glyph name="import-data" /></div>
-      <h2>{items.length ? "Add more files" : "Drop your files here"}</h2>
-      <p>Excel, ODS, CSV, TSV, TXT, JSON, JSONL, Parquet, XML, PDF tables and ZIP</p>
+      <h2>{items.length ? "Add another file" : "Drop your file here"}</h2>
+      <p>Excel (.xlsx), CSV, or JSON — all processed offline in this browser</p>
       <input ref={input} className="sr-only" tabIndex={-1} aria-label="Data files" type="file" multiple accept={beginnerAccept}
         onChange={event => { void inspect(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
       <button className="ws-primary" disabled={Boolean(busy) || loadingDraft} onClick={() => input.current?.click()}>Choose files</button>
-      <Link href="/workspace/import-data" className="bn-text-link">Advanced import options</Link>
+      <details className="bn-formats-disclosure">
+        <summary>Other supported formats & options</summary>
+        <p className="bn-soft">Also reads ODS, TSV, TXT, JSONL, Parquet, XML tables, PDF tables, and ZIP. <Link href="/workspace/import-data" className="bn-text-link">Advanced import options</Link></p>
+      </details>
     </section>}
     {busy && <LoadingState>{busy}</LoadingState>}
     {error && <p role="alert" className="bn-message">{error}</p>}
     {items.length > 0 && <section className="bn-panel bn-stack" aria-labelledby="bn-upload-review">
       <div className="bn-line">
-        <div><h2 id="bn-upload-review">Review your tables</h2><p className="bn-soft">Keep the worksheets you want to use.</p></div>
+        <div>
+          <h2 id="bn-upload-review">Review your tables</h2>
+          <p className="bn-soft">
+            {anyAmbiguous
+              ? "Multiple table blocks or uncertain headers were found. Confirm which tables you want to analyze."
+              : "Clean data tables are selected automatically. Empty sheets and helper blocks stay unchecked unless you need them."}
+          </p>
+        </div>
         <button className="ws-tool" disabled={Boolean(busy)} onClick={clear}>Clear preview</button>
       </div>
-      <div className="bn-worksheets">{items.map(item => <Worksheet key={item.key + ":" + (item.headerRow ?? "")}
-        item={item} checked={selected.includes(item.key)} disabled={Boolean(busy) || done.includes(item.key)}
-        toggle={() => {
-          const next = selected.includes(item.key) ? selected.filter(key => key !== item.key) : [...selected, item.key];
-          setSelected(next);
-          void persist({ ...draft.current, excluded: items.filter(candidate => !next.includes(candidate.key)).map(candidate => candidate.key) });
-        }}
-        update={row => void updateHeader(item, row)} />)}</div>
+      {fileGroups.map(group => {
+        const primary = group.items.filter(i => i.defaultSelected || i.tableRole === "primary" || i.tableRole === "secondary" || !i.tableRole || !i.data);
+        const secondary = group.items.filter(i => i.data && i.tableRole && ["exercise", "note", "summary", "reference"].includes(i.tableRole) && !i.defaultSelected);
+        return <div key={group.fileName} className="bn-wb-group">
+          {group.items.length > 1 && (
+            <div className="bn-wb-group-head">
+              <strong>{group.fileName}</strong>
+              <small>{group.items.filter(i => selected.includes(i.key)).length} selected of {group.items.length} detected regions</small>
+            </div>
+          )}
+          <div className="bn-worksheets">
+            {primary.map(item => <Worksheet key={`${item.key}:${item.headerRow ?? ""}`}
+              item={item} checked={selected.includes(item.key)} disabled={Boolean(busy) || done.includes(item.key)}
+              toggle={() => {
+                const next = selected.includes(item.key) ? selected.filter(key => key !== item.key) : [...selected, item.key];
+                setSelected(next);
+                void persist({
+                  ...draft.current,
+                  excluded: items.filter(c => !next.includes(c.key)).map(c => c.key),
+                  included: next,
+                });
+              }}
+              update={row => void updateHeader(item, row)} />)}
+          </div>
+          {secondary.length > 0 && (
+            <details open={secondary.some(s => s.ambiguous)}>
+              <summary>Other blocks detected in {group.fileName} ({secondary.length} skipped by default)</summary>
+              <div className="bn-worksheets">
+                {secondary.map(item => <Worksheet key={`${item.key}:${item.headerRow ?? ""}`}
+                  item={item} checked={selected.includes(item.key)} disabled={Boolean(busy) || done.includes(item.key)}
+                  toggle={() => {
+                    const next = selected.includes(item.key) ? selected.filter(key => key !== item.key) : [...selected, item.key];
+                    setSelected(next);
+                    void persist({
+                      ...draft.current,
+                      excluded: items.filter(c => !next.includes(c.key)).map(c => c.key),
+                      included: next,
+                    });
+                  }}
+                  update={row => void updateHeader(item, row)} />)}
+              </div>
+            </details>
+          )}
+        </div>;
+      })}
     </section>}
     {selected.length > 0 && <section className="bn-panel bn-stack" aria-labelledby="bn-upload-goal">
       <h2 id="bn-upload-goal">What would you like to do with your data?</h2>
@@ -244,7 +342,7 @@ export function BeginnerUpload() {
         </label>)}
       </fieldset>
       <div><button className="ws-primary" disabled={Boolean(busy)} onClick={() => void importSelected()}>
-        {done.length ? "Continue import" : selected.length === 1 ? "Import table" : "Import " + selected.length + " tables"}
+        {done.length ? "Continue import" : selected.length === 1 ? "Import table" : `Import ${selected.length} tables`}
       </button></div>
     </section>}
   </div>;

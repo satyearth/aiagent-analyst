@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { inspectConnectionSafety } from "@/lib/data/beginner-analysis";
 import { materializeCombine, previewCombine } from "@/lib/data/combine";
 import type { Dataset } from "@/lib/data/catalog";
 import { understandDataset, words } from "@/lib/data/beginner-semantics";
@@ -11,23 +12,69 @@ import type { Result } from "@/lib/data/analytics";
 import { Chart, ResultTable } from "./chart";
 import { useDatasets } from "./datasets";
 import { useWorkspaceDialog } from "./workspace-dialog";
-import { errorText } from "./beginner-ui";
+import { errorText, shortDatasetLabel } from "./beginner-ui";
 
 type Compare = Awaited<ReturnType<typeof inspectRelationship>>;
+type Safety = Awaited<ReturnType<typeof inspectConnectionSafety>>;
+
+const KEY_SYNONYMS: Record<string, string> = {
+  emp: "employee",
+  staff: "employee",
+  worker: "employee",
+  dept: "department",
+  dep: "department",
+  cust: "customer",
+  client: "customer",
+  prod: "product",
+  item: "product",
+  ord: "order",
+  inv: "invoice",
+};
+
+function keyStem(name: string) {
+  const parts = words(name)
+    .split(" ")
+    .filter(w => w && !["id", "code", "no", "number", "num", "key"].includes(w))
+    .map(w => KEY_SYNONYMS[w] ?? w);
+  return parts.join("");
+}
+
+function compatibleKeyType(a: string, b: string) {
+  if (a === b) return true;
+  const intLike = (t: string) => /INT|BIGINT|SMALLINT|TINYINT|HUGEINT/i.test(t);
+  return (intLike(a) && intLike(b)) || (!intLike(a) && !intLike(b));
+}
 
 function keyPairs(left: Dataset, right: Dataset) {
-  const rightKeys = understandDataset(right).fields.filter(field => field.role === "Identifier");
-  return understandDataset(left).fields.filter(field => field.role === "Identifier").flatMap(field => {
-    const key = words(field.name).replaceAll(" ", "");
-    const possible = rightKeys.filter(other => words(other.name).replaceAll(" ", "") === key && field.type === other.type);
-    return possible.length === 1 ? [{ a: field.name, b: possible[0].name }] : [];
-  });
+  const leftFields = understandDataset(left).fields.filter(field => ["Identifier", "Category", "Product", "Customer", "Location"].includes(field.role));
+  const rightFields = understandDataset(right).fields.filter(field => ["Identifier", "Category", "Product", "Customer", "Location"].includes(field.role));
+
+  const seen = new Set<string>();
+  const pairs: { a: string; b: string }[] = [];
+
+  for (const field of leftFields) {
+    const exact = words(field.name).replaceAll(" ", "");
+    const stem = keyStem(field.name);
+    const possibleExact = rightFields.filter(other => words(other.name).replaceAll(" ", "") === exact && compatibleKeyType(field.type, other.type));
+    const possibleStem = possibleExact.length ? possibleExact
+      : rightFields.filter(other => stem && stem === keyStem(other.name) && (field.role === "Identifier" || other.role === "Identifier") && compatibleKeyType(field.type, other.type));
+
+    if (possibleStem.length === 1) {
+      const k = `${field.name}::${possibleStem[0].name}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        pairs.push({ a: field.name, b: possibleStem[0].name });
+      }
+    }
+  }
+  return pairs;
 }
 
 function Connection({ left, right, a, b }: { left: Dataset; right: Dataset; a: string; b: string }) {
   const { datasets, project, updateProject } = useDatasets();
   const dialog = useWorkspaceDialog();
   const [compare, setCompare] = useState<Compare>();
+  const [safety, setSafety] = useState<Safety>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const alreadyLinked = project?.model?.relationships.some(rel => rel.active &&
@@ -37,15 +84,22 @@ function Connection({ left, right, a, b }: { left: Dataset; right: Dataset; a: s
   async function validate() {
     setBusy(true);
     setError("");
-    try { setCompare(await inspectRelationship(left, right, [a], [b])); }
-    catch (failure) { setError(errorText(failure)); }
+    try {
+      const [relInfo, safeInfo] = await Promise.all([
+        inspectRelationship(left, right, [a], [b]),
+        inspectConnectionSafety(left, a, right, b),
+      ]);
+      setCompare(relInfo);
+      setSafety(safeInfo);
+    } catch (failure) { setError(errorText(failure)); }
     finally { setBusy(false); }
   }
 
   const matchingLeft = compare ? left.rowCount - compare.left.orphans - compare.left.nulls : 0;
   const matchingRight = compare ? right.rowCount - compare.right.orphans - compare.right.nulls : 0;
   const safe = compare && matchingLeft > 0 && matchingRight > 0 && compare.cardinality !== "N:N"
-    && matchingLeft / left.rowCount >= 0.5 && matchingRight / right.rowCount >= 0.5;
+    && !safety?.manyToManyRisk
+    && matchingLeft / Math.max(1, left.rowCount) >= 0.5 && matchingRight / Math.max(1, right.rowCount) >= 0.5;
 
   async function connect() {
     if (!safe || busy) return;
@@ -69,14 +123,14 @@ function Connection({ left, right, a, b }: { left: Dataset; right: Dataset; a: s
   }
 
   return <article className="bn-item">
-    <h3>{left.name} and {right.name}</h3>
-    <p className="bn-soft">Possible match using {a === b ? a : a + " and " + b}.</p>
+    <h3>{shortDatasetLabel(left)} and {shortDatasetLabel(right)}</h3>
+    <p className="bn-soft">Possible lookup match using {a === b ? a : `${a} ↔ ${b}`}.</p>
     {alreadyLinked ? <p role="status">Relationship saved in Data Model.</p> :
-      !compare ? <div><button className="ws-tool" disabled={busy} onClick={() => void validate()}>{busy ? "Checking… " : "Check matching records"}</button></div> : <>
-        <p>{matchingLeft.toLocaleString()} of {left.rowCount.toLocaleString()} records match in the first table. {matchingRight.toLocaleString()} of {right.rowCount.toLocaleString()} match in the second.</p>
-        <p className="bn-soft">{compare.left.orphans + compare.right.orphans} unmatched · {compare.left.nulls + compare.right.nulls} missing keys · {compare.left.duplicates + compare.right.duplicates} extra copies of repeated keys across both tables.</p>
+      !compare ? <div><button className="ws-tool" disabled={busy} onClick={() => void validate()}>{busy ? "Checking…" : "Check matching records"}</button></div> : <>
+        <p>{matchingLeft.toLocaleString()} of {left.rowCount.toLocaleString()} records match in {shortDatasetLabel(left)}. {matchingRight.toLocaleString()} of {right.rowCount.toLocaleString()} match in {shortDatasetLabel(right)}.</p>
+        <p className="bn-soft">{compare.left.orphans + compare.right.orphans} unmatched · {compare.left.nulls + compare.right.nulls} missing values · {compare.left.duplicates + compare.right.duplicates} repeated key entries across both tables.</p>
         {safe ? <div><button className="ws-tool" disabled={busy} onClick={() => void connect()}>Review connection</button></div>
-          : <p role="status">{compare.cardinality === "N:N" ? "Keys repeat in both tables. Linking can multiply records." : "There is limited overlap. Analyze these tables separately or inspect the keys in Data Model."}</p>}
+          : <p role="status">{compare.cardinality === "N:N" || safety?.manyToManyRisk ? "Repeating values appear in both tables. Linking them could multiply rows and double-count totals." : "Overlap is too low for an automatic link. You can inspect keys in Data Model or analyze these tables separately."}</p>}
       </>}
     {error && <p role="alert">{error}</p>}
   </article>;
@@ -101,10 +155,12 @@ function Append({ left, right }: { left: Dataset; right: Dataset }) {
     setBusy(true);
     setError("");
     try {
-      if (!await dialog.confirm("Save a combined dataset with " + preview!.totalRows.toLocaleString() + " records? The source tables remain available, and any overlapping records will be kept.", "Save combined data")) return;
+      if (!await dialog.confirm(`Save a combined table with ${preview!.totalRows.toLocaleString()} records? Both source tables stay unchanged, and overlapping rows are kept.`, "Save combined data")) return;
       const out = await materializeCombine(left, right, "append", undefined, undefined, "Combined records");
       await save({
         ...out.dataset, parentId: left.id, rootOriginalId: left.rootOriginalId ?? left.id, dependsOn: [left.id, right.id],
+        workbookName: left.workbookName,
+        workbookTableName: `${shortDatasetLabel(left)} + ${shortDatasetLabel(right)}`,
         beginnerGoal: left.beginnerGoal, beginnerDomain: left.beginnerDomain,
         step: { label: "Stacked matching tables", affected: right.rowCount, at: Date.now() },
       }, out.file);
@@ -113,8 +169,8 @@ function Append({ left, right }: { left: Dataset; right: Dataset }) {
   }
 
   return <article className="bn-item">
-    <h3>Stack {left.name} and {right.name}</h3>
-    <p className="bn-soft">The fields and data types match. Use this only if the tables represent the same kind of records. Overlapping records will be kept.</p>
+    <h3>Stack {shortDatasetLabel(left)} and {shortDatasetLabel(right)}</h3>
+    <p className="bn-soft">These tables share identical columns and can be stacked vertically if they hold the same kind of records.</p>
     {!preview ? <div><button className="ws-tool" disabled={busy} onClick={() => void prepare()}>{busy ? "Preparing…" : "Preview combined data"}</button></div> : <>
       <p>{preview.totalRows.toLocaleString()} records after stacking</p>
       <div className="bn-preview"><ResultTable result={{ columns: preview.columns, rows: preview.rows.slice(0, 5) }} /></div>
@@ -149,7 +205,7 @@ function RelatedComparison({ fact, lookup }: { fact: Dataset; lookup: Dataset })
   }
 
   return <article className="bn-item">
-    <div><h3>Compare records using {lookup.name}</h3><p className="bn-soft">Uses the saved relationship. Records without a matching label are grouped under NULL.</p></div>
+    <div><h3>Compare records using {shortDatasetLabel(lookup)}</h3><p className="bn-soft">Uses your confirmed lookup relationship. Records without a matching label are grouped separately.</p></div>
     <div className="bn-actions">
       <label>Group records by <select value={choice} disabled={busy} onChange={event => { setGroup(event.target.value); setResult(undefined); }}>
         {fields.map(field => <option key={field.name}>{field.name}</option>)}
@@ -167,7 +223,7 @@ export function BeginnerConnections({ data }: { data: Dataset }) {
   if (!others.length) return null;
   const candidates = others.flatMap<{ right: Dataset; kind: "append" | "relationship"; a: string; b: string }>(right => {
     if (data.columns.length === right.columns.length && data.columns.every(column => right.columns.some(other =>
-      other.name === column.name && other.type === column.type))) {
+      words(other.name) === words(column.name) && other.type === column.type))) {
       return [{ right, kind: "append" as const, a: "", b: "" }];
     }
     return keyPairs(data, right).map(pair => ({ ...pair, right, kind: "relationship" as const }));
@@ -181,11 +237,11 @@ export function BeginnerConnections({ data }: { data: Dataset }) {
   return <section className="bn-panel bn-stack">
     <div>
       <h2>Review connections</h2>
-      <p className="bn-soft">{candidates.length ? "Review possible connections when you need to use multiple tables. Insights on this page use the selected table." : "No clear matches for this dataset. You can analyze the tables separately."}</p>
+      <p className="bn-soft">{candidates.length ? "Review potential links before combining or comparing across sheets. Nothing is linked automatically." : "No matching lookup columns or stackable sheets were detected. You can keep analyzing tables separately."}</p>
     </div>
     {candidates.slice(0, 10).map(({ right, kind, a, b }) => kind === "append"
       ? <Append key={right.id} left={data} right={right} />
-      : <Connection key={right.id + ":" + a} left={data} right={right} a={a} b={b} />)}
+      : <Connection key={`${right.id}:${a}:${b}`} left={data} right={right} a={a} b={b} />)}
     {others.filter(other => lookups.has(other.id)).map(other => <RelatedComparison key={other.id} fact={data} lookup={other} />)}
     <div><Link className="ws-tool" href="/workspace/data-model">Open Data Model</Link></div>
   </section>;
