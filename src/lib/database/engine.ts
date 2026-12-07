@@ -5,10 +5,6 @@ import {
   decodeBytes,
   dedupeHeaders,
   detectDelimitedMeta,
-  flattenJsonToCsvBytes,
-  parseOdsWorkbook,
-  parsePdfTables,
-  parseXmlTables,
   rowsToCsvBytes,
   splitDelimitedLine,
   splitDelimitedRecords,
@@ -109,13 +105,7 @@ export const identifier = (s: string) => '"' + s.replaceAll('"', '""') + '"';
 export const literal = (s: string) => "'" + s.replaceAll("'", "''") + "'";
 export const table = (id: string) => identifier("data_" + id);
 
-export async function workbook(file: Blob, ext = "xlsx"): Promise<WorkbookSheet[]> {
-  if (ext === "ods") return parseOdsWorkbook(file);
-  if (ext === "xml") {
-    const { text } = decodeBytes(new Uint8Array(await file.arrayBuffer()));
-    return parseXmlTables(text);
-  }
-  if (ext === "pdf") return parsePdfTables(file);
+export async function workbook(file: Blob): Promise<WorkbookSheet[]> {
   const { default: read } = await import("read-excel-file/browser");
   return read(await file.arrayBuffer(), { trim: false });
 }
@@ -190,8 +180,8 @@ async function materialize(data: Pick<Dataset, "id" | "format" | "sheet">, file:
   let format = data.format;
   let detected: InspectResult["detected"] = {};
 
-  if (["xlsx", "ods", "xml", "pdf"].includes(format)) {
-    const sheets = sheet ? [sheet] : await workbook(file, format);
+  if (format === "xlsx") {
+    const sheets = sheet ? [sheet] : await workbook(file);
     const selected = sheet ?? (data.sheet === undefined ? sheets[0] : sheets.find(s => s.sheet === data.sheet));
     if (!selected?.data.length) throw new Error("The selected table or worksheet is empty.");
     const rows = sliceSheetRows(selected.data, options);
@@ -203,18 +193,6 @@ async function materialize(data: Pick<Dataset, "id" | "format" | "sheet">, file:
     bytes = normalized.bytes;
     format = normalized.format;
     detected = normalized.detected;
-  } else if (["json", "jsonl", "ndjson"].includes(format)) {
-    const raw = new Uint8Array(await file.arrayBuffer());
-    const decoded = decodeBytes(raw, options?.encoding ?? "auto");
-    const flattened = flattenJsonToCsvBytes(decoded.text, options?.jsonArrayMode ?? "stringify");
-    if (flattened.hasNested || options?.jsonArrayMode === "expand") {
-      bytes = flattened.bytes;
-      format = "csv";
-    } else {
-      bytes = new TextEncoder().encode(decoded.text);
-      format = "json";
-    }
-    detected = { encoding: decoded.encoding };
   } else {
     bytes = new Uint8Array(await file.arrayBuffer());
   }
@@ -229,9 +207,6 @@ async function materialize(data: Pick<Dataset, "id" | "format" | "sheet">, file:
     switch (format) {
       case "csv":
         reader = `read_csv(${input}, header=true, delim=',', quote='"', escape='"', skip=0, null_padding=true, sample_size=-1, strict_mode=true)`;
-        break;
-      case "json":
-        reader = `read_json_auto(${input}, sample_size=-1)`;
         break;
       case "parquet":
         reader = `read_parquet(${input})`;

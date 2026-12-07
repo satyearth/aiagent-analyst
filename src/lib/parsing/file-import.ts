@@ -301,7 +301,7 @@ export async function inspectUploads(
       report?.(`Reading "${file.name}"…`);
       let sheets: WorkbookSheet[];
       try {
-        sheets = await workbook(file, ext);
+        sheets = await workbook(file);
       } catch {
         tables.push({
           key: `${file.name}:error`,

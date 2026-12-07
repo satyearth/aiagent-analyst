@@ -8,4 +8,8 @@ out/
 next-env.d.ts
 npm-debug.log*
 /public/duckdb/
-/public/pdf/
+test-results/
+playwright-report/
+coverage/
+*.log
+tmp/
