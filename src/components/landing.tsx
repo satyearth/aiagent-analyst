@@ -17,7 +17,7 @@ export function Navbar() {
         </div>
         <div className="lp-nav-actions">
           <SiteThemeButton />
-          <Link className="lp-nav-cta" href="/workspace">Launch App</Link>
+          <Link className="lp-nav-cta" href="/workspace">Open workspace</Link>
         </div>
       </nav>
     </header>
@@ -25,20 +25,20 @@ export function Navbar() {
 }
 
 const inputFormats = ["CSV", "TSV / TXT", "Excel (.xlsx)", "ODS", "JSON / JSONL", "Parquet", "XML", "PDF Tables", "ZIP"];
-const outputFormats = ["Multi-page PDF", "Multi-sheet XLSX", "Parquet", "Formula-safe CSV", "Portable .zip Backups"];
+const outputFormats = ["Multi-page PDF", "Multi-sheet XLSX", "Parquet", "Formula-safe CSV", "ZIP backups"];
 
 export function FormatCompatibilityBand() {
   return (
     <section className="lp-formats" id="formats" aria-label="Supported import and export formats">
       <div className="lp-shell lp-formats-grid">
         <div className="lp-format-group">
-          <h2>Local ingest without cloud connectors</h2>
+          <h2>Import formats</h2>
           <div className="lp-format-tags">
             {inputFormats.map(item => <span key={item}>{item}</span>)}
           </div>
         </div>
         <div className="lp-format-group">
-          <h2>Client-side reporting and portability</h2>
+          <h2>Export formats</h2>
           <div className="lp-format-tags">
             {outputFormats.map(item => <span key={item}>{item}</span>)}
           </div>
@@ -51,38 +51,38 @@ export function FormatCompatibilityBand() {
 const spotlightCapabilities: { icon: IconName; title: string; summary: string; points: string[] }[] = [
   {
     icon: "clean",
-    title: "Automated profiling and non-destructive cleaning",
-    summary: "Audit missing cells, exact and fuzzy duplicates, whitespace, mixed types, and IQR outliers locally. Save clean snapshots as Parquet versions with full undo history.",
-    points: ["Quality scoring", "Transform pipelines", "Branching Parquet history"],
+    title: "Check and clean your data",
+    summary: "Find missing cells, duplicate records, mixed data types, and unusual values. Save a cleaned version as Parquet and keep the original in your history.",
+    points: ["Quality scores", "Transformation recipes", "Version history"],
   },
   {
     icon: "dashboard",
-    title: "SQL Studio, 24 charts, and multi-page dashboards",
-    summary: "Run read-only DuckDB SQL with schema autocomplete, explore statistics and forecasts, or build cross-filtered Gridstack layouts across desktop and mobile.",
-    points: ["DuckDB SQL workbench", "24 ECharts visualizations", "Cross-filter & drill-down"],
+    title: "Query, chart, and build dashboards",
+    summary: "Run read-only SQL with column suggestions, explore statistics and forecasts, or build dashboards with filters that work across charts.",
+    points: ["SQL Studio", "24 chart types", "Cross-filtering and drill-down"],
   },
 ];
 
 const secondaryCapabilities: { icon: IconName; title: string; summary: string }[] = [
   {
     icon: "calendar",
-    title: "Spreadsheet Grid",
+    title: "Spreadsheet grid",
     summary: "Filter columns, sort values, pin headers, and stage cell edits safely before committing.",
   },
   {
     icon: "ai",
-    title: "Local Assistant",
-    summary: "Ask questions in plain English using offline rule-based SQL or optional WebGPU models.",
+    title: "Local assistant",
+    summary: "Ask questions in plain English using the built-in assistant or an optional WebGPU model.",
   },
   {
     icon: "lock",
-    title: "Signed-Off Reports",
-    summary: "Assemble multi-page briefings with KPIs, tables, and charts exported directly to PDF.",
+    title: "Reports",
+    summary: "Bring key numbers, tables, and charts into a report you can export to PDF.",
   },
   {
     icon: "shield",
-    title: "Project Backups",
-    summary: "Package datasets, models, dashboards, and reports into schema-checked local ZIP archives.",
+    title: "Project backups",
+    summary: "Keep datasets, models, dashboards, and reports together in a local ZIP backup.",
   },
 ];
 
@@ -90,8 +90,8 @@ export function FeatureSection() {
   return (
     <section className="lp-shell lp-section" id="capabilities">
       <div className="lp-section-head">
-        <h2>An entire local BI workspace inside one browser tab.</h2>
-        <p>Every cleaning step, relational model, query, and dashboard executes directly on your hardware without remote databases or usage quotas.</p>
+        <h2>A complete analytics workspace in your browser</h2>
+        <p>Check the quality of a spreadsheet, link tables, run queries, and share the results from the same workspace.</p>
       </div>
 
       <div className="lp-cap-lead">
@@ -124,22 +124,22 @@ export function FeatureSection() {
 const workflowStages = [
   {
     title: "Import",
-    description: "Drop files or paste tabular text, map sheets cleanly, and detect types inside the browser.",
-    artifact: "OPFS / IndexedDB",
+    description: "Drop a file or paste a table. Preview the rows and check the detected column types.",
+    artifact: "Local browser storage",
   },
   {
     title: "Clean",
-    description: "Review quality scores, fix nulls or duplicates, and save non-destructive Parquet versions.",
-    artifact: "Parquet snapshots",
+    description: "Find missing values or duplicates, preview fixes, and save a new version.",
+    artifact: "Saved Parquet versions",
   },
   {
     title: "Analyze",
-    description: "Run read-only DuckDB SQL, test correlations and forecasts, and compose 24 chart types.",
-    artifact: "SQL + ECharts",
+    description: "Compare groups, explore trends, or run a read-only SQL query. Turn the results into a chart.",
+    artifact: "SQL and charts",
   },
   {
     title: "Share",
-    description: "Compile multi-page PDF reports, multi-sheet workbooks, or portable .zip project backups.",
+    description: "Export a report or workbook, or make a ZIP backup of the whole project.",
     artifact: "PDF / XLSX / ZIP",
   },
 ];
@@ -150,7 +150,7 @@ export function Workflow() {
       <div className="lp-shell">
         <div className="lp-section-head">
           <h2>From raw file to finished report</h2>
-          <p>Four connected stages keep original files intact while turning messy exports into auditable insights.</p>
+          <p>Start with a file, decide what needs cleaning, and build a report you can share. Each step keeps the original data available.</p>
         </div>
         <ol className="lp-journey">
           {workflowStages.map((stage, idx) => (

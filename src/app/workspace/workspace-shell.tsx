@@ -192,7 +192,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             </div>
           </header>
 
-          <main id="workspace-content" className="ws-content" data-module={active.id}>
+          <main id="workspace-content" className="ws-content" data-module={active.id} tabIndex={-1}>
             {(switchError || error) && <p role="alert">{switchError || error}</p>}
             {project ? (
               <WorkspaceDialogs key={`${project.id}:${pathname}`}>

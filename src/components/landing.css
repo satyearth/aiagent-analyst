@@ -1,5 +1,6 @@
 /* Landing Page (/) — Warm Stone & Obsidian Persuade Architecture */
 .site {
+  --lp-anchor-offset: 84px;
   min-height: 100dvh;
   background: var(--bg);
   color: var(--text);
@@ -11,8 +12,8 @@
   margin-inline: auto;
 }
 
-.site :where(section, footer) {
-  scroll-margin-top: 84px;
+.site :where(main, section, footer) {
+  scroll-margin-top: var(--lp-anchor-offset);
 }
 
 /* 1. Navbar */
@@ -68,7 +69,7 @@
   color: var(--text);
 }
 
-.site .lp-nav-links a:hover::after {
+.site .lp-nav-links a:is(:hover, :focus-visible)::after {
   transform: scaleX(1);
 }
 
@@ -538,7 +539,7 @@
   padding: clamp(22px, 3vw, 32px);
   display: grid;
   gap: var(--space-3);
-  align-content: start;
+  grid-template-rows: auto 1fr auto;
 }
 
 .site .lp-cap-spot + .lp-cap-spot {
@@ -902,14 +903,18 @@
 }
 
 @media (max-width: 680px) {
+  .site {
+    --lp-anchor-offset: 132px;
+  }
+
   .site .lp-shell {
     width: calc(100% - 32px);
   }
 
   .site .lp-nav {
     flex-wrap: wrap;
-    gap: 10px;
-    padding-block: 10px;
+    gap: var(--space-2);
+    padding-block: var(--space-2);
   }
 
   .site .lp-nav-actions {
@@ -921,14 +926,17 @@
     width: 100%;
     margin-inline-start: 0;
     justify-content: space-between;
-    gap: var(--space-3);
-    padding-top: 8px;
+    gap: var(--space-2);
+    padding-top: var(--space-1);
     border-top: 1px solid var(--line);
   }
 
   .site .lp-nav-links a {
-    min-height: 40px;
+    min-height: 44px;
   }
+
+  .site .lp-hero-copy { gap: var(--space-4); }
+  .site .lp-hero-actions { gap: var(--space-2) var(--space-3); }
 
   .site .lp-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -953,8 +961,7 @@
   }
 
   .site .lp-cap-rows,
-  .site .lp-journey,
-  .site .lp-footer-grid {
+  .site .lp-journey {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -965,16 +972,33 @@
   }
 
   .site .lp-journey {
-    margin-left: 16px;
-    padding-left: 22px;
-    border-left: 1px solid var(--line-strong);
-    gap: 22px;
+    gap: var(--space-4);
   }
 
+  .site .lp-step {
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: var(--space-1) var(--space-3);
+  }
+  .site .lp-step:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 15px;
+    inset-block: 16px calc(-16px - var(--space-4));
+    width: 1px;
+    background: var(--line-strong);
+  }
   .site .lp-step-marker {
     position: relative;
-    margin-left: -38px;
+    grid-column: 1;
+    grid-row: 1 / span 3;
   }
+  .site .lp-step :is(h3, p, .lp-step-out) { grid-column: 2; }
+  .site .lp-step h3 { align-content: center; min-height: 32px; }
+
+  .site .lp-footer-grid {
+    gap: var(--space-5) var(--space-3);
+  }
+  .site .lp-footer-brand { grid-column: 1 / -1; }
 
   .site .lp-ledger-row {
     grid-template-columns: minmax(0, 1fr);
@@ -987,6 +1011,6 @@
   .site *::before,
   .site *::after {
     transition: none !important;
-    transform: none !important;
   }
+  .site .lp-cta-primary:hover { transform: none; }
 }

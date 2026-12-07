@@ -73,12 +73,12 @@ export function Overview() {
           <p>{active ? "Review your dataset, then check it for missing values or duplicates." : "Open a file or try a sample to start exploring your data."}</p>
         </div>
         <div className="ws-welcome-cta">
-          <button className="ws-tool" disabled={busy} onClick={() => void launchDemo()}>
-            <Glyph name="dashboard-builder" />
-            {busy ? "Preparing sample project…" : "Launch guided sample project"}
-          </button>
           {active ? <Link href={moduleUrl("data-profiling")} className="ws-primary">Check data quality</Link>
             : <Link href={moduleUrl("import-data")} className="ws-primary"><Glyph name="import-data" /> Import dataset</Link>}
+          <button className="ws-tool" disabled={busy} onClick={() => void launchDemo()}>
+            <Glyph name="dashboard-builder" />
+            {busy ? "Preparing sample project…" : "Try a sample project"}
+          </button>
         </div>
       </header>
 
@@ -94,7 +94,7 @@ export function Overview() {
           <dd>{project?.name}</dd>
           <div className="ws-kpi-foot">
             <span className="ws-badge ws-badge-ok">{datasets.length.toLocaleString()} {datasets.length === 1 ? "dataset" : "datasets"}</span>
-            <p>Stored locally in browser</p>
+            <p>Saved in this browser</p>
           </div>
         </div>
 
@@ -108,10 +108,10 @@ export function Overview() {
             {active ? (
               <>
                 <span className="ws-badge">{active.format.toUpperCase()}</span>
-                <p>{active.rowCount.toLocaleString()} rows × {active.columns.length.toLocaleString()} cols</p>
+                <p>{active.rowCount.toLocaleString()} rows × {active.columns.length.toLocaleString()} columns</p>
               </>
             ) : (
-              <p>Import a file or launch the guided sample.</p>
+              <p>The selected dataset will appear here.</p>
             )}
           </div>
         </div>

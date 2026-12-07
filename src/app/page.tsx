@@ -6,11 +6,11 @@ import { FeatureSection, FormatCompatibilityBand, Navbar, Workflow } from "@/com
 import { SiteTheme } from "@/components/site-theme";
 
 const guarantees = [
-  ["Execution", "100% browser-local DuckDB-Wasm Web Worker"],
-  ["Persistence", "Browser OPFS storage with IndexedDB fallback"],
-  ["Credentials", "Zero accounts, API keys, or remote databases"],
-  ["Local AI", "Deterministic SQL fallback; WebGPU opt-in only"],
-  ["Exports", "Client-side PDF, XLSX, formula-safe CSV, ZIP"],
+  ["Processing", "DuckDB-Wasm runs inside your browser"],
+  ["Storage", "Browser file storage with an IndexedDB fallback"],
+  ["Access", "No accounts, API keys, or remote databases"],
+  ["Assistant", "Built-in assistant with optional WebGPU models"],
+  ["Exports", "PDF, XLSX, formula-safe CSV, and ZIP files created locally"],
 ];
 
 export default function Home() {
@@ -18,16 +18,16 @@ export default function Home() {
     <SiteTheme>
       <a className="skip" href="#main">Skip to content</a>
       <Navbar />
-      <main id="main">
+      <main id="main" tabIndex={-1}>
         <section className="lp-shell lp-hero">
           <div className="lp-hero-copy">
-            <h1>Analyze your data, on your own device.</h1>
+            <h1>Analyze your data on your own device.</h1>
             <p className="lp-hero-lead">
-              Clean messy spreadsheets, write read-only DuckDB SQL, and build interactive dashboards right inside your browser without uploading a single row.
+              Clean spreadsheets, run read-only SQL, and build interactive dashboards in your browser. Your data stays on this device.
             </p>
             <div className="lp-hero-actions">
-              <Link className="lp-cta-primary" href="/workspace">Start Analyzing</Link>
-              <Link className="lp-cta-link" href="/workspace/import-data">Import a local file</Link>
+              <Link className="lp-cta-primary" href="/workspace">Start analyzing</Link>
+              <Link className="lp-cta-link" href="/workspace/import-data">Import a file</Link>
             </div>
             <div className="lp-hero-proof" aria-label="Core privacy guarantees">
               <span><Icon name="shield" />Zero cloud uploads</span>
@@ -49,7 +49,7 @@ export default function Home() {
                 <h2>Your files never leave this device.</h2>
               </div>
               <p>
-                Every import, SQL query, statistical aggregation, chart render, and PDF export runs locally in your browser using DuckDB-Wasm, OPFS, and IndexedDB.
+                Imports, queries, charts, and exports all run in your browser. Your projects are saved in this browser’s storage.
               </p>
             </div>
             <dl className="lp-privacy-ledger">
@@ -69,7 +69,7 @@ export default function Home() {
           <div className="lp-footer-grid">
             <div className="lp-footer-brand">
               <Brand />
-              <p>Your Data. Your Device. Your Insights. Privacy-first analytics powered locally by DuckDB-Wasm.</p>
+              <p>Explore, clean, and report on your data in one browser workspace.</p>
             </div>
             <div className="lp-footer-col">
               <h3>Prepare</h3>
@@ -95,13 +95,13 @@ export default function Home() {
                 <li><Link href="/workspace">Overview</Link></li>
                 <li><Link href="/workspace/smart-assistant">Smart Assistant</Link></li>
                 <li><Link href="/workspace/reports">Reports</Link></li>
-                <li><a href="#privacy">Privacy Architecture</a></li>
+                <li><a href="#privacy">Privacy</a></li>
               </ul>
             </div>
           </div>
           <div className="lp-footer-bottom">
             <span>Zero telemetry · Offline-capable after initial load</span>
-            <Link href="/workspace">Launch Workspace</Link>
+            <Link href="/workspace">Open workspace</Link>
           </div>
         </div>
       </footer>
