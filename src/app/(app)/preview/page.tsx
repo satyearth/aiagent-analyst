@@ -1,19 +1,19 @@
 "use client";
 
-import { useDatasets } from "@/app/workspace/datasets";
-import { SpreadsheetPreview } from "@/app/workspace/spreadsheet-preview";
-import { BeginnerEmpty, BeginnerHeader } from "@/app/workspace/beginner-ui";
+import { EmptyState, PageHeader } from "@/components/ui/page-header";
+import { SpreadsheetPreview } from "@/features/spreadsheet/spreadsheet-preview";
+import { useDatasets } from "@/providers/dataset-provider";
 
 export default function PreviewPage() {
   const { active, project } = useDatasets();
   if (!active) {
     return (
       <div className="bn-page">
-        <BeginnerHeader
+        <PageHeader
           title="Cleaned Data"
           description="Inspect, edit, compare, and download your spreadsheet."
         />
-        <BeginnerEmpty
+        <EmptyState
           title="No spreadsheet loaded yet"
           description="Upload an Excel workbook or CSV file first to review your cleaned data."
         />

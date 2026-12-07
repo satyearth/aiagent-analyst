@@ -1,19 +1,19 @@
 "use client";
 
-import { useDatasets } from "@/app/workspace/datasets";
-import { DashboardView } from "@/app/workspace/dashboard-view";
-import { BeginnerEmpty, BeginnerHeader } from "@/app/workspace/beginner-ui";
+import { EmptyState, PageHeader } from "@/components/ui/page-header";
+import { DashboardView } from "@/features/dashboard/dashboard-view";
+import { useDatasets } from "@/providers/dataset-provider";
 
 export default function DashboardPage() {
   const { active, project } = useDatasets();
   if (!active) {
     return (
       <div className="bn-page">
-        <BeginnerHeader
+        <PageHeader
           title="Dashboard"
           description="Automatic key metrics, interactive charts, and plain-language insights."
         />
-        <BeginnerEmpty
+        <EmptyState
           title="No spreadsheet loaded yet"
           description="Upload an Excel workbook or CSV file first to generate an interactive dashboard."
         />

@@ -1,11 +1,11 @@
 "use client";
 
-import { Settings } from "@/app/workspace/settings";
+import { SettingsView } from "@/features/settings/settings-view";
 
 export default function SettingsPage() {
   return (
     <div className="bn-page">
-      <Settings />
+      <SettingsView />
     </div>
   );
 }

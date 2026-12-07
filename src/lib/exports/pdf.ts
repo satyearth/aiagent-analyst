@@ -1,0 +1,294 @@
+import type { Dataset } from "@/lib/storage/catalog";
+import type { Result } from "@/lib/analytics/analytics";
+import { buildChartOption } from "@/lib/charts/chart-option";
+import { paperChart } from "@/lib/charts/chart-theme";
+import { getReportPages, resolveReportTokens, type Report } from "@/lib/exports/report-model";
+
+export interface PdfExportOptions {
+  quality?: "standard" | "high";
+  pageRange?: string;
+}
+
+function hexToRgb(hex?: string): [number, number, number] {
+  const clean = (hex ?? "").replace("#", "");
+  if (!/^[0-9a-f]{6}$/i.test(clean)) return [40, 100, 203];
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+function parseSelectedPages(rangeSpec: string | undefined, total: number): Set<number> | null {
+  if (!rangeSpec || !rangeSpec.trim() || rangeSpec.trim().toLowerCase() === "all") return null;
+  const set = new Set<number>();
+  for (const part of rangeSpec.split(",")) {
+    const trimmed = part.trim();
+    const dash = trimmed.match(/^(\d+)\s*-\s*(\d+)$/);
+    if (dash) {
+      const start = Math.max(1, Number(dash[1]));
+      const end = Math.min(total, Number(dash[2]));
+      for (let i = start; i <= end; i++) set.add(i);
+    } else if (/^\d+$/.test(trimmed)) {
+      const p = Number(trimmed);
+      if (p >= 1 && p <= total) set.add(p);
+    }
+  }
+  return set.size ? set : null;
+}
+
+async function renderChartPng(result: Result, kind: string, dpr: number, color?: string, labels?: boolean): Promise<string> {
+  const ec = await import("echarts");
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;left:-10000px;top:0;width:720px;height:340px;pointer-events:none;background:#fff;";
+  document.body.appendChild(host);
+  const chart = ec.init(host, undefined, { renderer: "canvas", devicePixelRatio: dpr });
+  try {
+    chart.setOption(buildChartOption(result, kind, paperChart, color, labels), true);
+    return chart.getDataURL({ type: "png", pixelRatio: dpr, backgroundColor: "#ffffff" });
+  } finally {
+    chart.dispose();
+    host.remove();
+  }
+}
+
+export async function exportReportPdf(data: Dataset, report: Report, opts: PdfExportOptions = {}): Promise<Blob> {
+  const { jsPDF } = await import("jspdf");
+  const orientation = report.orientation ?? "portrait";
+  const pageSize = report.pageSize ?? "a4";
+  const format: "a4" | "letter" | [number, number] =
+    pageSize === "custom"
+      ? [report.customWidthMm ?? 210, report.customHeightMm ?? 297]
+      : pageSize;
+
+  const doc = new jsPDF({ unit: "mm", format, orientation });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const m = report.margins ?? { top: 15, right: 15, bottom: 18, left: 15 };
+  const width = Math.max(60, pageW - m.left - m.right);
+  const bottom = pageH - m.bottom;
+  const dpr = opts.quality === "high" ? 3 : 2;
+  const accentRgb = hexToRgb(report.theme?.palette?.[0]);
+  const fontFamily = report.theme?.font === "serif" ? "times" : report.theme?.font === "monospace" ? "courier" : "helvetica";
+
+  let y = m.top + 3;
+
+  const ensureSpace = (needed: number) => {
+    if (y + needed > bottom) {
+      doc.addPage();
+      y = m.top + 3;
+    }
+  };
+
+  doc.setFillColor(...accentRgb);
+  doc.rect(m.left, y - 5, width, 1.4, "F");
+  doc.setFont(fontFamily, "bold");
+  doc.setFontSize(8.5);
+  doc.setTextColor(...accentRgb);
+  doc.text(report.headerText?.trim() || report.theme?.brandTitle?.trim() || "CLEANLYTICS · LOCAL REPORT", m.left, y);
+  doc.setFont(fontFamily, "normal");
+  doc.setTextColor(89, 100, 121);
+  doc.text(`${data.name} · ${new Date().toLocaleDateString()}`, pageW - m.right, y, { align: "right" });
+  y += 7;
+
+  doc.setFont(fontFamily, "bold");
+  doc.setFontSize(18);
+  doc.setTextColor(23, 32, 56);
+  const resolvedTitle = resolveReportTokens(report.title.trim() || `${data.name} report`, data);
+  const titleLines = doc.splitTextToSize(resolvedTitle, width) as string[];
+  doc.text(titleLines, m.left, y);
+  y += titleLines.length * 7;
+
+  if (report.description.trim()) {
+    doc.setFont(fontFamily, "normal");
+    doc.setFontSize(10);
+    doc.setTextColor(89, 100, 121);
+    const descLines = doc.splitTextToSize(resolveReportTokens(report.description.trim(), data), width) as string[];
+    doc.text(descLines, m.left, y);
+    y += descLines.length * 4.8 + 2;
+  }
+
+  doc.setDrawColor(221, 225, 235);
+  doc.line(m.left, y, m.left + width, y);
+  y += 7;
+
+  const pages = getReportPages(report);
+  for (let pageIdx = 0; pageIdx < pages.length; pageIdx++) {
+    const rPage = pages[pageIdx];
+    if (pageIdx > 0) {
+      doc.addPage();
+      y = m.top + 3;
+    }
+    if (pages.length > 1) {
+      doc.setFont(fontFamily, "bold");
+      doc.setFontSize(10);
+      doc.setTextColor(...accentRgb);
+      doc.text(rPage.name, m.left, y);
+      y += 6;
+    }
+
+    for (const section of rPage.sections) {
+      if (section.kind === "page_break") {
+        doc.addPage();
+        y = m.top + 3;
+        continue;
+      }
+      if (section.kind === "divider") {
+        ensureSpace(8);
+        doc.setDrawColor(200, 206, 220);
+        doc.line(m.left, y, m.left + width, y);
+        y += 6;
+        continue;
+      }
+
+      ensureSpace(18);
+      if (section.title.trim()) {
+        doc.setFont(fontFamily, "bold");
+        doc.setFontSize(section.kind === "cover" ? 16 : 12.5);
+        doc.setTextColor(23, 32, 56);
+        const heading = doc.splitTextToSize(resolveReportTokens(section.title, data), width) as string[];
+        doc.text(heading, m.left, y);
+        y += heading.length * (section.kind === "cover" ? 6.5 : 5.5) + 1;
+      }
+
+      if (section.kind === "toc") {
+        const allTitles = pages.flatMap(pg => pg.sections.filter(s => s.kind !== "toc" && s.kind !== "divider" && s.kind !== "page_break" && s.title).map(s => `• ${s.title}`));
+        doc.setFont(fontFamily, "normal");
+        doc.setFontSize(9.5);
+        doc.setTextColor(56, 67, 89);
+        for (const item of allTitles) {
+          ensureSpace(5);
+          doc.text(item, m.left + 2, y);
+          y += 4.8;
+        }
+        y += 3;
+        continue;
+      }
+
+      if (section.text.trim()) {
+        doc.setFont(fontFamily, "normal");
+        doc.setFontSize(9.5);
+        doc.setTextColor(56, 67, 89);
+        const lines = doc.splitTextToSize(resolveReportTokens(section.text.trim(), data), width) as string[];
+        for (const line of lines) {
+          ensureSpace(5);
+          doc.text(line, m.left, y);
+          y += 4.5;
+        }
+        y += 2;
+      }
+
+      if (section.imageDataUrl) {
+        ensureSpace(64);
+        const imgType = section.imageDataUrl.includes("image/jpeg") ? "JPEG" : "PNG";
+        doc.addImage(section.imageDataUrl, imgType, m.left, y, Math.min(width, 120), 60);
+        y += 64;
+      }
+
+      if (section.result && section.kind === "kpi") {
+        ensureSpace(22);
+        doc.setFillColor(246, 247, 250);
+        doc.setDrawColor(221, 225, 235);
+        doc.roundedRect(m.left, y, width, 18, 2, 2, "FD");
+        doc.setFont(fontFamily, "normal");
+        doc.setFontSize(8.5);
+        doc.setTextColor(89, 100, 121);
+        doc.text(section.result.columns[0] ?? "Value", m.left + 5, y + 6);
+        doc.setFont(fontFamily, "bold");
+        doc.setFontSize(15);
+        doc.setTextColor(...accentRgb);
+        doc.text(String(section.result.rows[0]?.[0] ?? "—"), m.left + 5, y + 14);
+        y += 23;
+      } else if (section.result && (section.kind === "table" || section.kind === "audit" || section.kind === "pivot")) {
+        const cols = section.result.columns.slice(0, 8);
+        const colW = width / Math.max(1, cols.length);
+        const rows = section.result.rows.slice(0, 100);
+        const drawHeader = () => {
+          ensureSpace(12);
+          doc.setFillColor(238, 237, 255);
+          doc.rect(m.left, y, width, 6.5, "F");
+          doc.setFont(fontFamily, "bold");
+          doc.setFontSize(8);
+          doc.setTextColor(23, 32, 56);
+          cols.forEach((c, idx) => doc.text(c.slice(0, 22), m.left + idx * colW + 1.5, y + 4.4, { maxWidth: colW - 3 }));
+          y += 6.5;
+        };
+        drawHeader();
+        doc.setFont(fontFamily, "normal");
+        doc.setFontSize(8);
+        for (const row of rows) {
+          if (y + 6 > bottom) {
+            doc.addPage();
+            y = m.top + 3;
+            drawHeader();
+            doc.setFont(fontFamily, "normal");
+            doc.setFontSize(8);
+          }
+          doc.setTextColor(56, 67, 89);
+          cols.forEach((_, idx) => {
+            const val = String(row[idx] ?? "NULL").slice(0, 26);
+            doc.text(val, m.left + idx * colW + 1.5, y + 4.2, { maxWidth: colW - 3 });
+          });
+          doc.setDrawColor(235, 238, 245);
+          doc.line(m.left, y + 5.8, m.left + width, y + 5.8);
+          y += 6;
+        }
+        if (section.result.rows.length > rows.length || section.result.columns.length > cols.length) {
+          ensureSpace(6);
+          doc.setFontSize(7.5);
+          doc.setTextColor(89, 100, 121);
+          doc.text(
+            `Showing ${rows.length} of ${section.result.rows.length} rows (${cols.length} of ${section.result.columns.length} columns). Export XLSX/CSV for complete rows.`,
+            m.left,
+            y + 3.5,
+          );
+          y += 6;
+        }
+        y += 3;
+      } else if (section.result && section.result.rows.length) {
+        ensureSpace(88);
+        const png = await renderChartPng(section.result, section.kind, dpr, section.color ?? report.theme?.palette?.[0], section.labels);
+        doc.addImage(png, "PNG", m.left, y, width, 85);
+        y += 90;
+      }
+
+      if (section.pageBreakAfter) {
+        doc.addPage();
+        y = m.top + 3;
+      } else {
+        y += report.spacingMm ?? 3;
+      }
+    }
+  }
+
+  if (report.assumptions?.trim() || report.freshnessNote?.trim()) {
+    ensureSpace(16);
+    doc.setFont(fontFamily, "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(89, 100, 121);
+    const note = [report.freshnessNote, report.assumptions].filter(Boolean).join(" · ");
+    const lines = doc.splitTextToSize(note, width) as string[];
+    doc.text(lines, m.left, y);
+  }
+
+  const total = doc.getNumberOfPages();
+  const keepPages = parseSelectedPages(opts.pageRange, total);
+  for (let p = 1; p <= total; p++) {
+    doc.setPage(p);
+    doc.setFont(fontFamily, "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(120, 130, 150);
+    doc.text(report.footerText?.trim() || "Cleanlytics · Processed 100% locally in your browser", m.left, pageH - 8);
+    if (report.showPageNumbers !== false) {
+      doc.text(`Page ${p} of ${total}`, pageW - m.right, pageH - 8, { align: "right" });
+    }
+  }
+
+  if (keepPages && keepPages.size < total) {
+    for (let p = total; p >= 1; p--) {
+      if (!keepPages.has(p)) doc.deletePage(p);
+    }
+  }
+
+  return doc.output("blob");
+}

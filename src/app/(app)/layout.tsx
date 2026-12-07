@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { AppShell } from "@/components/app-shell";
-import { DatasetProvider } from "@/app/workspace/datasets";
-import "@/app/workspace/workspace.css";
+import { AppShell } from "@/components/layout/app-shell";
+import { DatasetProvider } from "@/providers/dataset-provider";
+import "@/styles/app.css";
 
 export const metadata = {
   title: "Cleanlytics — Upload, Clean, Preview & Dashboard",

@@ -1,0 +1,107 @@
+"use client";
+
+import type { WorkbookChartCard } from "@/lib/analytics/workbook-analytics";
+import { chartPalette } from "@/lib/charts/chart-theme";
+import { Chart, ResultTable } from "@/components/ui/chart";
+
+export function safeName(name: string) {
+  return name.replace(/[<>:"/\\|?*\p{Cc}]/gu, "-").slice(0, 120) || "Cleanlytics";
+}
+
+export function DashboardChartCard({
+  chart,
+  style,
+  canMoveLeft,
+  canMoveRight,
+  onMove,
+  onHide,
+  onStyleChange,
+  onFullscreen,
+  onDownloadPng,
+  busy,
+}: {
+  chart: WorkbookChartCard;
+  style: { kind: string; color: string };
+  canMoveLeft: boolean;
+  canMoveRight: boolean;
+  onMove: (dir: -1 | 1) => void;
+  onHide: () => void;
+  onStyleChange: (kind: string, color: string) => void;
+  onFullscreen: () => void;
+  onDownloadPng: () => void;
+  busy: boolean;
+}) {
+  const kind = style.kind || chart.mapping.kind;
+  const color = style.color || "";
+
+  const showsShare = chart.mapping.kind === "bar"
+    && chart.result.rows.length <= 10
+    && chart.result.rows.every(row => row[1] != null && Number(row[1]) >= 0)
+    && chart.result.rows.some(row => Number(row[1]) > 0);
+  const available = chart.mapping.kind === "line"
+    ? [["line", "Line"], ["area", "Area"], ["bar", "Columns"]]
+    : chart.mapping.kind === "bar"
+      ? [["bar", "Columns"], ...(showsShare ? [["donut", "Contribution"]] : [])]
+      : [["histogram", "Distribution"]];
+
+  return (
+    <section className="bn-panel bn-stack">
+      <div className="bn-line">
+        <div>
+          <h2>{chart.title}</h2>
+          <p className="bn-soft">{chart.note}</p>
+        </div>
+        <div className="ss-toolbar-group">
+          {canMoveLeft && (
+            <button type="button" className="ws-tool" aria-label={`Move ${chart.title} earlier`} onClick={() => onMove(-1)}>←</button>
+          )}
+          {canMoveRight && (
+            <button type="button" className="ws-tool" aria-label={`Move ${chart.title} later`} onClick={() => onMove(1)}>→</button>
+          )}
+          <button type="button" className="ws-tool" onClick={onFullscreen}>Fullscreen</button>
+          <button type="button" className="ws-tool" aria-label={`Hide ${chart.title}`} onClick={onHide}>Hide</button>
+        </div>
+      </div>
+
+      <Chart
+        result={chart.result}
+        kind={kind}
+        color={color || undefined}
+        integerTicks={chart.mapping.aggregation === "count"}
+        smoothLines={false}
+      />
+      {chart.finding && <p>{chart.finding}</p>}
+
+      <details>
+        <summary>Customize style &amp; inspect values</summary>
+        <div className="bn-stack" style={{ marginTop: "var(--space-2)" }}>
+          <div className="bn-actions">
+            {available.length > 1 && (
+              <label>
+                Chart type{" "}
+                <select value={kind} onChange={e => onStyleChange(e.target.value, color)}>
+                  {available.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                </select>
+              </label>
+            )}
+            <label>
+              Color{" "}
+              <select value={color} onChange={e => onStyleChange(kind, e.target.value)}>
+                <option value="">Default</option>
+                {["Blue", "Orange", "Teal", "Purple", "Gold", "Green"].map((name, idx) => (
+                  <option key={name} value={chartPalette[idx]}>{name}</option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className="ws-tool" disabled={busy} onClick={onDownloadPng}>
+              Download PNG
+            </button>
+          </div>
+          <div className="bn-preview">
+            <ResultTable result={chart.result} nullLabel="" />
+          </div>
+        </div>
+      </details>
+    </section>
+  );
+}

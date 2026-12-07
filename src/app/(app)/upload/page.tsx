@@ -1,7 +1,7 @@
 "use client";
 
-import { BeginnerUpload } from "@/app/workspace/beginner-upload";
+import { UploadView } from "@/features/upload/upload-view";
 
 export default function UploadPage() {
-  return <BeginnerUpload />;
+  return <UploadView />;
 }

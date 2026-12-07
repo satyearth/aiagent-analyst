@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { Brand } from "@/components/brand";
-import { DashboardPreview } from "@/components/dashboard-preview";
-import { Icon } from "@/components/icon";
-import { FeatureSection, FormatCompatibilityBand, Navbar, Workflow } from "@/components/landing";
-import { SiteTheme } from "@/components/site-theme";
+import { Brand } from "@/components/ui/brand";
+import { DashboardPreview } from "@/components/landing/dashboard-preview";
+import { Icon } from "@/components/ui/icon";
+import { FeatureSection, FormatCompatibilityBand, Navbar, Workflow } from "@/components/landing/landing";
+import { SiteTheme } from "@/components/landing/site-theme";
 
 const guarantees = [
   ["Processing", "Spreadsheet engine runs directly inside your browser"],
