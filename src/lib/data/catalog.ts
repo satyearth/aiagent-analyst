@@ -34,6 +34,12 @@ export interface Dataset {
   pipelineId?: string;
   fingerprint?: string;
   workbookName?: string;
+  workbookHeaderRow?: number;
+  workbookSheetIndex?: number;
+  beginnerGoal?: import("./beginner-semantics").BeginnerGoal;
+  beginnerDomain?: string;
+  beginnerImportKey?: string;
+  beginnerQuestions?: import("./beginner-question").BeginnerTurn[];
   qualityRules?: QualityRule[];
   cachedProfile?: ProfileSnapshot;
   businessAnalyses?: import('./module7-business').SavedBusinessAnalysis[];
@@ -73,12 +79,19 @@ export interface Project {
   reportDrafts?: Record<string, Report>;
 }
 const home = "local-workspace";
+export interface BeginnerUploadDraft {
+  files: { id: string; file: File }[];
+  headers: Record<string, number>;
+  excluded: string[];
+  goal: import("./beginner-semantics").BeginnerGoal;
+}
 interface Catalog extends DBSchema {
   datasets: { key: string; value: Dataset & { backend: "opfs" | "idb" } };
   projects: { key: string; value: Project };
   garbage: { key: string; value: string };
   originals: { key: string; value: Blob };
   preferences: { key: string; value: string };
+  beginnerUploads: { key: string; value: BeginnerUploadDraft };
 }
 function remapStep(step:PipelineStep, ids:Map<string,string>):PipelineStep {
   function mappedParams(params:Record<string,unknown>):Record<string,unknown>{
@@ -158,7 +171,7 @@ function remapProject(p:Project,ids:Map<string,string>,versions:Versions):Partia
   };
 }
 function openCatalog() {
-  return openDB<Catalog>("cleanlytics-data", 3, { async upgrade(db, old, _version, tx) {
+  return openDB<Catalog>("cleanlytics-data", 4, { async upgrade(db, old, _version, tx) {
     if (old < 1) {
       db.createObjectStore("datasets", { keyPath: "id" });
       db.createObjectStore("originals");
@@ -171,11 +184,24 @@ function openCatalog() {
       await projects.add({ id: home, name: "My workspace", opened: Date.now(), active });
       await tx.objectStore("preferences").put(home, "project");
     }
+    if (old < 4) db.createObjectStore("beginnerUploads");
   } });
 }
 let connection: ReturnType<typeof openCatalog> | undefined;
 function catalog() {
   return connection ??= openCatalog().catch(error => { connection = undefined; throw error; });
+}
+export async function readBeginnerUpload(projectId: string) {
+  return (await catalog()).get("beginnerUploads", projectId);
+}
+export async function writeBeginnerUpload(projectId: string, draft?: BeginnerUploadDraft) {
+  const db = await catalog();
+  const tx = db.transaction(["projects", "beginnerUploads"], "readwrite");
+  if (!await tx.objectStore("projects").get(projectId)) throw new Error("The project is no longer available.");
+  const store = tx.objectStore("beginnerUploads");
+  if (draft) await store.put(draft, projectId);
+  else await store.delete(projectId);
+  await tx.done;
 }
 async function directory() {
   return (await navigator.storage.getDirectory()).getDirectoryHandle("cleanlytics-originals", { create: true });
@@ -211,7 +237,7 @@ export async function selectDataset(projectId: string, id: string) {
 export type ProjectAction = "create" | "open" | "rename" | "duplicate" | "delete";
 export async function changeProject(action: ProjectAction, id: string, name = "") {
   const db = await catalog();
-  const tx = db.transaction(["projects","datasets","originals","preferences","garbage"], "readwrite");
+  const tx = db.transaction(["projects","datasets","originals","preferences","garbage","beginnerUploads"], "readwrite");
   const projects = tx.objectStore("projects");
   const datasets = tx.objectStore("datasets");
   const prefs = tx.objectStore("preferences");
@@ -230,6 +256,7 @@ export async function changeProject(action: ProjectAction, id: string, name = ""
       else await tx.objectStore("garbage").put(key,key);
     }
     await projects.delete(id);
+    await tx.objectStore("beginnerUploads").delete(id);
     let next = (await projects.getAll()).sort((a,b) => b.opened-a.opened)[0];
     if (!next) {
       next = { id: crypto.randomUUID(), name: "My workspace", opened: now };
@@ -290,13 +317,14 @@ export async function clearAllWorkspaceData() {
       await dir.removeEntry(key).catch(() => {});
     }
   } catch { /* OPFS may be unavailable. */ }
-  const tx = db.transaction(["projects", "datasets", "originals", "preferences", "garbage"], "readwrite");
+  const tx = db.transaction(["projects", "datasets", "originals", "preferences", "garbage", "beginnerUploads"], "readwrite");
   await Promise.all([
     tx.objectStore("projects").clear(),
     tx.objectStore("datasets").clear(),
     tx.objectStore("originals").clear(),
     tx.objectStore("preferences").clear(),
     tx.objectStore("garbage").clear(),
+    tx.objectStore("beginnerUploads").clear(),
   ]);
   const fresh: Project = { id: crypto.randomUUID(), name: "My workspace", opened: Date.now() };
   await tx.objectStore("projects").add(fresh);
@@ -326,6 +354,12 @@ export async function saveDataset(projectId: string, data: Dataset, source: Blob
     const tx = db.transaction(["datasets", "originals", "projects"], "readwrite");
     const project = await tx.objectStore("projects").get(projectId);
     if (!project) throw new Error("Project has been deleted.");
+    if (data.beginnerImportKey) {
+      const records = await tx.objectStore("datasets").getAll();
+      if (records.some(record => record.projectId === projectId && record.beginnerImportKey === data.beginnerImportKey)) {
+        throw new Error("Another tab already saved this table. Reopen Upload Data and resume the saved upload.");
+      }
+    }
     await Promise.all([tx.done, tx.objectStore("datasets").add({ ...data, projectId, storageKey: stored.storageKey, bytes: source.size, backend: stored.backend }),
       tx.objectStore("projects").put({ ...project, active: data.id, opened: Date.now() }),
       stored.backend === "idb" && tx.objectStore("originals").add(source, data.id)]);

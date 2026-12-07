@@ -126,7 +126,7 @@ function sliceSheetRows(rows: WorkbookSheet["data"], options?: ImportOptions) {
 
   const rawHeader = headerIdx >= 0 ? clip(rows[headerIdx] ?? []) : [];
   const dataRows = rows.slice(startIdx, options?.maxRows ? startIdx + options.maxRows : undefined).map(clip);
-  const width = Math.max(rawHeader.length, ...dataRows.map(r => r.length), 0);
+  const width = dataRows.reduce((max, row) => Math.max(max, row.length), rawHeader.length);
   if (!width) throw new Error("The selected range is empty.");
 
   const header = dedupeHeaders(Array.from({ length: width }, (_, i) => {
@@ -149,6 +149,7 @@ function normalizeDelimited(rawBytes: Uint8Array, ext: string, options?: ImportO
 
   // Fast-path clean UTF-8 CSV without custom overrides or duplicate/missing headers
   const defaultCsv = ext === "csv" && decoded.encoding === "utf-8" && delim === "," && !meta.duplicateHeaders &&
+    (options?.headerRow === 1 || meta.hasHeader) &&
     (options?.headerRow === undefined || options.headerRow === 1) && !options?.startRow && !options?.maxRows;
   if (defaultCsv) {
     return { bytes: rawBytes, format: "csv" as const, detected: { encoding: decoded.encoding, delimiter: ",", hasHeader: true } };
@@ -174,7 +175,8 @@ async function materialize(data: Pick<Dataset, "id" | "format" | "sheet">, file:
   let detected: InspectResult["detected"] = {};
 
   if (["xlsx", "ods", "xml", "pdf"].includes(format)) {
-    const selected = sheet ?? (await workbook(file, format)).find(s => s.sheet === data.sheet) ?? (await workbook(file, format))[0];
+    const sheets = sheet ? [sheet] : await workbook(file, format);
+    const selected = sheet ?? (data.sheet === undefined ? sheets[0] : sheets.find(s => s.sheet === data.sheet));
     if (!selected?.data.length) throw new Error("The selected table or worksheet is empty.");
     const rows = sliceSheetRows(selected.data, options);
     bytes = rowsToCsvBytes(rows);
@@ -337,7 +339,8 @@ export async function ensureTable(data: Dataset) {
       const conn=await (await database()).connect();
       try{await conn.query("DROP TABLE IF EXISTS "+table(data.id));}finally{await conn.close();}
     }
-    await materialize(data,await original(data));
+    await materialize(data,await original(data),undefined,
+      data.workbookHeaderRow === undefined ? undefined : { headerRow: data.workbookHeaderRow });
   })();
   loaded.set(data.id,job);loadedVersion.set(data.id,key);
   try{await job;}catch(e){if(loaded.get(data.id)===job){loaded.delete(data.id);loadedVersion.delete(data.id);}throw e;}

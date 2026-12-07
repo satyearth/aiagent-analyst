@@ -39,6 +39,18 @@ const DatasetSchema = z.object({
     at: z.number(),
   }).optional(),
   sheet: z.string().optional(),
+  workbookHeaderRow: z.number().int().min(0).max(1048576).optional(),
+  workbookSheetIndex: z.number().int().nonnegative().optional(),
+  beginnerGoal: z.enum(["complete", "clean", "understand", "dashboard", "report"]).optional(),
+  beginnerDomain: z.string().max(100).optional(),
+  beginnerQuestions: z.array(z.object({
+    question: z.string().max(1000), answer: z.string().max(10000),
+    chart: z.enum(["line", "bar"]).optional(),
+    result: z.object({
+      columns: z.array(z.string()).length(2),
+      rows: z.array(z.array(z.string().nullable()).length(2)).max(100),
+    }).optional(),
+  })).max(30).optional(),
   description: z.string().optional(),
   columns: z.array(ColumnSchema).min(1),
   rowCount: z.number().int().nonnegative(),
