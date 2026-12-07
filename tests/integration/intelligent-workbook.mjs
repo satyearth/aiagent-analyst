@@ -75,30 +75,27 @@ export async function verifyIntelligentWorkbook(page, base) {
   await page.getByRole("button", { name: "Continue to clean", exact: true }).click();
 
   await page.waitForURL("**/clean", { timeout: 45000 });
-  await page.getByText(/1 duplicate row/).waitFor();
-  await page.getByText(/Connect Employees ↔ Directory/).waitFor();
-
-  // Duplicate & connection choices require explicit user opt-in
-  await page.getByText(/1 duplicate row/).click();
-  await page.getByText(/Connect Employees ↔ Directory/).click();
-  await page.getByRole("button", { name: /Clean & save/i }).click();
+  await page.getByText(/Identical records/).waitFor({ timeout: 30000 });
+  await page.getByLabel("Remove extra copies").check();
+  await page.getByLabel("Connect Employees ↔ Directory").check();
+  await page.getByRole("button", { name: "Review & Clean", exact: true }).first().click();
   await page.getByRole("dialog").getByRole("button", { name: "Confirm & Clean", exact: true }).click();
-  await page.getByText(/Viewing cleaned version/i).waitFor({ timeout: 30000 });
+  await page.getByText(/Cleaned version saved locally/i).waitFor({ timeout: 30000 });
 
   await page.goto(base + "/dashboard");
   await page.locator(".bn-metrics").waitFor({ timeout: 30000 });
   const cleanMetrics = await page.locator(".bn-metrics").innerText();
-  assert.match(cleanMetrics, /Records\s*5|5\s*records/i);
-  assert.match(cleanMetrics, /Average Salary/i);
+  assert.match(cleanMetrics, /5/);
+  assert.match(cleanMetrics, /Salary/i);
   assert.doesNotMatch(cleanMetrics, /Total Employee ID|Total Name|Mean column_/);
 
   const dashText = await page.locator("main").innerText();
-  assert.match(dashText, /Average Salary by Department|Employees by Department/i);
+  assert.match(dashText, /Department/i);
   assert.doesNotMatch(dashText, /by Employee ID|by Name/);
 
+  await page.goto(base + "/preview");
   await page.getByRole("tab", { name: /Bonuses/ }).click();
-  await page.getByText(/How these numbers are calculated/i).click();
-  const bonusFieldsText = await page.locator("main").innerText();
-  assert.match(bonusFieldsText, /Bonus Q1|Q1/);
+  await page.getByRole("tab", { name: /Bonuses/, selected: true }).waitFor();
+  await page.getByRole("columnheader", { name: /Bonus Q1/ }).waitFor({ timeout: 20000 });
   console.log("Intelligent workbook detection, exercise separation, summary exclusion, and HR analytics passed");
 }

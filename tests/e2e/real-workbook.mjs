@@ -256,6 +256,7 @@ export async function verifyRealWorkbook(page, base) {
   // 6. My Files & Simple Settings
   await page.getByRole("link", { name: "My Files", exact: true }).click();
   await page.waitForURL("**/files");
+  await page.getByRole("heading", { level: 1, name: "My Files", exact: true }).waitFor();
   const filesText = await page.locator("main").innerText();
   assert.match(filesText, /Cleanlytics_Real_World_Test\.xlsx/);
   assert.match(filesText, /5 sheets/);

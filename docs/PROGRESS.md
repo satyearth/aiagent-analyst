@@ -366,3 +366,21 @@ Added the default Beginner experience alongside every existing professional modu
   - Scoped `activeProjectTables()` strictly to the active workbook (`workbookName::fingerprint`) or single active root table (`src/lib/data/workbook-analytics.ts`), tagged all sample tables `retailDemo: true` (`src/lib/data/sample-project.ts`), cleared unsubmitted prior items on new file drops while hiding Resume banners on upload errors (`beginner-upload.tsx`), keyed workflow views by `${project?.id}:${active.rootOriginalId ?? active.id}`, guarded `DashboardView` against stale analysis mismatches, and updated `MyFiles` (`my-files.tsx`) to list and switch across all saved workbooks/files cleanly.
 - **Verified Checks (after final edits, offline Microsoft Edge harness)**:
   - `npm run lint`, `npm run build`, `npm run test:import -- --dataset-isolation` (Sample data → `Cleanlytics_Real_World_Test.xlsx` → corrupt `.xlsx` error → `HR_Workforce_Pay.csv` → `Marketing_Campaigns.xlsx` → reloads → `My Files` switching → persistent browser restart recovery), and `npm run test:import -- --real-workbook` passed.
+
+
+## 2026-12-07 — Repository Cleanup & Feature-Oriented Architecture
+
+- **Safety Checkpoint**: Created recoverable Git tag `checkpoint/pre-repo-cleanup` at commit `3e78efc` while preserving all IndexedDB (`cleanlytics-data` v4 stores), OPFS (`cleanlytics-originals`), `localStorage` theme keys, and `/workspace` → `/upload` redirect compatibility.
+- **Dead Code & Unsupported Format Removal**:
+  - Removed 40 unreachable obsolete BI files (`assistant*.ts`, `boards.ts`, `board-types.ts`, `combine.ts`, `dashboard-*.ts`, `module7-*.ts`, `report-*.ts`, `reports.ts`, `samples.ts`, `select-search.tsx`, `sql-run.ts`, `studio-*.ts`, `visualization-*.ts`, `beginner-question.ts`) and pruned unused legacy BI CSS classes from `src/styles/app.css`.
+  - Removed unused dependencies (`@tanstack/react-table`, `pdfjs-dist`) and legacy ODS/XML/PDF/JSON ingestion paths (`src/lib/parsing/import-parsers.ts`, `src/lib/database/engine.ts`), renamed `scripts/duckdb-assets.mjs` → `scripts/prepare-assets.mjs` (removing `public/pdf/` staging), and removed unused `public/samples/*` files beyond `retail-sales.csv` and `retail-messy-demo.csv`.
+- **Feature-Oriented Architecture (`src/`)**:
+  - Reorganized `src/` into `src/app/`, `src/features/{upload,cleaning,spreadsheet,dashboard,files,settings}/`, `src/components/{landing,layout,ui}/`, `src/providers/dataset-provider.tsx`, `src/hooks/use-async-resource.ts`, `src/lib/{analytics,charts,cleaning,database,exports,parsing,storage,utils}/`, `src/styles/`, and `src/types/data.ts`.
+  - Renamed UI modules clearly (`upload-view.tsx`, `cleaning-view.tsx`, `my-files-view.tsx`, `settings-view.tsx`, `file-import.ts`, `semantic-analysis.ts`, `data-analysis.ts`) and split helper/card submodules (`cell-format.ts`, `chart-card.tsx`, `workbook-tabs.tsx`, `page-header.tsx`, `state-notice.tsx`).
+- **Consolidated Documentation & Tests**:
+  - Consolidated documentation to `README.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/EXCEL-FIRST.md`, `docs/TESTING.md`, and `docs/PROGRESS.md` (reducing `docs/` from 17 to 4 files).
+  - Reorganized tests into `tests/unit/parsing.test.mjs`, `tests/integration/{security-and-backup,intelligent-workbook}.mjs`, `tests/e2e/{dataset-isolation,real-workbook}.mjs`, `tests/benchmarks/excel-benchmark.mjs`, `tests/fixtures/`, and unified CLI runner `tests/run.mjs`.
+- **Verified Checks & Repository Metrics**:
+  - Codebase reduced from `101` `src` files (`21,282` lines) to `66` files (`14,267` lines), docs from `17` to `4` files, production dependencies from `12` to `10` (`npm audit --omit=dev`: `0` vulnerabilities), and tracked repository bytes from `1,885,606` to `1,017,844` bytes.
+  - `npx tsc --noEmit`, `npm run lint` (`0` errors, `0` warnings), `npm run build` (`next build --webpack`, `10` routes, `.next/static` `3.53 MB`), and `npm run test:all` (`5` unit tests + `e2e:dataset-isolation` + `e2e:real-workbook` + `integration:security-and-backup` + `integration:intelligent-workbook`, zero external requests) all passed.
+

@@ -31,13 +31,13 @@ export async function verifySecurityAndBackup(page, base) {
   await page.getByRole("link", { name: "Proceed to Cleaned Data", exact: true }).first().click();
   await page.waitForURL("**/preview", { timeout: 30000 });
 
-  await page.getByRole("gridcell", { name: "=1+1", exact: true }).waitFor();
+  await page.getByRole("cell", { name: "=1+1", exact: true }).waitFor();
   assert.equal(xssTriggered, false);
   assert.equal(await page.evaluate(() => window.__xss), undefined);
 
   const [csvDownload] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("button", { name: "CSV", exact: true }).click(),
+    page.getByRole("button", { name: "Download CSV", exact: true }).click(),
   ]);
   const csvOut = (await readFile(await csvDownload.path())).toString("utf8");
   assert.match(csvOut, /'=1\+1/);
@@ -61,7 +61,7 @@ export async function verifySecurityAndBackup(page, base) {
     "../evil.bin": strToU8("abc"),
   });
   await page.goto(base + "/files");
-  await page.getByLabel("Restore backup file").setInputFiles({
+  await page.getByLabel("Restore backup", { exact: true }).setInputFiles({
     name: "traversal.cleanlytics.zip",
     mimeType: "application/zip",
     buffer: Buffer.from(traversalZip),
