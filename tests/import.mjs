@@ -43,6 +43,9 @@ try {
   if (process.argv.includes("--beginner-domains")) {
     await (await import("./beginner.mjs")).verifyBeginnerDomains(page, base);
     assert.deepEqual(external, []);
+  } else if (process.argv.includes("--intelligent-workbook")) {
+    await (await import("./intelligent-workbook.mjs")).verifyIntelligentWorkbook(page, base);
+    assert.deepEqual(external, []);
   } else if (process.argv.includes("--beginner")) {
     await (await import("./beginner.mjs")).verifyBeginner(page, base);
     assert.deepEqual(external, []);
