@@ -84,14 +84,14 @@ Legacy `/workspace` redirects to `/upload` so existing bookmarks recover cleanly
 - [x] Verify Homepage build + lint cleanly across desktop/tablet/mobile routes.
 
 ### Phase 3: Excel (`.xlsx`) & CSV Import Reliability
-- [ ] Upload UX strictly `.xlsx` & `.csv` (drag/drop, Choose file, Try sample data, Resume recent work).
-- [ ] Auto-inspect upon upload with cancel, progress state, and human-friendly error messages.
-- [ ] Preserve multi-sheet workbook grouping, cached formula values, offset/merged/multi-row headers, multi-region selection only when ambiguous.
+- [x] Upload UX strictly `.xlsx` & `.csv` (drag/drop, Choose file, Try sample data, Resume recent work).
+- [x] Auto-inspect upon upload with cancel, progress state, and human-friendly error messages.
+- [x] Preserve multi-sheet workbook grouping, cached formula values, offset/merged/multi-row headers, multi-region selection only when ambiguous.
 
 ### Phase 4: Comprehensive Smart Cleaning (`/clean`)
-- [ ] Auto-scan selected sheets with plain-language issue grouping, before/after examples, and impact notes.
-- [ ] Preselect ONLY lossless safe formatting fixes; require explicit user choice for deletions, duplicates, missing fills, category merges, outliers, ambiguous dates.
-- [ ] Single primary `Review & Clean` action, fast `"Your data is ready"` path for clean files, undo/redo, step skip.
+- [x] Auto-scan selected sheets with plain-language issue grouping, before/after examples, and impact notes.
+- [x] Preselect ONLY lossless safe formatting fixes; require explicit user choice for deletions, duplicates, missing fills, category merges, outliers, ambiguous dates.
+- [x] Single primary `Review & Clean` action, fast `"Your data is ready"` path for clean files, undo/redo, step skip.
 
 ### Phase 5: Full-Width Excel-Style Cleaned Data Page (`/preview`)
 - [ ] Full-width Excel-like spreadsheet grid: worksheet tabs, column letters/headers, row numbers, sticky headers, horizontal/vertical scroll, column resize.

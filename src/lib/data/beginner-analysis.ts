@@ -86,7 +86,7 @@ export async function checkQuality(data: Dataset) {
     issue => issue.kind !== "outliers" || !idOrText.has(issue.column),
   );
 
-  // Detect any 100% blank rows inside the table (if any survived CSV/Excel import)
+  // Detect 100% blank rows, formula errors (#N/A, #VALUE!, etc.), and invisible/repeated spacing
   let blankRows = 0;
   try {
     const emptyCond = data.columns
@@ -98,14 +98,93 @@ export async function checkQuality(data: Dataset) {
     }
   } catch { blankRows = 0; }
 
-  // Supplement with semantic value-signal detections (formatted currency/numbers or text dates stored as VARCHAR, placeholder headers)
   const extraIssues: ProfilingIssue[] = [];
   const coveredColumns = new Set(rawIssues.filter(i => i.kind === "inconsistent_type").map(i => i.column));
+
+  if (blankRows > 0 && data.columns[0]) {
+    extraIssues.push({
+      id: "blank-rows",
+      column: data.columns[0].name,
+      kind: "missing",
+      severity: "low",
+      title: `${blankRows.toLocaleString()} completely blank ${blankRows === 1 ? "row" : "rows"}`,
+      description: "Rows where every single column is empty.",
+      affectedCount: blankRows,
+      suggestedOp: "Drop blank rows",
+      whereSql: data.columns.map(c => `(${identifier(c.name)} IS NULL OR trim(CAST(${identifier(c.name)} AS VARCHAR)) = '')`).join(" AND "),
+    });
+  }
+
+  const formulaErrCols = new Set<string>();
+  const formulaErrCounts = new Map<string, number>();
+  const hiddenCharCols = new Map<string, number>();
+  for (const col of data.columns.slice(0, 30)) {
+    if (!/VARCHAR|TEXT|STRING/i.test(col.type)) continue;
+    const cid = identifier(col.name);
+    try {
+      const r = await query(
+        data,
+        `SELECT count(*) FILTER (WHERE regexp_matches(upper(trim(${cid})), '^#(N/A|REF!|VALUE!|NAME\\?|DIV/0!|NUM!|NULL!|SPILL!|CALC!)$')), count(*) FILTER (WHERE regexp_matches(${cid}, '[\\x00-\\x1F\\x7F\\u200B-\\u200D\\uFEFF]') OR ${cid} <> regexp_replace(${cid}, '\\s+', ' ', 'g')) FROM ${table(data.id)}`,
+      );
+      const ferr = Number(r.rows[0]?.[0] ?? 0);
+      const hidden = Number(r.rows[0]?.[1] ?? 0);
+      if (ferr > 0) {
+        formulaErrCols.add(col.name);
+        formulaErrCounts.set(col.name, ferr);
+      }
+      if (hidden > 0 && !rawIssues.some(i => i.kind === "whitespace" && i.column === col.name)) {
+        hiddenCharCols.set(col.name, hidden);
+      }
+    } catch { /* skip */ }
+  }
+
+  for (const colName of formulaErrCols) {
+    const ferr = formulaErrCounts.get(colName) ?? 1;
+    const cid = identifier(colName);
+    extraIssues.push({
+      id: `formula-err-${colName}`,
+      column: colName,
+      kind: "inconsistent_type",
+      severity: "medium",
+      title: `Spreadsheet formula errors in ${colName}`,
+      affectedCount: ferr,
+      suggestedOp: "Clear formula errors",
+      description: `${colName} contains spreadsheet formula error text such as #N/A or #VALUE!.`,
+      whereSql: `regexp_matches(upper(trim(CAST(${cid} AS VARCHAR))), '^#(N/A|REF!|VALUE!|NAME\\?|DIV/0!|NUM!|NULL!|SPILL!|CALC!)$')`,
+    });
+  }
+
+  for (const [colName, hiddenCount] of hiddenCharCols.entries()) {
+    const cid = identifier(colName);
+    extraIssues.push({
+      id: `hidden-ws-${colName}`,
+      column: colName,
+      kind: "whitespace",
+      severity: "low",
+      title: `Extra spacing or invisible characters in ${colName}`,
+      affectedCount: hiddenCount,
+      suggestedOp: "Strip invisible characters",
+      description: `${colName} contains repeated spaces or invisible characters that can break matching.`,
+      whereSql: `regexp_matches(${cid}, '[\\x00-\\x1F\\x7F\\u200B-\\u200D\\uFEFF]') OR ${cid} <> regexp_replace(${cid}, '\\s+', ' ', 'g')`,
+    });
+  }
 
   for (const field of semantic.fields) {
     const sig = signals?.[field.name];
     if (!sig || coveredColumns.has(field.name)) continue;
-    if (!numeric(field.type) && sig.nonNullCount >= 2 && sig.currencyLikeCount / sig.nonNullCount >= 0.6) {
+    if (!numeric(field.type) && sig.nonNullCount >= 2 && sig.percentLikeCount / sig.nonNullCount >= 0.7) {
+      extraIssues.push({
+        id: `beginner-pct-${field.name}`,
+        column: field.name,
+        kind: "inconsistent_type",
+        severity: "low",
+        title: `Percentages stored as text in ${field.name}`,
+        affectedCount: sig.percentLikeCount,
+        suggestedOp: "Normalize percentage",
+        description: `${field.name} contains percentage strings (for example, 12.5%).`,
+        whereSql: `${identifier(field.name)} IS NOT NULL`,
+      });
+    } else if (!numeric(field.type) && sig.nonNullCount >= 2 && sig.currencyLikeCount / sig.nonNullCount >= 0.6) {
       extraIssues.push({
         id: `beginner-curr-${field.name}`,
         kind: "inconsistent_type",
@@ -154,14 +233,14 @@ export async function checkQuality(data: Dataset) {
       case "duplicates":
         return {
           issue,
-          category: "safe",
+          category: "decision",
           title: "Identical records",
           explanation: plainDescription(issue),
           choices: [{
             id: `${issue.id}:dedup`,
             label: "Remove extra copies",
             consequence: "Keeps one copy of each identical row and saves a reversible cleaned version.",
-            recommended: true,
+            requiresDecision: true,
             step: { column: issue.column, op: "Remove duplicates", value: "", replacement: "" },
           }],
         };
@@ -170,41 +249,71 @@ export async function checkQuality(data: Dataset) {
         return {
           issue,
           category: "safe",
-          title: `Extra spaces in ${issue.column}`,
+          title: `Extra spaces or hidden characters in ${issue.column}`,
           explanation: plainDescription(issue),
           choices: [{
             id: `${issue.id}:trim`,
-            label: "Trim leading and trailing spaces",
-            consequence: "Removes extra spaces at the start and end of text without altering words inside.",
+            label: "Clean extra spaces and invisible characters",
+            consequence: "Lossless cleanup: removes leading/trailing spaces and hidden characters without altering words.",
             recommended: true,
-            step: { column: issue.column, op: "Trim whitespace", value: "", replacement: "" },
+            step: {
+              column: issue.column,
+              op: issue.suggestedOp === "Strip invisible characters" ? "Strip invisible characters" : "Trim whitespace",
+              value: "",
+              replacement: "",
+            },
           }],
         };
 
       case "inconsistent_categories":
         return {
           issue,
-          category: "format",
-          title: `Inconsistent text casing in ${issue.column}`,
+          category: "decision",
+          title: `Inconsistent text casing or variants in ${issue.column}`,
           explanation: plainDescription(issue),
           choices: [{
             id: `${issue.id}:titlecase`,
             label: "Standardize capitalization (Title Case)",
             consequence: "Combines variants like \"sales\" and \"Sales\" so totals and charts group them together.",
-            recommended: true,
+            requiresDecision: true,
             step: { column: issue.column, op: "Title case", value: "", replacement: "" },
           }],
         };
 
       case "inconsistent_type": {
+        if (issue.suggestedOp === "Clear formula errors") {
+          return {
+            issue,
+            category: "decision",
+            title: `Spreadsheet formula errors in ${issue.column}`,
+            explanation: issue.description,
+            choices: [{
+              id: `${issue.id}:clearferr`,
+              label: `Replace formula error text (#N/A, #VALUE!, etc.) in ${issue.column} with blank cells`,
+              consequence: "Turns error tokens into empty cells so summaries work accurately.",
+              requiresDecision: true,
+              step: { column: issue.column, op: "Clear formula errors", value: "", replacement: "" },
+            }],
+          };
+        }
         const isCurrency = Boolean(sig && (sig.currencyLikeCount > 0 || ["Salary", "Revenue", "Cost", "Profit", "Price"].includes(field?.role ?? "")));
+        const isPercent = issue.suggestedOp === "Normalize percentage" || Boolean(sig && sig.percentLikeCount > 0 && sig.percentLikeCount / Math.max(1, sig.nonNullCount) >= 0.7);
         const isDateText = field?.subtype === "date" && !/DATE|TIME/i.test(colInfo?.type ?? "");
+        const ambiguousDates = Boolean(sig?.ambiguousDates);
         const choices: QualityFixChoice[] = [];
-        if (isCurrency && (!sig || sig.mixedType === false)) {
+        if (isPercent) {
+          choices.push({
+            id: `${issue.id}:percent`,
+            label: `Convert ${issue.column} percentages to numbers`,
+            consequence: "Converts strings like 12.5% into decimal numbers cleanly.",
+            recommended: true,
+            step: { column: issue.column, op: "Normalize percentage", value: "", replacement: "" },
+          });
+        } else if (isCurrency && (!sig || sig.mixedType === false)) {
           choices.push({
             id: `${issue.id}:currency`,
             label: `Convert ${issue.column} currency text to numbers`,
-            consequence: "Strips currency symbols ($/€/£/₹) and commas so averages and totals work reliably.",
+            consequence: "Lossless format fix: strips currency symbols ($/€/£/₹) and commas so sums work.",
             recommended: true,
             step: { column: issue.column, op: "Normalize currency", value: "", replacement: "" },
           });
@@ -212,7 +321,7 @@ export async function checkQuality(data: Dataset) {
           choices.push({
             id: `${issue.id}:number`,
             label: `Convert ${issue.column} text to numbers`,
-            consequence: "Strips commas/spaces and converts clean text values into numbers.",
+            consequence: "Lossless format fix: strips commas/spaces and converts clean numbers.",
             recommended: true,
             step: { column: issue.column, op: "Normalize number", value: "", replacement: "" },
           });
@@ -220,14 +329,16 @@ export async function checkQuality(data: Dataset) {
           choices.push({
             id: `${issue.id}:date`,
             label: `Convert ${issue.column} text dates to calendar dates`,
-            consequence: "Parses ISO, Month-name, and slash date text into consistent calendar dates so monthly trends work.",
-            recommended: true,
+            consequence: ambiguousDates
+              ? "Some dates use slash formats like 01/02/2025 where month and day could swap. Review examples before applying."
+              : "Parses ISO and named-month dates into consistent calendar dates.",
+            ...(ambiguousDates ? { requiresDecision: true } : { recommended: true }),
             step: { column: issue.column, op: "Standardize date", value: "auto", replacement: "" },
           });
         }
         return {
           issue,
-          category: choices.length ? "format" : "notice",
+          category: choices.some(c => c.recommended) ? "format" : choices.length ? "decision" : "notice",
           title: `Mixed or text formats in ${issue.column}`,
           explanation: field?.clarification ?? plainDescription(issue),
           choices,
@@ -237,18 +348,34 @@ export async function checkQuality(data: Dataset) {
       case "empty_column":
         return {
           issue,
-          category: "safe",
+          category: "decision",
           title: `Empty column · ${issue.column}`,
           explanation: plainDescription(issue),
           choices: data.columns.length > 1 ? [{
             id: `${issue.id}:dropcol`,
             label: `Remove empty column (${issue.column})`,
             consequence: "Removes this completely blank column from the cleaned copy (original keeps it).",
+            requiresDecision: true,
             step: { column: issue.column, op: "Remove column", value: "", replacement: "" },
           }] : [],
         };
 
       case "missing": {
+        if (issue.id === "blank-rows") {
+          return {
+            issue,
+            category: "decision",
+            title: `Completely empty rows`,
+            explanation: `${issue.affectedCount.toLocaleString()} completely blank rows were found.`,
+            choices: [{
+              id: "blank-rows:drop",
+              label: "Remove completely blank rows",
+              consequence: "Deletes only rows where every cell is empty.",
+              requiresDecision: true,
+              step: { column: issue.column, op: "Drop blank rows", value: "", replacement: "" },
+            }],
+          };
+        }
         const isNumCol = Boolean(colInfo && numeric(colInfo.type));
         const isNumericAgg = numericFields.some(f => f.name === issue.column);
         const choices: QualityFixChoice[] = [

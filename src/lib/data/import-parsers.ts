@@ -41,6 +41,48 @@ export function decodeBytes(bytes: Uint8Array, preferred: EncodingOption = "auto
   }
 }
 
+export function splitDelimitedRecords(text: string, delim: string, maxRecords?: number): string[][] {
+  const records: string[][] = [];
+  let row: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+
+  const pushCell = () => {
+    row.push(cur);
+    cur = "";
+  };
+
+  const pushRow = () => {
+    pushCell();
+    if (row.some(cell => cell.trim() !== "")) records.push(row);
+    row = [];
+  };
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      if (inQuotes && text[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === delim && !inQuotes) {
+      pushCell();
+    } else if ((ch === "\r" || ch === "\n") && !inQuotes) {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      pushRow();
+      if (maxRecords && records.length >= maxRecords) return records;
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.length > 0 || row.length > 0) {
+    pushRow();
+  }
+  return records;
+}
+
 export function splitDelimitedLine(line: string, delim: string): string[] {
   const cells: string[] = [];
   let cur = "";

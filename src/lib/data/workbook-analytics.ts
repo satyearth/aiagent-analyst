@@ -119,10 +119,8 @@ export async function proposeWorkbookImprovements(
 
   for (const { ds, quality } of qualities) {
     const shortName = ds.workbookTableName ?? ds.sheet ?? ds.name;
-    const wsCols = new Set(quality.items.filter(i => i.issue.kind === "whitespace").map(i => i.issue.column));
-    const catCols = new Set(quality.items.filter(i => i.issue.kind === "inconsistent_categories").map(i => i.issue.column));
 
-    // Exact duplicates
+    // Exact duplicates (MUST require explicit confirmation — never preselected)
     for (const item of quality.items.filter(i => i.issue.kind === "duplicates")) {
       const ch = item.choices[0];
       if (!ch) continue;
@@ -134,49 +132,58 @@ export async function proposeWorkbookImprovements(
         explanation: "Found identical rows across every column.",
         consequence: ch.consequence,
         affectedCount: item.issue.affectedCount,
+        requiresDecision: true,
+        steps: [ch.step],
+        previewSqlHint: item.issue.whereSql,
+      });
+    }
+
+    // Lossless spacing / invisible character trim (safe to preselect)
+    for (const item of quality.items.filter(i => i.issue.kind === "whitespace" && i.choices.length > 0)) {
+      const ch = item.choices[0];
+      cleanActions.push({
+        id: `${ds.id}:ws:${item.issue.column}`,
+        dataset: ds,
+        column: item.issue.column,
+        title: `${shortName} (${item.issue.column}): Extra spacing or hidden characters`,
+        explanation: `Leading, trailing, or hidden whitespace in ${item.issue.column} can split identical labels.`,
+        consequence: ch.consequence,
+        affectedCount: item.issue.affectedCount,
         requiresDecision: false,
         steps: [ch.step],
         previewSqlHint: item.issue.whereSql,
       });
     }
 
-    // Group spacing + casing cleanly per column (avoids showing two separate cards for "store" and " STORE ")
-    const textColumns = Array.from(new Set([...wsCols, ...catCols]));
-    for (const col of textColumns) {
-      const wsItem = quality.items.find(i => i.issue.kind === "whitespace" && i.issue.column === col);
-      const catItem = quality.items.find(i => i.issue.kind === "inconsistent_categories" && i.issue.column === col);
-      const steps: Step[] = [];
-      if (wsItem) steps.push({ column: col, op: "Trim whitespace", value: "", replacement: "" });
-      if (catItem) steps.push({ column: col, op: "Title case", value: "", replacement: "" });
-      const count = Math.max(wsItem?.issue.affectedCount ?? 0, catItem?.issue.affectedCount ?? 0);
+    // Category casing/merging (MUST require explicit confirmation)
+    for (const item of quality.items.filter(i => i.issue.kind === "inconsistent_categories" && i.choices.length > 0)) {
+      const ch = item.choices[0];
       cleanActions.push({
-        id: `${ds.id}:fmt:${col}`,
+        id: `${ds.id}:cat:${item.issue.column}`,
         dataset: ds,
-        column: col,
-        title: `${shortName} (${col}): Spacing or capitalization differences`,
-        explanation: catItem?.issue.description
-          ? `${catItem.issue.description}.`
-          : `Extra spaces or inconsistent casing in ${col} can split identical groups.`,
-        consequence: "Trims extra spaces and unifies capitalization (e.g. \"store\", \" STORE \" → \"Store\").",
-        affectedCount: count,
-        requiresDecision: false,
-        steps,
-        previewSqlHint: catItem?.issue.whereSql ?? wsItem?.issue.whereSql,
+        column: item.issue.column,
+        title: `${shortName} (${item.issue.column}): Inconsistent capitalization or category variants`,
+        explanation: item.issue.description || `Text values in ${item.issue.column} vary in capitalization.`,
+        consequence: ch.consequence,
+        affectedCount: item.issue.affectedCount,
+        requiresDecision: true,
+        steps: [ch.step],
+        previewSqlHint: item.issue.whereSql,
       });
     }
 
-    // Dates or numbers stored as text
+    // Dates, formula errors, numbers, or currencies stored as text
     for (const item of quality.items.filter((i): i is BeginnerQualityItem => i.issue.kind === "inconsistent_type" && i.choices.length > 0)) {
       const ch = item.choices[0];
       cleanActions.push({
         id: `${ds.id}:${item.issue.id}`,
         dataset: ds,
         column: item.issue.column,
-        title: `${shortName} (${item.issue.column}): Text formatting in dates or numbers`,
+        title: `${shortName} (${item.issue.column}): ${item.title}`,
         explanation: item.explanation,
         consequence: ch.consequence,
         affectedCount: item.issue.affectedCount,
-        requiresDecision: false,
+        requiresDecision: Boolean(ch.requiresDecision),
         steps: [ch.step],
         previewSqlHint: item.issue.whereSql,
       });

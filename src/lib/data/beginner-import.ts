@@ -1,14 +1,14 @@
 import type { Result } from "./analytics";
 import type { Dataset } from "./catalog";
 import { discard, inspectWithMeta, page, workbook, type ImportOptions } from "./engine";
-import { decodeBytes, detectDelimitedMeta, splitDelimitedLine, type WorkbookSheet } from "./import-parsers";
+import { decodeBytes, detectDelimitedMeta, splitDelimitedRecords, type WorkbookSheet } from "./import-parsers";
 import {
   detectWorksheetStructure,
   type DetectedRegion,
   type DetectedRegionRole,
 } from "./workbook-structure";
 
-export const beginnerAccept = ".csv,.tsv,.txt,.xlsx,.ods,.json,.jsonl,.ndjson,.parquet,.xml,.pdf,.zip";
+export const beginnerAccept = ".xlsx,.csv";
 
 export interface UploadTable {
   key: string;
@@ -240,16 +240,70 @@ function buildRegionItem(
   };
 }
 
-export async function inspectUploads(files: File[]): Promise<UploadTable[]> {
+export async function inspectUploads(
+  files: File[],
+  options?: { signal?: AbortSignal; onProgress?: (message: string) => void },
+): Promise<UploadTable[]> {
   const tables: UploadTable[] = [];
+  const signal = options?.signal;
+  const report = options?.onProgress;
 
   for (const file of files) {
-    const ext = file.name.split(".").pop()?.toLowerCase() ?? "csv";
-    if (["xlsx", "ods", "xml", "pdf"].includes(ext)) {
+    signal?.throwIfAborted();
+    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+
+    if (file.size === 0) {
+      tables.push({
+        key: `${file.name}:empty`,
+        title: file.name,
+        file,
+        sheetIndex: 0,
+        blanks: 0,
+        blankColumns: 0,
+        duplicateHeaders: 0,
+        error: `"${file.name}" is empty (0 bytes).`,
+        defaultSelected: false,
+      });
+      continue;
+    }
+
+    if (ext === "xls") {
+      tables.push({
+        key: `${file.name}:unsupported`,
+        title: file.name,
+        file,
+        sheetIndex: 0,
+        blanks: 0,
+        blankColumns: 0,
+        duplicateHeaders: 0,
+        error: "Legacy .xls files are not supported directly. Save as Excel (.xlsx) or CSV (.csv) and upload again.",
+        defaultSelected: false,
+      });
+      continue;
+    }
+
+    if (ext !== "xlsx" && ext !== "csv") {
+      tables.push({
+        key: `${file.name}:unsupported`,
+        title: file.name,
+        file,
+        sheetIndex: 0,
+        blanks: 0,
+        blankColumns: 0,
+        duplicateHeaders: 0,
+        error: "Only Excel (.xlsx) and CSV (.csv) files are supported.",
+        defaultSelected: false,
+      });
+      continue;
+    }
+
+    if (ext === "xlsx") {
+      report?.(`Reading "${file.name}"…`);
       let sheets: WorkbookSheet[];
       try {
         sheets = await workbook(file, ext);
       } catch (failure) {
+        const msg = failure instanceof Error ? failure.message : String(failure);
         tables.push({
           key: `${file.name}:error`,
           title: file.name,
@@ -258,13 +312,17 @@ export async function inspectUploads(files: File[]): Promise<UploadTable[]> {
           blanks: 0,
           blankColumns: 0,
           duplicateHeaders: 0,
-          error: failure instanceof Error ? failure.message : String(failure),
+          error: /corrupt|invalid|zip|central directory|signature/i.test(msg)
+            ? `Could not read "${file.name}". Check that it is a valid, unencrypted Excel (.xlsx) file.`
+            : msg,
           defaultSelected: false,
         });
         continue;
       }
 
       for (const [sheetIndex, sheet] of sheets.entries()) {
+        signal?.throwIfAborted();
+        report?.(`Inspecting "${sheet.sheet}" (${sheetIndex + 1} of ${sheets.length})…`);
         const structure = detectWorksheetStructure(sheet.sheet, sheet.data);
         const usableRegions = structure.regions.filter(r => r.rowCount > 0 || structure.regions.length === 1);
 
@@ -294,6 +352,7 @@ export async function inspectUploads(files: File[]): Promise<UploadTable[]> {
         });
 
         for (const [idx, region] of ordered.entries()) {
+          signal?.throwIfAborted();
           const baseItem = buildRegionItem(
             file,
             `${sheetIndex}:${idx}:${region.range}`,
@@ -307,7 +366,8 @@ export async function inspectUploads(files: File[]): Promise<UploadTable[]> {
           tables.push(await inspectUploadTable(baseItem));
         }
       }
-    } else if (["csv", "tsv", "txt"].includes(ext)) {
+    } else {
+      report?.(`Reading "${file.name}"…`);
       const baseItem: UploadTable = {
         key: `${file.name}:0`,
         title: file.name,
@@ -322,8 +382,9 @@ export async function inspectUploads(files: File[]): Promise<UploadTable[]> {
       };
       try {
         const { text } = decodeBytes(new Uint8Array(await file.arrayBuffer()));
-        const delim = ext === "tsv" ? "\t" : detectDelimitedMeta(text).delimiter;
-        const rows = text.split(/\r?\n/).filter(Boolean).slice(0, 200).map(l => splitDelimitedLine(l, delim));
+        signal?.throwIfAborted();
+        const delim = detectDelimitedMeta(text).delimiter;
+        const rows = splitDelimitedRecords(text, delim, 250);
         const structure = detectWorksheetStructure(file.name, rows);
         const primary = structure.regions.find(r => r.role === "primary") ?? structure.regions[0];
         if (primary && primary.headerRow === 0) {
@@ -338,23 +399,12 @@ export async function inspectUploads(files: File[]): Promise<UploadTable[]> {
           baseItem.colEnd = primary.colEnd;
           baseItem.excludeRows = primary.excludedRows;
         }
-      } catch {
+      } catch (failure) {
+        if (failure instanceof Error && failure.name === "AbortError") throw failure;
         // Fallback to direct delimited inspection
       }
+      signal?.throwIfAborted();
       tables.push(await inspectUploadTable(baseItem));
-    } else {
-      tables.push(await inspectUploadTable({
-        key: `${file.name}:0`,
-        title: file.name,
-        file,
-        sheetIndex: 0,
-        blanks: 0,
-        blankColumns: 0,
-        duplicateHeaders: 0,
-        tableName: file.name.replace(/\.[^.]+$/, ""),
-        tableRole: "primary",
-        defaultSelected: true,
-      }));
     }
   }
 

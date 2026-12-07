@@ -1,10 +1,13 @@
 export const operations = [
   "Remove duplicates",
   "Deduplicate by columns",
+  "Drop blank rows",
   "Drop missing rows",
   "Fill missing values",
   "Trim whitespace",
   "Normalize spaces",
+  "Strip invisible characters",
+  "Clear formula errors",
   "Lowercase",
   "Uppercase",
   "Title case",

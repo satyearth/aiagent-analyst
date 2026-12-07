@@ -85,6 +85,14 @@ export function cleaningPlan(data: Dataset, step: Step, relation = table(data.id
       suffix = ` QUALIFY row_number() OVER (PARTITION BY ${keys.join(", ")}) = 1`;
       break;
     }
+    case "Drop blank rows": {
+      const anyPopulated = data.columns
+        .map(c => `NOT (${missing(identifier(c.name), c.type)})`)
+        .join(" OR ");
+      condition = anyPopulated ? `NOT (${anyPopulated})` : "false";
+      where = anyPopulated ? ` WHERE (${anyPopulated})` : "";
+      break;
+    }
     case "Drop missing rows":
       condition = absent;
       where = " WHERE NOT (" + absent + ")";
@@ -185,6 +193,13 @@ export function cleaningPlan(data: Dataset, step: Step, relation = table(data.id
     case "Normalize spaces":
       expression = `regexp_replace(${trimmed(col)}, '\\s+', ' ', 'g')`;
       break;
+    case "Strip invisible characters":
+      expression = `regexp_replace(regexp_replace(CAST(${col} AS VARCHAR), '[\\x00-\\x1F\\x7F\\u200B-\\u200D\\uFEFF]', '', 'g'), '^\\s+|\\s+$', '', 'g')`;
+      break;
+    case "Clear formula errors":
+      condition = `regexp_matches(upper(trim(CAST(${col} AS VARCHAR))), '^#(N/A|REF!|VALUE!|NAME\\?|DIV/0!|NUM!|NULL!|SPILL!|CALC!)$')`;
+      expression = `CASE WHEN ${condition} THEN NULL ELSE ${col} END`;
+      break;
     case "Uppercase":
       expression = `upper(${col})`;
       break;
@@ -246,10 +261,10 @@ export function cleaningPlan(data: Dataset, step: Step, relation = table(data.id
       break;
   }
 
-  if (["Trim whitespace", "Normalize spaces", "Uppercase", "Lowercase", "Title case"].includes(step.op) && column.type !== "VARCHAR") {
+  if (["Trim whitespace", "Normalize spaces", "Strip invisible characters", "Clear formula errors", "Uppercase", "Lowercase", "Title case"].includes(step.op) && column.type !== "VARCHAR") {
     throw new Error("Choose a text column.");
   }
-  if (!["Drop missing rows", "Remove duplicates", "Deduplicate by columns", "Remove outliers (IQR)"].includes(step.op)) {
+  if (!["Drop blank rows", "Drop missing rows", "Remove duplicates", "Deduplicate by columns", "Remove outliers (IQR)"].includes(step.op)) {
     projection = data.columns.flatMap(c => c.name !== column.name ? [identifier(c.name)] :
       step.op === "Remove column" ? [] : [expression + " AS " + alias]).join(", ");
     if (step.op.startsWith("Fill missing (")) condition = `${absent} AND (${expression}) IS NOT NULL`;
@@ -273,7 +288,7 @@ export async function review(data: Dataset, step: Step) {
     }
     const affectedQuery = dedup ? `SELECT ${data.rowCount}-count(*) FROM (${sql})` : `SELECT count(*) FROM ${source} WHERE ${condition}`;
     const affected = Number((await conn.query(affectedQuery)).getChildAt(0)!.get(0));
-    const removal = step.op === "Drop missing rows" || step.op === "Remove column" || step.op === "Remove outliers (IQR)";
+    const removal = step.op === "Drop missing rows" || step.op === "Drop blank rows" || step.op === "Remove column" || step.op === "Remove outliers (IQR)";
     const examples = customExamples ?? (dedup
       ? `SELECT CAST(src AS VARCHAR), CAST(count(*) AS VARCHAR) || ' copies → 1' FROM ${source} src GROUP BY ALL HAVING count(*)>1`
       : `SELECT CAST(${col} AS VARCHAR), ${removal ? "'Removed'" : `CAST(${expression} AS VARCHAR)`} FROM ${source} WHERE ${condition}`);

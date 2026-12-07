@@ -11,6 +11,7 @@ import {
   parseXmlTables,
   rowsToCsvBytes,
   splitDelimitedLine,
+  splitDelimitedRecords,
   validateFileHeader,
   type EncodingOption,
   type WorkbookSheet,
@@ -160,8 +161,10 @@ function normalizeDelimited(rawBytes: Uint8Array, ext: string, options?: ImportO
       ? "\t"
       : meta.delimiter;
 
-  // Fast-path clean UTF-8 CSV without custom overrides or duplicate/missing headers
-  const defaultCsv = ext === "csv" && decoded.encoding === "utf-8" && delim === "," && !meta.duplicateHeaders &&
+  // Fast-path clean UTF-8 CSV without custom overrides, duplicate/missing headers, or padded header spaces
+  const firstParsed = text.slice(0, 8192).split(/\r?\n/, 1)[0] ?? "";
+  const untrimmedHeader = firstParsed ? splitDelimitedLine(firstParsed, delim).some(c => c !== c.trim()) : false;
+  const defaultCsv = ext === "csv" && decoded.encoding === "utf-8" && delim === "," && !meta.duplicateHeaders && !untrimmedHeader &&
     (options?.headerRow === 1 || meta.hasHeader) &&
     (options?.headerRow === undefined || options.headerRow === 1) && !options?.startRow && !options?.maxRows
     && !options?.colStart && !options?.colEnd && !options?.excludeRows?.length && !options?.headerOverride?.length;
@@ -169,8 +172,7 @@ function normalizeDelimited(rawBytes: Uint8Array, ext: string, options?: ImportO
     return { bytes: rawBytes, format: "csv" as const, detected: { encoding: decoded.encoding, delimiter: ",", hasHeader: true } };
   }
 
-  const lines = text.split(/\r?\n/).filter(l => l.length > 0);
-  const parsed = lines.map(l => splitDelimitedLine(l, delim));
+  const parsed = splitDelimitedRecords(text, delim);
   const hasHeader = options?.headerRow !== undefined ? options.headerRow > 0 : meta.hasHeader;
   const sliced = sliceSheetRows(parsed, {
     ...options,
@@ -226,7 +228,7 @@ async function materialize(data: Pick<Dataset, "id" | "format" | "sheet">, file:
     let reader: string;
     switch (format) {
       case "csv":
-        reader = `read_csv(${input}, header=true, delim=',', quote='"', escape='"', skip=0, null_padding=false, sample_size=-1, strict_mode=true)`;
+        reader = `read_csv(${input}, header=true, delim=',', quote='"', escape='"', skip=0, null_padding=true, sample_size=-1, strict_mode=true)`;
         break;
       case "json":
         reader = `read_json_auto(${input}, sample_size=-1)`;
