@@ -6,11 +6,11 @@ import { FeatureSection, FormatCompatibilityBand, Navbar, Workflow } from "@/com
 import { SiteTheme } from "@/components/site-theme";
 
 const guarantees = [
-  ["Processing", "DuckDB-Wasm runs inside your browser"],
-  ["Storage", "Browser file storage with an IndexedDB fallback"],
-  ["Access", "No accounts, API keys, or remote databases"],
-  ["Assistant", "Built-in assistant with optional WebGPU models"],
-  ["Exports", "PDF, XLSX, formula-safe CSV, and ZIP files created locally"],
+  ["Processing", "Spreadsheet engine runs directly inside your browser"],
+  ["Storage", "Saved locally in this browser with backup downloads anytime"],
+  ["Access", "No accounts, logins, API keys, or cloud servers required"],
+  ["Formats", "Focused on real-world Excel (.xlsx) workbooks and CSV (.csv) files"],
+  ["Exports", "Cleaned XLSX, formula-safe CSV, and dashboard PDF or PNG files created locally"],
 ];
 
 export default function Home() {
@@ -21,17 +21,17 @@ export default function Home() {
       <main id="main" tabIndex={-1}>
         <section className="lp-shell lp-hero">
           <div className="lp-hero-copy">
-            <h1>Analyze your data on your own device.</h1>
+            <h1>Make sense of your data.</h1>
             <p className="lp-hero-lead">
-              Clean spreadsheets, run read-only SQL, and build interactive dashboards in your browser. Your data stays on this device.
+              Turn messy Excel workbooks and CSV spreadsheets into clean data and interactive dashboards — right in your browser.
             </p>
             <div className="lp-hero-actions">
-              <Link className="lp-cta-primary" href="/workspace">Start analyzing</Link>
-              <Link className="lp-cta-link" href="/workspace/import-data">Import a file</Link>
+              <Link className="lp-cta-primary" href="/upload">Upload Excel or CSV</Link>
+              <Link className="lp-cta-link" href="/files">Open My Files</Link>
             </div>
             <div className="lp-hero-proof" aria-label="Core privacy guarantees">
               <span><Icon name="shield" />Zero cloud uploads</span>
-              <span><Icon name="lock" />No API keys required</span>
+              <span><Icon name="lock" />No account required</span>
             </div>
           </div>
           <DashboardPreview />
@@ -46,10 +46,10 @@ export default function Home() {
             <div className="lp-privacy-copy">
               <div className="lp-privacy-title">
                 <Icon name="lock" />
-                <h2>Your files never leave this device.</h2>
+                <h2>Your spreadsheets never leave this device.</h2>
               </div>
               <p>
-                Imports, queries, charts, and exports all run in your browser. Your projects are saved in this browser’s storage.
+                Reading, cleaning checks, editing, chart calculations, and downloads all run in your browser. Your saved files stay on this device.
               </p>
             </div>
             <dl className="lp-privacy-ledger">
@@ -69,39 +69,35 @@ export default function Home() {
           <div className="lp-footer-grid">
             <div className="lp-footer-brand">
               <Brand />
-              <p>Explore, clean, and report on your data in one browser workspace.</p>
+              <p>Upload, clean, preview, and turn Excel and CSV files into clear dashboards locally.</p>
             </div>
             <div className="lp-footer-col">
-              <h3>Prepare</h3>
+              <h3>Workflow</h3>
               <ul>
-                <li><Link href="/workspace/import-data">Import Data</Link></li>
-                <li><Link href="/workspace/data-preview">Data Preview</Link></li>
-                <li><Link href="/workspace/data-profiling">Data Profiling</Link></li>
-                <li><Link href="/workspace/cleaning-studio">Cleaning Studio</Link></li>
+                <li><Link href="/upload">Upload</Link></li>
+                <li><Link href="/clean">Clean</Link></li>
+                <li><Link href="/preview">Cleaned Data</Link></li>
+                <li><Link href="/dashboard">Dashboard</Link></li>
               </ul>
             </div>
             <div className="lp-footer-col">
-              <h3>Analyze</h3>
+              <h3>Library</h3>
               <ul>
-                <li><Link href="/workspace/analytics">Analytics</Link></li>
-                <li><Link href="/workspace/sql-editor">SQL Studio</Link></li>
-                <li><Link href="/workspace/data-visualization">Data Visualization</Link></li>
-                <li><Link href="/workspace/dashboard-builder">Dashboard Builder</Link></li>
+                <li><Link href="/files">My Files</Link></li>
+                <li><Link href="/settings">Settings</Link></li>
               </ul>
             </div>
             <div className="lp-footer-col">
-              <h3>Workspace</h3>
+              <h3>Trust</h3>
               <ul>
-                <li><Link href="/workspace">Overview</Link></li>
-                <li><Link href="/workspace/smart-assistant">Smart Assistant</Link></li>
-                <li><Link href="/workspace/reports">Reports</Link></li>
+                <li><a href="#formats">Supported Formats</a></li>
                 <li><a href="#privacy">Privacy</a></li>
               </ul>
             </div>
           </div>
           <div className="lp-footer-bottom">
-            <span>Zero telemetry · Offline-capable after initial load</span>
-            <Link href="/workspace">Open workspace</Link>
+            <span>Zero telemetry · 100% browser-local execution</span>
+            <Link href="/upload">Upload Excel or CSV</Link>
           </div>
         </div>
       </footer>

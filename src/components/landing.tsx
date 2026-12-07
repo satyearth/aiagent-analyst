@@ -16,29 +16,30 @@ export function Navbar() {
           <a href="#privacy">Privacy</a>
         </div>
         <div className="lp-nav-actions">
+          <Link className="lp-nav-link-btn" href="/files">My Files</Link>
           <SiteThemeButton />
-          <Link className="lp-nav-cta" href="/workspace">Open workspace</Link>
+          <Link className="lp-nav-cta" href="/upload">Upload file</Link>
         </div>
       </nav>
     </header>
   );
 }
 
-const inputFormats = ["CSV", "TSV / TXT", "Excel (.xlsx)", "ODS", "JSON / JSONL", "Parquet", "XML", "PDF Tables", "ZIP"];
-const outputFormats = ["Multi-page PDF", "Multi-sheet XLSX", "Parquet", "Formula-safe CSV", "ZIP backups"];
+const inputFormats = ["Excel (.xlsx)", "Multi-sheet workbooks", "CSV (.csv)", "UTF-8 & Windows-1252 CSV"];
+const outputFormats = ["Cleaned Excel (.xlsx)", "Formula-safe CSV (.csv)", "Dashboard PDF & PNG", "Browser Backup"];
 
 export function FormatCompatibilityBand() {
   return (
     <section className="lp-formats" id="formats" aria-label="Supported import and export formats">
       <div className="lp-shell lp-formats-grid">
         <div className="lp-format-group">
-          <h2>Import formats</h2>
+          <h2>Upload formats</h2>
           <div className="lp-format-tags">
             {inputFormats.map(item => <span key={item}>{item}</span>)}
           </div>
         </div>
         <div className="lp-format-group">
-          <h2>Export formats</h2>
+          <h2>Download formats</h2>
           <div className="lp-format-tags">
             {outputFormats.map(item => <span key={item}>{item}</span>)}
           </div>
@@ -51,38 +52,38 @@ export function FormatCompatibilityBand() {
 const spotlightCapabilities: { icon: IconName; title: string; summary: string; points: string[] }[] = [
   {
     icon: "clean",
-    title: "Check and clean your data",
-    summary: "Find missing cells, duplicate records, mixed data types, and unusual values. Save a cleaned version as Parquet and keep the original in your history.",
-    points: ["Quality scores", "Transformation recipes", "Version history"],
+    title: "Review and clean messy spreadsheets",
+    summary: "Find blank rows, offset headers, duplicate records, mixed dates, and inconsistent labels with clear before-and-after examples. Nothing risky changes without your confirmation.",
+    points: ["Duplicate checks", "Header & type detection", "Safe undo & original copy"],
   },
   {
     icon: "dashboard",
-    title: "Query, chart, and build dashboards",
-    summary: "Run read-only SQL with column suggestions, explore statistics and forecasts, or build dashboards with filters that work across charts.",
-    points: ["SQL Studio", "24 chart types", "Cross-filtering and drill-down"],
+    title: "Automatic KPIs and interactive charts",
+    summary: "Go straight from cleaned columns or connected sheets to clear totals, trends over time, top categories, plain-language insights, and date filters.",
+    points: ["Automatic KPIs", "Interactive charts", "PDF & PNG downloads"],
   },
 ];
 
 const secondaryCapabilities: { icon: IconName; title: string; summary: string }[] = [
   {
     icon: "calendar",
-    title: "Spreadsheet grid",
-    summary: "Filter columns, sort values, pin headers, and stage cell edits safely before committing.",
-  },
-  {
-    icon: "ai",
-    title: "Local assistant",
-    summary: "Ask questions in plain English using the built-in assistant or an optional WebGPU model.",
-  },
-  {
-    icon: "lock",
-    title: "Reports",
-    summary: "Bring key numbers, tables, and charts into a report you can export to PDF.",
+    title: "Full-width spreadsheet preview",
+    summary: "Search, sort, filter, edit individual cells, highlight changes, and compare Original vs Cleaned side by side.",
   },
   {
     icon: "shield",
-    title: "Project backups",
-    summary: "Keep datasets, models, dashboards, and reports together in a local ZIP backup.",
+    title: "Multi-sheet workbooks",
+    summary: "Keep related sheets grouped under one workbook file, inspect separate tables cleanly, and confirm links before combining data.",
+  },
+  {
+    icon: "lock",
+    title: "Auto-saved in My Files",
+    summary: "Close your browser anytime and pick up unfinished cleanups, cleaned spreadsheets, or saved dashboards later.",
+  },
+  {
+    icon: "dashboard",
+    title: "Ready-to-share exports",
+    summary: "Download cleaned Excel workbooks, formula-safe CSV files, or presentation-ready dashboard PDFs and PNG images locally.",
   },
 ];
 
@@ -90,8 +91,8 @@ export function FeatureSection() {
   return (
     <section className="lp-shell lp-section" id="capabilities">
       <div className="lp-section-head">
-        <h2>A complete analytics workspace in your browser</h2>
-        <p>Check the quality of a spreadsheet, link tables, run queries, and share the results from the same workspace.</p>
+        <h2>Four simple steps from messy spreadsheet to clear answers</h2>
+        <p>Built for real-world Excel workbooks and CSV exports — without complex menus, formulas, or database setup.</p>
       </div>
 
       <div className="lp-cap-lead">
@@ -123,24 +124,24 @@ export function FeatureSection() {
 
 const workflowStages = [
   {
-    title: "Import",
-    description: "Drop a file or paste a table. Preview the rows and check the detected column types.",
-    artifact: "Local browser storage",
+    title: "Upload",
+    description: "Drop an Excel workbook or CSV file. Multi-sheet tabs, messy headers, and summary rows are detected automatically.",
+    artifact: ".xlsx & .csv",
   },
   {
     title: "Clean",
-    description: "Find missing values or duplicates, preview fixes, and save a new version.",
-    artifact: "Saved Parquet versions",
+    description: "Review plain-language issues with before-and-after examples. Approve duplicates, missing values, or merges step by step.",
+    artifact: "Confirmed fixes",
   },
   {
-    title: "Analyze",
-    description: "Compare groups, explore trends, or run a read-only SQL query. Turn the results into a chart.",
-    artifact: "SQL and charts",
+    title: "Preview",
+    description: "Inspect and fine-tune your cleaned spreadsheet in a full-width Excel-style grid with search, filters, edits, and comparison.",
+    artifact: "Cleaned sheet",
   },
   {
-    title: "Share",
-    description: "Export a report or workbook, or make a ZIP backup of the whole project.",
-    artifact: "PDF / XLSX / ZIP",
+    title: "Dashboard",
+    description: "Explore calculated totals, trends, breakdowns, and clear findings, filter interactively, and download PDF or Excel files.",
+    artifact: "Charts & exports",
   },
 ];
 
@@ -149,8 +150,8 @@ export function Workflow() {
     <section className="lp-workflow-band lp-section" id="workflow">
       <div className="lp-shell">
         <div className="lp-section-head">
-          <h2>From raw file to finished report</h2>
-          <p>Start with a file, decide what needs cleaning, and build a report you can share. Each step keeps the original data available.</p>
+          <h2>Upload, clean, preview, dashboard</h2>
+          <p>Move forward step by step or step back anytime without losing your progress. Your original spreadsheet always stays intact.</p>
         </div>
         <ol className="lp-journey">
           {workflowStages.map((stage, idx) => (

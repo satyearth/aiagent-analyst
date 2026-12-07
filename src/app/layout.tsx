@@ -17,21 +17,21 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "Cleanlytics — Privacy-First Browser Analytics & BI",
+    default: "Cleanlytics — Turn Excel & CSV Files Into Clean Data and Dashboards",
     template: "%s",
   },
   applicationName: "Cleanlytics",
-  description: "Clean, profile, query, visualize, and report on your datasets 100% locally in your browser using DuckDB-Wasm, Apache ECharts, Gridstack, and optional WebLLM.",
-  keywords: ["browser analytics", "privacy-first BI", "DuckDB-Wasm", "data cleaning", "Apache ECharts", "WebLLM", "local-first"],
+  description: "Upload Excel workbooks or CSV files, review and clean messy spreadsheets, inspect your cleaned data in a full-width grid, and generate interactive dashboards 100% locally in your browser.",
+  keywords: ["excel cleaner", "csv cleaner", "spreadsheet dashboard", "privacy-first analytics", "DuckDB-Wasm", "Apache ECharts", "local-first"],
   openGraph: {
-    title: "Cleanlytics — Privacy-First Browser Analytics & BI",
-    description: "In-browser data cleaning, SQL, interactive dashboards, local AI, and PDF/XLSX/Parquet exports without sending your files to a server.",
+    title: "Cleanlytics — Make Sense of Your Spreadsheets",
+    description: "Turn messy Excel workbooks and CSV files into clean data, interactive charts, and downloadable reports without uploading a single row.",
     type: "website",
   },
   twitter: {
     card: "summary",
-    title: "Cleanlytics — Privacy-First Browser Analytics & BI",
-    description: "100% browser-local business intelligence powered by DuckDB-Wasm, ECharts, and optional WebGPU AI.",
+    title: "Cleanlytics — Make Sense of Your Spreadsheets",
+    description: "100% browser-local Excel & CSV cleaning, spreadsheet preview, and automatic dashboards.",
   },
 };
 

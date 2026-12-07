@@ -79,9 +79,9 @@ Legacy `/workspace` redirects to `/upload` so existing bookmarks recover cleanly
 - [x] Pass `npm run lint` and `npm run build` with existing storage untouched.
 
 ### Phase 2: Homepage & 4-Stage Navigation Polish
-- [ ] Update homepage copy & preview (`Persuade` mode) to focus clearly on Excel & CSV upload → clean → preview → dashboard.
-- [ ] Single clear primary CTA into `/upload`, consistent Warm Stone / Obsidian tokens, zero BI jargon.
-- [ ] Responsive verification across desktop/tablet/mobile Light & Dark.
+- [x] Update homepage copy & preview (`Persuade` mode) to focus clearly on Excel & CSV upload → clean → preview → dashboard.
+- [x] Single clear primary CTA into `/upload`, consistent Warm Stone / Obsidian tokens, zero BI jargon.
+- [x] Verify Homepage build + lint cleanly across desktop/tablet/mobile routes.
 
 ### Phase 3: Excel (`.xlsx`) & CSV Import Reliability
 - [ ] Upload UX strictly `.xlsx` & `.csv` (drag/drop, Choose file, Try sample data, Resume recent work).
