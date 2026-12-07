@@ -98,6 +98,8 @@ export interface BeginnerUploadDraft {
   excluded: string[];
   included?: string[];
   goal: import("./beginner-semantics").BeginnerGoal;
+  stage?: "upload" | "understand" | "review";
+  savedIds?: Record<string, string>;
 }
 interface Catalog extends DBSchema {
   datasets: { key: string; value: Dataset & { backend: "opfs" | "idb" } };

@@ -113,7 +113,14 @@ export function dedupeHeaders(raw: string[]): string[] {
 export function rowsToCsvBytes(rows: CellValue[][]): Uint8Array {
   const csv = rows.map(row => row.map(value => {
     if (value == null) return "";
-    const text = value instanceof Date ? value.toISOString() : String(value);
+    let text: string;
+    if (value instanceof Date && !Number.isNaN(value.getTime())) {
+      const midnight = value.getUTCHours() === 0 && value.getUTCMinutes() === 0
+        && value.getUTCSeconds() === 0 && value.getUTCMilliseconds() === 0;
+      text = midnight ? value.toISOString().slice(0, 10) : value.toISOString();
+    } else {
+      text = String(value);
+    }
     return '"' + text.replaceAll('"', '""') + '"';
   }).join(",")).join("\n");
   return new TextEncoder().encode(csv);

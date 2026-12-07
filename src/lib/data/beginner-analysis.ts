@@ -216,21 +216,14 @@ export async function checkQuality(data: Dataset) {
             recommended: true,
             step: { column: issue.column, op: "Normalize number", value: "", replacement: "" },
           });
-        } else if (isDateText && sig?.sampleValues[0]) {
-          const sampleVal = sig.sampleValues[0];
-          const fmt = /^\d{4}-\d{1,2}-\d{1,2}$/.test(sampleVal)
-            ? "%Y-%m-%d"
-            : /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(sampleVal)
-              ? (sig.ambiguousDates ? "" : "%d/%m/%Y")
-              : "";
-          if (fmt) {
-            choices.push({
-              id: `${issue.id}:date`,
-              label: `Convert ${issue.column} to standard calendar dates`,
-              consequence: "Parses date text using the detected pattern so monthly trends work accurately.",
-              step: { column: issue.column, op: "Standardize date", value: fmt, replacement: "" },
-            });
-          }
+        } else if (isDateText && sig?.nonNullCount) {
+          choices.push({
+            id: `${issue.id}:date`,
+            label: `Convert ${issue.column} text dates to calendar dates`,
+            consequence: "Parses ISO, Month-name, and slash date text into consistent calendar dates so monthly trends work.",
+            recommended: true,
+            step: { column: issue.column, op: "Standardize date", value: "auto", replacement: "" },
+          });
         }
         return {
           issue,
@@ -571,12 +564,12 @@ export async function inspectConnectionSafety(
   summary: string;
 }> {
   await Promise.all([ensureTable(left), ensureTable(right)]);
-  const lc = `trim(CAST(${identifier(leftCol)} AS VARCHAR))`;
-  const rc = `trim(CAST(${identifier(rightCol)} AS VARCHAR))`;
+  const lc = `trim(CAST(l.${identifier(leftCol)} AS VARCHAR))`;
+  const rc = `trim(CAST(r.${identifier(rightCol)} AS VARCHAR))`;
   const [lStat, rStat, matchStat] = await Promise.all([
-    query(left, `SELECT count(*), count(DISTINCT ${lc}) FILTER (WHERE ${lc} <> '') FROM ${table(left.id)}`),
-    query(right, `SELECT count(*), count(DISTINCT ${rc}) FILTER (WHERE ${rc} <> '') FROM ${table(right.id)}`),
-    query(left, `SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM ${table(right.id)} r WHERE ${lc} <> '' AND ${lc} = trim(CAST(r.${identifier(rightCol)} AS VARCHAR)))) FROM ${table(left.id)}`),
+    query(left, `SELECT count(*), count(DISTINCT ${lc}) FILTER (WHERE ${lc} <> '') FROM ${table(left.id)} l`),
+    query(right, `SELECT count(*), count(DISTINCT ${rc}) FILTER (WHERE ${rc} <> '') FROM ${table(right.id)} r`),
+    query(left, `SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM ${table(right.id)} r WHERE ${lc} <> '' AND ${lc} = ${rc})) FROM ${table(left.id)} l`),
   ]);
   const leftRows = Number(lStat.rows[0]?.[0] ?? 0);
   const leftDistinct = Number(lStat.rows[0]?.[1] ?? 0);

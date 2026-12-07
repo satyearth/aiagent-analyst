@@ -160,11 +160,15 @@ export function cleaningPlan(data: Dataset, step: Step, relation = table(data.id
       expression = `CASE WHEN ${absent} THEN NULL ELSE CAST(${cleaned} AS DOUBLE)${step.op === "Normalize percentage" ? " / 100.0" : ""} END`;
       break;
     }
-    case "Standardize date":
+    case "Standardize date": {
       if (/^(DATE|TIMESTAMP)/.test(column.type)) { expression = `CAST(${col} AS DATE)`; break; }
       if (!step.value) throw new Error("Enter a date format such as %d/%m/%Y.");
-      expression = `CASE WHEN ${absent} THEN NULL ELSE strptime(CAST(${col} AS VARCHAR), ${value})::DATE END`;
+      const str = `trim(CAST(${col} AS VARCHAR))`;
+      expression = step.value === "auto"
+        ? `CASE WHEN ${absent} THEN NULL ELSE coalesce(try_cast(${str} AS DATE), try_strptime(${str}, '%d %b %Y')::DATE, try_strptime(${str}, '%d %B %Y')::DATE, try_strptime(${str}, '%b %d, %Y')::DATE, try_strptime(${str}, '%d/%m/%Y')::DATE, try_strptime(${str}, '%m/%d/%Y')::DATE, try_strptime(${str}, '%d-%m-%Y')::DATE) END`
+        : `CASE WHEN ${absent} THEN NULL ELSE strptime(CAST(${col} AS VARCHAR), ${value})::DATE END`;
       break;
+    }
     case "Mask column":
       expression = `CASE WHEN ${col} IS NOT NULL THEN '***' END`;
       break;

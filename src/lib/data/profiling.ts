@@ -46,10 +46,23 @@ function fmtNum(v: unknown, decimals = 2): string | null {
 }
 
 function fuzzyParts(data: Dataset) {
-  const fields = data.columns.filter(c => /VARCHAR|TEXT|STRING/i.test(c.type)).slice(0, 3);
-  const key = fields.map(c => `lower(trim(coalesce(${identifier(c.name)}, '')))`).join(" || '|' || ") || "''";
-  const sample = `SELECT ${key} AS k FROM ${table(data.id)} WHERE length(${key}) > 2 LIMIT 400`;
-  const matches = "a.k <> b.k AND abs(length(a.k)-length(b.k)) <= 3 AND jaro_winkler_similarity(a.k,b.k) >= 0.90";
+  const isTextCol = (c: { name: string; type: string }) => /VARCHAR|TEXT|STRING/i.test(c.type);
+  const nonKeyDescriptive = data.columns.filter(c => {
+    if (!isTextCol(c)) return false;
+    const words = c.name.toLowerCase().replace(/[_-]+/g, " ");
+    return !/\b(id|uuid|code|sku|date|time|timestamp|status|method|channel|type|region|warehouse|country|currency)\b/.test(words);
+  });
+  const fields = nonKeyDescriptive.slice(0, 2);
+  if (!fields.length) {
+    return {
+      sample: `SELECT '' AS k FROM ${table(data.id)} WHERE false`,
+      keys: `SELECT '' AS k FROM ${table(data.id)} WHERE false`,
+      where: "false",
+    };
+  }
+  const key = fields.map(c => `lower(trim(coalesce(${identifier(c.name)}, '')))`).join(" || '|' || ");
+  const sample = `SELECT ${key} AS k FROM ${table(data.id)} WHERE length(${key}) > 3 LIMIT 400`;
+  const matches = "a.k <> b.k AND abs(length(a.k)-length(b.k)) <= 3 AND regexp_replace(a.k, '[0-9]+', '', 'g') <> regexp_replace(b.k, '[0-9]+', '', 'g') AND jaro_winkler_similarity(a.k,b.k) >= 0.92";
   const keys = `WITH s AS (${sample}) SELECT a.k FROM s a WHERE EXISTS (SELECT 1 FROM s b WHERE ${matches})`;
   return { sample, keys, where: `(${key}) IN (${keys})` };
 }
