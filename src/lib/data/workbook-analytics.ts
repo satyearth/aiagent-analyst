@@ -60,10 +60,21 @@ export function formatNumber(value: number, maximumFractionDigits = 2): string {
 }
 
 export function activeProjectTables(active: Dataset, allDatasets: Dataset[]): Dataset[] {
-  // Pick latest cleaned version for each original root table in workbook sheet order
+  // Scope strictly to active's uploaded workbook (matching workbookName + fingerprint),
+  // or solely active's root table for standalone single-sheet / CSV uploads.
+  const activeRootId = active.rootOriginalId ?? active.id;
+  const activeRoot = allDatasets.find(d => d.id === activeRootId) ?? active;
+  const bookKey = activeRoot.workbookName && activeRoot.fingerprint
+    ? `${activeRoot.workbookName}::${activeRoot.fingerprint}`
+    : undefined;
+
   const roots = allDatasets
     .filter(d => !d.parentId && (!d.dependsOn || d.dependsOn.length <= 1))
+    .filter(d => bookKey
+      ? `${d.workbookName ?? ""}::${d.fingerprint ?? ""}` === bookKey
+      : d.id === activeRoot.id)
     .sort((a, b) => (a.workbookSheetIndex ?? 999) - (b.workbookSheetIndex ?? 999) || a.name.localeCompare(b.name));
+
   const picked = roots.map(root => {
     if (active.id === root.id || active.rootOriginalId === root.id) return active;
     const versions = allDatasets.filter(d => d.rootOriginalId === root.id || d.parentId === root.id);

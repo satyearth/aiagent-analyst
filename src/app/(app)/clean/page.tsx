@@ -5,7 +5,7 @@ import { BeginnerQuality } from "@/app/workspace/beginner-quality";
 import { BeginnerEmpty, BeginnerHeader } from "@/app/workspace/beginner-ui";
 
 export default function CleanPage() {
-  const { active } = useDatasets();
+  const { active, project } = useDatasets();
   if (!active) {
     return (
       <div className="bn-page">
@@ -20,5 +20,5 @@ export default function CleanPage() {
       </div>
     );
   }
-  return <BeginnerQuality key={active.rootOriginalId ?? active.id} data={active} />;
+  return <BeginnerQuality key={`${project?.id ?? ""}:${active.rootOriginalId ?? active.id}`} data={active} />;
 }

@@ -7,6 +7,7 @@ import {
   editProject,
   loadCatalog,
   saveDataset,
+  saveUploadBatch,
   selectDataset,
   type Dataset,
   type Project,
@@ -26,6 +27,8 @@ const Context = createContext<{
   error: string;
   select: (id: string) => Promise<void>;
   save: (data: Dataset, file: File) => Promise<void>;
+  saveUpload: (projectName: string, items: { dataset: Dataset; file: File }[]) => Promise<{ project: Project; datasets: Dataset[] }>;
+  openProjectDataset: (projectId: string, datasetId: string) => Promise<void>;
   restore: (file: File) => Promise<Project>;
   refreshAll: () => Promise<void>;
 } | null>(null);
@@ -57,12 +60,17 @@ export function DatasetProvider({ children }: { children: ReactNode }) {
   }
 
   async function select(id: string) {
-    try { await selectDataset(state!.project.id, id); await changed(); setError(""); }
-    catch (e) { setError(String(e)); }
+    try {
+      const current = await loadCatalog();
+      await selectDataset(current.project.id, id);
+      await changed();
+      setError("");
+    } catch (e) { setError(String(e)); }
   }
 
   async function save(data: Dataset, file: File) {
-    const projectId = state!.project.id;
+    const current = await loadCatalog();
+    const projectId = data.projectId ?? current.project.id;
     await saveDataset(projectId, data, file);
     if (!data.parentId) {
       const entry: ImportHistoryEntry = {
@@ -83,13 +91,28 @@ export function DatasetProvider({ children }: { children: ReactNode }) {
     await changed();
   }
 
+  async function saveUpload(projectName: string, items: { dataset: Dataset; file: File }[]) {
+    const saved = await saveUploadBatch(projectName, items, state?.project.id);
+    await changed();
+    setError("");
+    return saved;
+  }
+
+  async function openProjectDataset(projectId: string, datasetId: string) {
+    await changeProject("open", projectId);
+    await selectDataset(projectId, datasetId);
+    await changed();
+    setError("");
+  }
+
   async function manage(action: ProjectAction, id: string, name?: string) {
     await changeProject(action, id, name);
     await changed();
   }
 
   async function updateProject(change: (p: Project) => Partial<Project>) {
-    const updated = await editProject(state!.project.id, change);
+    const current = await loadCatalog();
+    const updated = await editProject(current.project.id, change);
     await changed();
     return updated;
   }
@@ -111,6 +134,8 @@ export function DatasetProvider({ children }: { children: ReactNode }) {
     error,
     select,
     save,
+    saveUpload,
+    openProjectDataset,
     manage,
     updateProject,
     restore,

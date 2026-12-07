@@ -390,6 +390,94 @@ export async function saveDataset(projectId: string, data: Dataset, source: Blob
     throw error;
   }
 }
+
+export async function saveUploadBatch(
+  projectName: string,
+  items: { dataset: Dataset; file: Blob }[],
+  clearDraftForProjectId?: string,
+): Promise<{ project: Project; datasets: Dataset[] }> {
+  if (!items.length) throw new Error("Select at least one spreadsheet table to upload.");
+  const db = await catalog();
+  const existingProjects = await db.getAll("projects");
+  const existingDatasets = await db.getAll("datasets");
+  const currentPrefId = await db.get("preferences", "project");
+  const currentProject = existingProjects.find(p => p.id === currentPrefId) ?? existingProjects[0];
+  const currentDatasets = currentProject
+    ? existingDatasets.filter(d => (d.projectId ?? home) === currentProject.id)
+    : [];
+
+  // Reuse active folder ONLY if it is completely empty and NOT the sample demo folder.
+  const canReuse = Boolean(
+    currentProject
+    && currentDatasets.length === 0
+    && currentProject.name !== "Retail Sales Demo",
+  );
+
+  const now = Date.now();
+  const cleanTitle = projectName.replace(/\.[^.]+$/, "").trim() || "Uploaded workbook";
+  const targetProjectId = canReuse ? currentProject!.id : crypto.randomUUID();
+  const targetProject: Project = {
+    ...(canReuse ? currentProject! : { id: targetProjectId, opened: now }),
+    id: targetProjectId,
+    name: cleanTitle,
+    opened: now,
+    active: items[0].dataset.id,
+  };
+
+  // Deduplicate blob storage per unique source File when multiple sheets come from one workbook
+  const blobByKey = new Map<Blob, Awaited<ReturnType<typeof writeStoredBlob>>>();
+  const writtenBlobs: Awaited<ReturnType<typeof writeStoredBlob>>[] = [];
+  const prepared: (Dataset & { backend: "opfs" | "idb" })[] = [];
+
+  try {
+    for (const item of items) {
+      let stored = blobByKey.get(item.file);
+      if (!stored) {
+        stored = await writeStoredBlob(item.file, item.dataset.id);
+        blobByKey.set(item.file, stored);
+        writtenBlobs.push(stored);
+      }
+      prepared.push({
+        ...item.dataset,
+        retailDemo: false,
+        projectId: targetProjectId,
+        storageKey: stored.storageKey,
+        bytes: item.file.size,
+        backend: stored.backend,
+      });
+    }
+
+    const tx = db.transaction(["projects", "datasets", "originals", "preferences", "beginnerUploads"], "readwrite");
+    await tx.objectStore("projects").put(targetProject);
+    await tx.objectStore("preferences").put(targetProjectId, "project");
+    for (const ds of prepared) {
+      await tx.objectStore("datasets").add(ds);
+    }
+    for (const [blob, stored] of blobByKey.entries()) {
+      if (stored.backend === "idb") {
+        await tx.objectStore("originals").add(blob, stored.storageKey);
+      }
+    }
+    if (clearDraftForProjectId) {
+      await tx.objectStore("beginnerUploads").delete(clearDraftForProjectId);
+    }
+    await tx.objectStore("beginnerUploads").delete(targetProjectId);
+    await tx.done;
+    return { project: targetProject, datasets: prepared };
+  } catch (err) {
+    await Promise.all(writtenBlobs.map(s => s.cleanup()));
+    throw err;
+  }
+}
+
+export async function listAllCatalogWorkbooks() {
+  const db = await catalog();
+  const tx = db.transaction(["projects", "datasets", "preferences"]);
+  const projects = (await tx.objectStore("projects").getAll()).sort((a, b) => b.opened - a.opened);
+  const allDatasets = await tx.objectStore("datasets").getAll();
+  const activeProjectId = await tx.objectStore("preferences").get("project");
+  return { projects, allDatasets, activeProjectId };
+}
 export async function exportProjectState(projectId: string) {
   const db = await catalog();
   const project = await db.get("projects", projectId);

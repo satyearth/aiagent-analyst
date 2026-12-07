@@ -347,7 +347,10 @@ export function DashboardView({ data }: { data: Dataset }) {
     }
   }
 
-  if (!analysis) {
+  const matchesActive = Boolean(
+    analysis && (analysis.primary.id === data.id || analysis.tables.some(t => t.id === data.id)),
+  );
+  if (!analysis || !matchesActive) {
     return (
       <div className="bn-page">
         <BeginnerPending error={loadError} retry={() => { setLoadError(""); setReloadTick(t => t + 1); }} busy="Building your dashboard locally…" />

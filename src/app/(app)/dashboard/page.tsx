@@ -5,7 +5,7 @@ import { DashboardView } from "@/app/workspace/dashboard-view";
 import { BeginnerEmpty, BeginnerHeader } from "@/app/workspace/beginner-ui";
 
 export default function DashboardPage() {
-  const { active } = useDatasets();
+  const { active, project } = useDatasets();
   if (!active) {
     return (
       <div className="bn-page">
@@ -20,5 +20,5 @@ export default function DashboardPage() {
       </div>
     );
   }
-  return <DashboardView key={active.rootOriginalId ?? active.id} data={active} />;
+  return <DashboardView key={`${project?.id ?? ""}:${active.rootOriginalId ?? active.id}`} data={active} />;
 }

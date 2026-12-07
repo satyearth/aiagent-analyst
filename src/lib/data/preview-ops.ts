@@ -266,6 +266,8 @@ export async function commitDataEdits(
     const dataset: Dataset = {
       ...inspected,
       name: data.name,
+      projectId: data.projectId,
+      retailDemo: data.retailDemo,
       description: data.description,
       sheet: data.sheet,
       workbookName: data.workbookName,

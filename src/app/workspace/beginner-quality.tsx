@@ -250,6 +250,8 @@ export function BeginnerQuality({ data }: { data: Dataset }) {
         const cleanedDataset: Dataset = {
           ...dataset,
           name: `${data.name} · Cleaned`,
+          projectId: data.projectId,
+          retailDemo: data.retailDemo,
           parentId: data.id,
           rootOriginalId: data.rootOriginalId ?? data.id,
           workbookName: data.workbookName,

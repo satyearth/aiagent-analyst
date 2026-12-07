@@ -3,7 +3,15 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { original, readBeginnerUpload, writeBeginnerUpload, type BeginnerUploadDraft, type Dataset } from "@/lib/data/catalog";
+import {
+  listAllCatalogWorkbooks,
+  original,
+  readBeginnerUpload,
+  writeBeginnerUpload,
+  type BeginnerUploadDraft,
+  type Dataset,
+  type Project,
+} from "@/lib/data/catalog";
 import { download } from "@/lib/data/download";
 import { page } from "@/lib/data/engine";
 import { exportRows } from "@/lib/data/export";
@@ -14,17 +22,21 @@ import { useWorkspaceDialog } from "./workspace-dialog";
 
 type WorkbookGroup = {
   key: string;
+  project: Project;
   title: string;
   items: { root: Dataset; latest: Dataset }[];
   hasCleaned: boolean;
+  isSample: boolean;
   totalRows: number;
 };
 
 export function MyFiles() {
   const router = useRouter();
   const { confirm, prompt } = useWorkspaceDialog();
-  const { projects, project, datasets, manage, restore, select, refreshAll } = useDatasets();
+  const { projects, project, datasets, manage, restore, openProjectDataset, refreshAll } = useDatasets();
 
+  const [catalogView, setCatalogView] = useState<{ projects: Project[]; allDatasets: Dataset[] }>();
+  const [reloadTick, setReloadTick] = useState(0);
   const [draft, setDraft] = useState<BeginnerUploadDraft>();
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
@@ -33,41 +45,65 @@ export function MyFiles() {
 
   useEffect(() => {
     let live = true;
-    if (!project?.id) return;
-    void readBeginnerUpload(project.id)
-      .then(d => { if (live) setDraft(d?.files.length ? d : undefined); })
+    void listAllCatalogWorkbooks()
+      .then(res => { if (live) setCatalogView({ projects: res.projects, allDatasets: res.allDatasets }); })
       .catch(() => {});
+    if (project?.id) {
+      void readBeginnerUpload(project.id)
+        .then(d => { if (live) setDraft(d?.files.length ? d : undefined); })
+        .catch(() => {});
+    }
     return () => { live = false; };
-  }, [project?.id]);
+  }, [project?.id, projects.length, datasets.length, reloadTick]);
 
   const groups = useMemo<WorkbookGroup[]>(() => {
-    const roots = datasets.filter(d => !d.parentId);
+    const allProj = catalogView?.projects ?? projects;
+    const allDs = catalogView?.allDatasets ?? datasets;
+    const projById = new Map(allProj.map(p => [p.id, p]));
+    const roots = allDs.filter(d => !d.parentId);
     const out: WorkbookGroup[] = [];
+
     for (const root of roots) {
-      const versions = datasets
-        .filter(d => d.id === root.id || d.rootOriginalId === root.id || d.parentId === root.id)
+      const ownerProject = projById.get(root.projectId ?? project?.id ?? "") ?? project;
+      if (!ownerProject) continue;
+      const versions = allDs
+        .filter(d => (d.id === root.id || d.rootOriginalId === root.id || d.parentId === root.id))
         .sort((a, b) => (b.step?.at ?? 0) - (a.step?.at ?? 0));
       const latest = versions[0] ?? root;
-      const key = root.workbookName && root.fingerprint ? `${root.workbookName}::${root.fingerprint}` : root.id;
+      const key = root.workbookName && root.fingerprint
+        ? `${ownerProject.id}::${root.workbookName}::${root.fingerprint}`
+        : `${ownerProject.id}::${root.id}`;
       const title = root.workbookName ?? root.name;
       const existing = out.find(g => g.key === key);
       const hasCleaned = Boolean(latest.parentId);
+      const isSample = Boolean(root.retailDemo || ownerProject.name === "Retail Sales Demo");
       if (existing) {
         existing.items.push({ root, latest });
         existing.hasCleaned ||= hasCleaned;
+        existing.isSample ||= isSample;
         existing.totalRows += latest.rowCount;
       } else {
-        out.push({ key, title, items: [{ root, latest }], hasCleaned, totalRows: latest.rowCount });
+        out.push({
+          key,
+          project: ownerProject,
+          title,
+          items: [{ root, latest }],
+          hasCleaned,
+          isSample,
+          totalRows: latest.rowCount,
+        });
       }
     }
-    return out;
-  }, [datasets]);
 
-  async function openTarget(datasetId: string, route: "/clean" | "/preview" | "/dashboard") {
+    // Keep user uploads above sample data and most recently opened first
+    return out.sort((a, b) => Number(a.isSample) - Number(b.isSample) || b.project.opened - a.project.opened);
+  }, [catalogView, projects, datasets, project]);
+
+  async function openTarget(targetProjectId: string, datasetId: string, route: "/clean" | "/preview" | "/dashboard") {
     setBusy("Opening spreadsheet…");
     setError("");
     try {
-      await select(datasetId);
+      await openProjectDataset(targetProjectId, datasetId);
       router.push(route);
     } catch (e) {
       setError(String(e));
@@ -129,14 +165,13 @@ export function MyFiles() {
     }
   }
 
-  async function exportBackup() {
-    if (!project) return;
+  async function exportBackup(targetProject: Project) {
     setBusy("Creating local backup…");
     setError("");
     setNotice("");
     try {
       const { exportProjectBackup } = await import("@/lib/data/backup");
-      const { blob, filename } = await exportProjectBackup(project.id);
+      const { blob, filename } = await exportProjectBackup(targetProject.id);
       download(blob, filename);
       setNotice("Backup archive downloaded locally.");
     } catch (e) {
@@ -153,7 +188,7 @@ export function MyFiles() {
     setNotice("");
     try {
       const restored = await restore(file);
-      setNotice(`Restored folder "${restored.name}".`);
+      setNotice(`Restored "${restored.name}".`);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -162,13 +197,13 @@ export function MyFiles() {
     }
   }
 
-  async function renameFolder() {
-    if (!project) return;
-    const next = await prompt("Rename folder", project.name, { action: "Save name", fieldLabel: "Folder name" });
+  async function renameFolder(targetProject: Project) {
+    const next = await prompt("Rename file folder", targetProject.name, { action: "Save name", fieldLabel: "Name" });
     if (!next?.trim()) return;
-    setBusy("Renaming folder…");
+    setBusy("Renaming…");
     try {
-      await manage("rename", project.id, next.trim());
+      await manage("rename", targetProject.id, next.trim());
+      setReloadTick(t => t + 1);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -176,12 +211,12 @@ export function MyFiles() {
     }
   }
 
-  async function duplicateFolder() {
-    if (!project) return;
+  async function duplicateFolder(targetProject: Project) {
     setBusy("Duplicating saved files…");
     try {
-      await manage("duplicate", project.id);
-      setNotice("Folder duplicated locally.");
+      await manage("duplicate", targetProject.id);
+      setReloadTick(t => t + 1);
+      setNotice("Saved copy created locally.");
     } catch (e) {
       setError(String(e));
     } finally {
@@ -189,13 +224,13 @@ export function MyFiles() {
     }
   }
 
-  async function deleteFolder() {
-    if (!project) return;
-    if (!await confirm(`Delete folder "${project.name}" and its ${groups.length} saved ${groups.length === 1 ? "file" : "files"}?`, "Delete folder", true)) return;
-    setBusy("Deleting folder…");
+  async function deleteFolder(targetProject: Project, title: string) {
+    if (!await confirm(`Delete "${title}" from browser storage?`, "Delete file", true)) return;
+    setBusy("Deleting…");
     try {
-      await manage("delete", project.id);
-      setNotice("Folder deleted from browser storage.");
+      await manage("delete", targetProject.id);
+      setReloadTick(t => t + 1);
+      setNotice(`Deleted "${title}".`);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -210,7 +245,7 @@ export function MyFiles() {
     await refreshAll();
   }
 
-  if (!project) return <p role="status">Loading saved files…</p>;
+  if (!project || !catalogView) return <p role="status">Loading saved files…</p>;
 
   return (
     <div className="bn-page">
@@ -220,40 +255,13 @@ export function MyFiles() {
           <p>All Excel workbooks, CSV files, cleaned versions, and dashboards saved in this browser.</p>
         </div>
         <div className="ws-bar-group">
-          <details className="ws-action-menu">
-            <summary className="ws-tool">Folder actions</summary>
-            <div className="ws-action-menu-list">
-              <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void renameFolder()}>Rename folder</button>
-              <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void duplicateFolder()}>Duplicate folder</button>
-              <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void exportBackup()}>Download backup (.zip)</button>
-              <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => backupInput.current?.click()}>Restore backup</button>
-              {projects.length > 1 && (
-                <button type="button" className="ws-tool ws-danger" disabled={Boolean(busy)} onClick={() => void deleteFolder()}>Delete folder</button>
-              )}
-            </div>
-            <input hidden aria-label="Restore backup" ref={backupInput} type="file" accept=".zip,.cleanlytics.zip" onChange={e => void importBackup(e.target.files?.[0])} />
-          </details>
+          <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => backupInput.current?.click()}>
+            Restore backup
+          </button>
+          <input hidden aria-label="Restore backup" ref={backupInput} type="file" accept=".zip,.cleanlytics.zip" onChange={e => void importBackup(e.target.files?.[0])} />
           <Link className="ws-primary" href="/upload">Upload new file</Link>
         </div>
       </header>
-
-      {projects.length > 1 && (
-        <section className="bn-panel bn-line" aria-label="Saved folders">
-          <div>
-            <strong>Saved folders</strong>
-            <p className="bn-soft">Switch between previous folders saved in this browser.</p>
-          </div>
-          <select
-            aria-label="Current folder"
-            value={project.id}
-            onChange={e => void manage("open", e.target.value)}
-          >
-            {projects.map(p => (
-              <option key={p.id} value={p.id}>{p.name}</option>
-            ))}
-          </select>
-        </section>
-      )}
 
       {draft && (
         <section className="bn-panel bn-line">
@@ -277,23 +285,28 @@ export function MyFiles() {
           {groups.map(group => {
             const primary = group.items[0].latest;
             const root = group.items[0].root;
+            const isActiveGroup = group.project.id === project.id;
             return (
               <li key={group.key} className="bn-panel bn-stack" style={{ gap: "var(--space-3)" }}>
                 <div className="bn-line">
                   <div>
-                    <h2>{group.title}</h2>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <h2>{group.title}</h2>
+                      {group.isSample && <span className="ws-badge">Sample data</span>}
+                      {isActiveGroup && <span className="ws-badge ws-badge-ok">Active</span>}
+                    </div>
                     <p className="bn-soft">
                       {group.items.length} {group.items.length === 1 ? "sheet" : "sheets"} · {group.totalRows.toLocaleString()} rows · {group.hasCleaned ? "Cleaned" : "Original"}
                     </p>
                   </div>
                   <div className="bn-actions">
-                    <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void openTarget(primary.id, "/clean")}>
+                    <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void openTarget(group.project.id, primary.id, "/clean")}>
                       Clean
                     </button>
-                    <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void openTarget(primary.id, "/preview")}>
+                    <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void openTarget(group.project.id, primary.id, "/preview")}>
                       Cleaned Data
                     </button>
-                    <button type="button" className="ws-primary" disabled={Boolean(busy)} onClick={() => void openTarget(primary.id, "/dashboard")}>
+                    <button type="button" className="ws-primary" disabled={Boolean(busy)} onClick={() => void openTarget(group.project.id, primary.id, "/dashboard")}>
                       Dashboard
                     </button>
                     <details className="ws-action-menu">
@@ -301,6 +314,10 @@ export function MyFiles() {
                       <div className="ws-action-menu-list">
                         <button type="button" className="ws-tool" onClick={() => void downloadCleanedFile(group)}>Download Cleaned Excel</button>
                         <button type="button" className="ws-tool" onClick={() => void downloadOriginalFile(root, group.title)}>Download Original</button>
+                        <button type="button" className="ws-tool" onClick={() => void renameFolder(group.project)}>Rename</button>
+                        <button type="button" className="ws-tool" onClick={() => void duplicateFolder(group.project)}>Duplicate</button>
+                        <button type="button" className="ws-tool" onClick={() => void exportBackup(group.project)}>Download backup (.zip)</button>
+                        <button type="button" className="ws-tool ws-danger" onClick={() => void deleteFolder(group.project, group.title)}>Delete</button>
                       </div>
                     </details>
                   </div>
@@ -313,7 +330,7 @@ export function MyFiles() {
                         key={itemRoot.id}
                         type="button"
                         className="bn-wb-tab"
-                        onClick={() => void openTarget(latest.id, "/preview")}
+                        onClick={() => void openTarget(group.project.id, latest.id, "/preview")}
                       >
                         <Glyph name="data-preview" />
                         <span>{shortDatasetLabel(itemRoot)}{latest.parentId ? " (Cleaned)" : ""}</span>

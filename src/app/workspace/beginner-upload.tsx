@@ -7,7 +7,6 @@ import { beginnerAccept, inspectUploads, inspectUploadTable, type UploadTable } 
 import { discard } from "@/lib/data/engine";
 import {
   readBeginnerUpload,
-  readDataset,
   writeBeginnerUpload,
   type BeginnerUploadDraft,
   type Dataset,
@@ -71,7 +70,7 @@ function SheetPreviewCard({ item, checked, toggle, update, disabled }: {
 
 export function BeginnerUpload() {
   const router = useRouter();
-  const { active, save, select, project, datasets, refreshAll } = useDatasets();
+  const { active, saveUpload, project, datasets, refreshAll } = useDatasets();
   const projectId = project!.id;
 
   const [step, setStep] = useState<"drop" | "select">("drop");
@@ -127,9 +126,15 @@ export function BeginnerUpload() {
     const createdIds: string[] = [];
 
     try {
+      if (!resume) {
+        for (const id of temporary.current) void discard(id).catch(() => {});
+        temporary.current.clear();
+        draft.current = { files: [], headers: {}, excluded: [], included: [], goal: "complete", stage: "upload" };
+      }
+
       const entries = resume ? draft.current.files : files.map(file => ({ id: crypto.randomUUID(), file }));
       const next: UploadTable[] = [];
-      const restoredIds: Record<string, string> = { ...(draft.current.savedIds ?? {}) };
+      const restoredIds: Record<string, string> = resume ? { ...(draft.current.savedIds ?? {}) } : {};
 
       for (const entry of entries) {
         controller.signal.throwIfAborted();
@@ -140,14 +145,16 @@ export function BeginnerUpload() {
         for (const [index, source] of parsed.entries()) {
           controller.signal.throwIfAborted();
           const key = `${entry.id}:${index}`;
-          const saved = datasets.find(data => data.beginnerImportKey === key || data.id === restoredIds[key]);
+          const saved = resume
+            ? datasets.find(data => data.beginnerImportKey === key || data.id === restoredIds[key])
+            : undefined;
           if (saved) {
             if (source.data) void discard(source.data.id).catch(() => {});
             next.push({ ...source, key, data: saved });
             restoredIds[key] = saved.id;
             continue;
           }
-          const header = draft.current.headers[key];
+          const header = resume ? draft.current.headers[key] : undefined;
           const item = { ...source, key };
           if (header !== undefined && header !== source.headerRow) {
             const revised = await inspectUploadTable({ ...item, headerNote: "Header set by you." }, header);
@@ -180,20 +187,20 @@ export function BeginnerUpload() {
       }
 
       if (!resume) {
-        await persist({ ...draft.current, files: [...draft.current.files, ...entries], stage: "understand" });
+        await persist({ files: entries, headers: {}, excluded: [], included: [], goal: "complete", stage: "understand" });
       }
 
       setHasDraft(false);
-      setItems(old => (resume ? next : [...old, ...next]));
+      setItems(next);
       setDoneMap(restoredIds);
-      const includedSet = new Set(draft.current.included ?? []);
+      const includedSet = new Set(resume ? (draft.current.included ?? []) : []);
       const autoKeys = next.flatMap(item => {
         if (!item.data) return [];
-        if (draft.current.excluded.includes(item.key)) return [];
+        if (resume && draft.current.excluded.includes(item.key)) return [];
         if (item.defaultSelected || includedSet.has(item.key)) return [item.key];
         return [];
       });
-      setSelected(old => (resume ? autoKeys : [...old, ...autoKeys]));
+      setSelected(autoKeys);
       setStep("select");
     } catch (failure) {
       for (const id of createdIds) void discard(id).catch(() => {});
@@ -266,30 +273,21 @@ export function BeginnerUpload() {
     setError("");
     setBusy("Saving selected tables locally…");
     try {
-      const committed: Dataset[] = [];
-      const nextDone = { ...doneMap };
+      const prepared = tables.map(item => ({
+        dataset: {
+          ...item.data!,
+          retailDemo: false,
+          beginnerGoal: "complete" as const,
+          beginnerImportKey: item.key,
+        } satisfies Dataset,
+        file: item.file,
+      }));
 
-      for (const item of tables) {
-        const existingId = nextDone[item.key];
-        const existing = existingId ? datasets.find(d => d.id === existingId) : datasets.find(d => d.beginnerImportKey === item.key);
-        if (existing) {
-          committed.push(existing);
-          nextDone[item.key] = existing.id;
-          continue;
-        }
-        const dataset: Dataset = { ...item.data!, beginnerGoal: "complete", beginnerImportKey: item.key };
-        try { await save(dataset, item.file); }
-        catch (failure) { if (!await readDataset(dataset.id)) throw failure; }
-        temporary.current.delete(dataset.id);
-        committed.push(dataset);
-        nextDone[item.key] = dataset.id;
-      }
-
+      const title = tables[0].file.name;
+      await saveUpload(title, prepared);
+      for (const item of prepared) temporary.current.delete(item.dataset.id);
+      draft.current = { files: [], headers: {}, excluded: [], included: [], goal: "complete", stage: "upload" };
       if (!mounted.current) return;
-      setDoneMap(nextDone);
-      await select(committed[0].id);
-      await persist({ files: [], headers: {}, excluded: [], included: [], goal: "complete", stage: "upload" });
-      await refreshAll();
       router.push("/clean");
     } catch (failure) {
       if (mounted.current) setError(errorText(failure));
@@ -347,10 +345,13 @@ export function BeginnerUpload() {
           </section>
         )}
 
-        {!hasDraft && active && (
+        {!hasDraft && active && !error && (
           <section className="bn-panel bn-line">
             <div>
-              <h2>Resume recent work: {active.workbookName ?? shortDatasetLabel(active)}</h2>
+              <h2>
+                {active.retailDemo ? "Resume sample data: " : "Resume recent work: "}
+                {active.workbookName ?? shortDatasetLabel(active)}
+              </h2>
               <p className="bn-soft">{active.rowCount.toLocaleString()} rows · {active.columns.length} columns saved in your browser.</p>
             </div>
             <div className="bn-actions">

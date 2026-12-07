@@ -43,6 +43,11 @@ try {
   if (process.argv.includes("--beginner-domains")) {
     await (await import("./beginner.mjs")).verifyBeginnerDomains(page, base);
     assert.deepEqual(external, []);
+  } else if (process.argv.includes("--dataset-isolation")) {
+    const mod = await import("./dataset-isolation.mjs");
+    await mod.verifyDatasetIsolation(page, base);
+    await mod.verifyIsolationRestart(chromium, base, { ...(executablePath ? { executablePath } : {}), ...(channel ? { channel } : {}), headless: true });
+    assert.deepEqual(external, []);
   } else if (process.argv.includes("--real-workbook")) {
     await (await import("./real-workbook.mjs")).verifyRealWorkbook(page, base);
     assert.deepEqual(external, []);

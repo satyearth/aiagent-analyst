@@ -302,8 +302,7 @@ export async function inspectUploads(
       let sheets: WorkbookSheet[];
       try {
         sheets = await workbook(file, ext);
-      } catch (failure) {
-        const msg = failure instanceof Error ? failure.message : String(failure);
+      } catch {
         tables.push({
           key: `${file.name}:error`,
           title: file.name,
@@ -312,9 +311,7 @@ export async function inspectUploads(
           blanks: 0,
           blankColumns: 0,
           duplicateHeaders: 0,
-          error: /corrupt|invalid|zip|central directory|signature/i.test(msg)
-            ? `Could not read "${file.name}". Check that it is a valid, unencrypted Excel (.xlsx) file.`
-            : msg,
+          error: `Could not read "${file.name}". Check that it is a valid, unencrypted Excel (.xlsx) file.`,
           defaultSelected: false,
         });
         continue;

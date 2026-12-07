@@ -26,7 +26,7 @@ export async function launchGuidedSampleProject(): Promise<Dataset> {
   const { inspect } = await import("./engine");
   if (messyFile) {
     const messyInspected = await inspect(messyFile);
-    await saveDataset(catalog.project.id, messyInspected, messyFile);
+    await saveDataset(catalog.project.id, { ...messyInspected, retailDemo: true }, messyFile);
   }
   const inspected = await inspect(file);
   const boards = [retailBoard(inspected, false), retailBoard(inspected, true)];

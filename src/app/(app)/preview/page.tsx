@@ -5,7 +5,7 @@ import { SpreadsheetPreview } from "@/app/workspace/spreadsheet-preview";
 import { BeginnerEmpty, BeginnerHeader } from "@/app/workspace/beginner-ui";
 
 export default function PreviewPage() {
-  const { active } = useDatasets();
+  const { active, project } = useDatasets();
   if (!active) {
     return (
       <div className="bn-page">
@@ -20,5 +20,5 @@ export default function PreviewPage() {
       </div>
     );
   }
-  return <SpreadsheetPreview key={active.rootOriginalId ?? active.id} data={active} />;
+  return <SpreadsheetPreview key={`${project?.id ?? ""}:${active.rootOriginalId ?? active.id}`} data={active} />;
 }
