@@ -9,7 +9,12 @@
     "lint": "eslint .",
     "predev": "node scripts/prepare-assets.mjs",
     "prebuild": "node scripts/prepare-assets.mjs",
-    "test:import": "node tests/import.mjs"
+    "test:unit": "node --test tests/unit/*.test.mjs",
+    "test:isolation": "node tests/run.mjs --isolation",
+    "test:workbook": "node tests/run.mjs --workbook",
+    "test:e2e": "node tests/run.mjs --e2e",
+    "test:bench": "node tests/run.mjs --bench",
+    "test:all": "npm run test:unit && node tests/run.mjs --all"
   },
   "dependencies": {
     "@duckdb/duckdb-wasm": "1.33.1-dev57.0",
