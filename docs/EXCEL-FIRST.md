@@ -55,16 +55,16 @@ Legacy `/workspace` redirects to `/upload` so existing bookmarks recover cleanly
 
 ---
 
-## 3. Preserved Internal Engines (`src/lib/data/`)
+## 3. Preserved Internal Engines (`src/lib/`)
 
-- `workbook-structure.ts` — header detection, offset/multi-row headers, side-by-side/stacked regions, summary/exercise/note classification
-- `engine.ts` — DuckDB-Wasm table registration, OPFS/Parquet materialization, paginated queries, inspection
-- `import-parsers.ts` — encoding detection (`UTF-8`, `UTF-16`, `Windows-1252`), delimiter handling, date preservation, deduplicated headers
-- `cleaning.ts` & `cleaning-options.ts` — batch/row cleaning steps, review checks, duplicate/missing/format normalization
-- `pipeline.ts` — ordered transform pipeline execution and snapshot lineage
-- `workbook-analytics.ts` & `beginner-semantics.ts` — semantic roles, multi-sheet relationship inference, business/financial KPIs & insights across 30+ domains
-- `catalog.ts` & `backup.ts` — IndexedDB/OPFS persistence and ZIP project backup/restore
-- `export.ts`, `xlsx.ts`, `pdf.ts`, `chart-renderer.ts`, `chart-option.ts`, `chart-theme.ts` — formula-safe CSV, XLSX, PDF/PNG exports and ECharts rendering
+- `src/lib/parsing/workbook-structure.ts` — header detection, offset/multi-row headers, side-by-side/stacked regions, summary/exercise/note classification
+- `src/lib/database/engine.ts` — DuckDB-Wasm table registration, OPFS/Parquet materialization, paginated queries, inspection
+- `src/lib/parsing/import-parsers.ts` — encoding detection (`UTF-8`, `UTF-16`, `Windows-1252`), delimiter handling, date preservation, deduplicated headers
+- `src/lib/cleaning/cleaning.ts` & `cleaning-options.ts` — batch/row cleaning steps, review checks, duplicate/missing/format normalization
+- `src/lib/cleaning/pipeline.ts` — ordered transform pipeline execution and snapshot lineage
+- `src/lib/analytics/workbook-analytics.ts` & `semantic-analysis.ts` — semantic roles, multi-sheet relationship inference, business/financial KPIs & insights across 30+ domains
+- `src/lib/storage/catalog.ts` & `backup.ts` — IndexedDB/OPFS persistence and ZIP project backup/restore
+- `src/lib/exports/export.ts`, `xlsx.ts`, `pdf.ts` & `src/lib/charts/*` — formula-safe CSV, XLSX, PDF/PNG exports and ECharts rendering
 
 ---
 
