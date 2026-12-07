@@ -50,8 +50,8 @@ export async function verifyUpgrade(page, base) {
   const previewAndApply = async (op, col, val, rep) => {
     await page.getByLabel("Operation", { exact: true }).selectOption(op);
     if (col) await page.getByLabel("Column", { exact: true }).selectOption(col);
-    if (val !== undefined) await page.locator("section", { hasText: "Transform dataset" }).locator("input").first().fill(val);
-    if (rep) await page.locator("section", { hasText: "Transform dataset" }).locator("select").last().selectOption(rep);
+    if (val !== undefined) await page.getByLabel(op === "Split column" ? "Delimiter" : "Separator", { exact: true }).fill(val);
+    if (rep) await page.locator("label").filter({ hasText: /^Second column/ }).getByRole("combobox").selectOption(rep);
     await button("Preview changes").click();
     await button("Apply cleaned version").waitFor();
     const prev = await page.getByLabel("Current dataset").inputValue();

@@ -71,6 +71,8 @@ Cleanlytics is a privacy-first, browser-native analytics and business intelligen
 
 IndexedDB v2 stores projects and their active datasets. Existing imports appear in My workspace on upgrade. Duplicates have independent dataset IDs referencing immutable source blobs; deletion removes bytes only after the final catalog reference disappears. OPFS deletions are queued in IndexedDB for retry. Browser tabs refresh their catalog through BroadcastChannel.
 
+IndexedDB v4 adds the `beginnerUploads` store. Each project can retain an unfinished upload with source files, sheet exclusions, chosen headers and a goal. Imported records keep the workbook header row and worksheet identity so rebuilding a table uses the original source and settings. Deleting a project or clearing local data removes its upload drafts. Beginner and Advanced share the original catalog, engines and asset formats.
+
 `src/lib/data/engine.ts` materializes each source into a session-local DuckDB table and restores it on demand after reload. XLSX worksheets are decoded with read-excel-file. Preview queries sort on native column types and transfer one page of formatted values to TanStack Table. The npm predev/prebuild script stages the worker and WASM locally and caches checksum-verified JSON and Parquet extensions for the pinned engine version. A fresh build needs network access to acquire those static assets.
 
 ### Assistant runtime

@@ -90,7 +90,9 @@ export async function verifySecurityAndSettings(page, base, commit) {
   // 6. Guided sample project + Settings module + confirmed full data wipe
   await page.goto(base + "/workspace");
   await page.getByRole("button", { name: "Try a sample project" }).click();
-  await page.waitForURL("**/dashboard-builder");
+  await page.waitForURL("**/beginner/insights");
+  await page.getByRole("heading", { name: "Insights", exact: true }).waitFor();
+  await page.goto(base + "/workspace/dashboard-builder");
   await page.getByRole("heading", { name: "Retail overview" }).waitFor();
   await page.locator(".ws-kpi").waitFor();
 

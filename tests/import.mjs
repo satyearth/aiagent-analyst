@@ -40,7 +40,13 @@ try {
     await page.waitForURL("**/data-preview");
     await page.locator("tbody td").first().waitFor();
   }
-  if (process.argv.includes("--workspace-ux")) {
+  if (process.argv.includes("--beginner-domains")) {
+    await (await import("./beginner.mjs")).verifyBeginnerDomains(page, base);
+    assert.deepEqual(external, []);
+  } else if (process.argv.includes("--beginner")) {
+    await (await import("./beginner.mjs")).verifyBeginner(page, base);
+    assert.deepEqual(external, []);
+  } else if (process.argv.includes("--workspace-ux")) {
     await (await import("./workspace-ux.mjs")).verifyWorkspaceUX(page, base, commit);
     assert.deepEqual(external, []);
   } else if(process.argv.includes("--model")){
