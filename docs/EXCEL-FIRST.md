@@ -94,9 +94,9 @@ Legacy `/workspace` redirects to `/upload` so existing bookmarks recover cleanly
 - [x] Single primary `Review & Clean` action, fast `"Your data is ready"` path for clean files, undo/redo, step skip.
 
 ### Phase 5: Full-Width Excel-Style Cleaned Data Page (`/preview`)
-- [ ] Full-width Excel-like spreadsheet grid: worksheet tabs, column letters/headers, row numbers, sticky headers, horizontal/vertical scroll, column resize.
-- [ ] Search, sort, filter, cell selection, copy/paste, inline cell editing persisted locally.
-- [ ] Human-readable dates/numbers, blank display instead of `NULL`, Original vs Cleaned comparison + highlight changes, undo/redo, compact history, Download cleaned file, primary CTA **`Proceed to dashboard`**.
+- [x] Full-width Excel-like spreadsheet grid: worksheet tabs, column letters/headers, row numbers, sticky headers, horizontal/vertical scroll, column resize.
+- [x] Search, sort, filter, cell selection, copy/paste, inline cell editing persisted locally.
+- [x] Human-readable dates/numbers, blank display instead of `NULL`, Original vs Cleaned comparison + highlight changes, undo/redo, compact history, Download cleaned file, primary CTA **`Proceed to dashboard`**.
 
 ### Phase 6: Semantic & Multi-Sheet Relationship Intelligence
 - [ ] Accurate automatic business role classification (KPIs, trends, categories, IDs, dates) across 30+ domains + General/Custom.

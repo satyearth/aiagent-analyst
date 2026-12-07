@@ -1,7 +1,7 @@
 "use client";
 
 import { useDatasets } from "@/app/workspace/datasets";
-import { BeginnerResultsWorkspace } from "@/app/workspace/beginner-results";
+import { SpreadsheetPreview } from "@/app/workspace/spreadsheet-preview";
 import { BeginnerEmpty, BeginnerHeader } from "@/app/workspace/beginner-ui";
 
 export default function PreviewPage() {
@@ -20,5 +20,5 @@ export default function PreviewPage() {
       </div>
     );
   }
-  return <BeginnerResultsWorkspace key={`preview:${active.id}`} data={active} initialTab="data" />;
+  return <SpreadsheetPreview key={active.id} data={active} />;
 }
