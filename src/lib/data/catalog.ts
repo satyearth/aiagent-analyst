@@ -1,6 +1,4 @@
-import type { Report } from "./reports";
-import type { Message } from "./assistant";
-import { noBoards, type Boards } from "./board-types";
+import type { BrandTheme, Report } from "./report-model";
 import type {
   CleaningRecipe,
   DataModel,
@@ -12,7 +10,15 @@ import type {
   QualityRule,
 } from "./types";
 import { openDB, type DBSchema } from "idb";
-import {remapDependencies,remapVisualization,remapVizFilters,remapVizLibrary,type Versions} from "./visualization-reference";
+
+export interface LegacyBoards {
+  active: string;
+  items: Record<string, unknown>[];
+  brandKits?: BrandTheme[];
+  draft?: Record<string, unknown>;
+}
+export const noBoards: LegacyBoards = { active: "", items: [] };
+type Versions = Map<string, { before: string; after: string }>;
 
 export interface Dataset {
   id: string;
@@ -24,8 +30,8 @@ export interface Dataset {
   bytes?: number;
   queries?: QueryBook;
   reports?: Report[];
-  conversation?: Message[];
-  boards?: Boards;
+  conversation?: Record<string, unknown>[];
+  boards?: LegacyBoards;
   retailDemo?: boolean;
   parentId?: string;
   rootOriginalId?: string;
@@ -52,7 +58,7 @@ export interface Dataset {
   beginnerGoal?: import("./beginner-semantics").BeginnerGoal;
   beginnerDomain?: string;
   beginnerImportKey?: string;
-  beginnerQuestions?: import("./beginner-question").BeginnerTurn[];
+  beginnerQuestions?: unknown[];
   beginnerDashboard?: {
     filters?: { dateFrom?: string; dateTo?: string; categoryValue?: string };
     hiddenCharts?: string[];
@@ -61,9 +67,9 @@ export interface Dataset {
   };
   qualityRules?: QualityRule[];
   cachedProfile?: ProfileSnapshot;
-  businessAnalyses?: import('./module7-business').SavedBusinessAnalysis[];
-  studioSource?: {active:string;sql:string;dependencies:{id:string;version?:string}[];views?:import("./studio-sql").StudioView[];bound?:(string|number|boolean|null)[]};
-  techniqueAnalyses?: import('./module7-techniques').SavedTechnique[];
+  businessAnalyses?: unknown[];
+  studioSource?: { active: string; sql: string; dependencies: { id: string; version?: string }[]; views?: unknown[]; bound?: (string | number | boolean | null)[] };
+  techniqueAnalyses?: unknown[];
   transformStep?: PipelineStep;
   step?: { label: string; affected: number; at: number };
   sheet?: string;
@@ -72,14 +78,14 @@ export interface Dataset {
   rowCount: number;
 }
 export interface SavedQuery {
-  id:string; name:string; sql:string;
-  description?:string; tags?:string[]; folder?:string; favorite?:boolean;
-  versions?:{sql:string;at:number}[]; dependencies?:{id:string;version?:string}[];
-  parameters?:import("./studio-sql").Parameters;
+  id: string; name: string; sql: string;
+  description?: string; tags?: string[]; folder?: string; favorite?: boolean;
+  versions?: { sql: string; at: number }[]; dependencies?: { id: string; version?: string }[];
+  parameters?: Record<string, unknown>;
 }
-export interface StudioHistory {id:string; sql:string; at:number; elapsed:number; status:"success"|"failure"|"cancelled"}
-export interface QueryBook { saved:SavedQuery[]; history:string[]; studioHistory?:StudioHistory[]; session?:import("./studio-session").StudioSession; studioViews?:import("./studio-sql").StudioView[]; learning?:string[] }
-export const emptyBook:QueryBook={saved:[],history:[]};
+export interface StudioHistory { id: string; sql: string; at: number; elapsed: number; status: "success" | "failure" | "cancelled" }
+export interface QueryBook { saved: SavedQuery[]; history: string[]; studioHistory?: StudioHistory[]; session?: Record<string, unknown>; studioViews?: unknown[]; learning?: string[] }
+export const emptyBook: QueryBook = { saved: [], history: [] };
 export interface Project {
   id: string;
   name: string;
@@ -90,11 +96,11 @@ export interface Project {
   cleaningRecipes?: CleaningRecipe[];
   pipelines?: PipelineDefinition[];
   model?: DataModel;
-  visualizations?:import("./visualization-config").VizLibrary;
-  assistantConversations?: import("./assistant-schema").AssistantThread[];
+  visualizations?: Record<string, unknown>;
+  assistantConversations?: { datasetId: string; [key: string]: unknown }[];
   assistantActiveThreads?: Record<string, string>;
-  assistantPreferences?: import("./assistant-schema").AssistantPreferences;
-  reportBrandKits?: import("./board-types").BrandTheme[];
+  assistantPreferences?: Record<string, unknown>;
+  reportBrandKits?: BrandTheme[];
   reportDrafts?: Record<string, Report>;
 }
 const home = "local-workspace";
@@ -125,71 +131,64 @@ function remapStep(step:PipelineStep, ids:Map<string,string>):PipelineStep {
   }
   return {...step,datasetId:ids.get(step.datasetId)??"",dependsOn:step.dependsOn?.flatMap(k=>ids.get(k)??[]),params:mappedParams(step.params)};
 }
-function remapWidget(widget:import("./board-types").Widget,ids:Map<string,string>,versions:Versions,projectId:string){
-  const viz=widget.visualization;
-  const mappedModel=widget.modelDimensionId?ids.get(widget.modelDimensionId)??widget.modelDimensionId:undefined;
-  const nestedFilters=widget.nestedFilters?remapVizFilters(widget.nestedFilters,ids):undefined;
-  return {
-    ...widget,
-    modelDimensionId:mappedModel,
-    nestedFilters,
-    visualization:viz?{...viz,config:remapVisualization(viz.config,ids,versions),filters:remapVizFilters(viz.filters,ids),projectId}:undefined,
-  };
+function remapDeps(deps: { id: string; version?: string }[] | undefined, ids: Map<string, string>, versions: Versions) {
+  return deps?.map(dep => ({ id: ids.get(dep.id) ?? dep.id, version: versions.get(dep.id)?.after ?? dep.version }));
 }
-function remapDataset(d:Dataset,ids:Map<string,string>,versions:Versions,projectId:string){
-  const boards=d.boards&&{
+function remapDataset(d: Dataset, ids: Map<string, string>, versions: Versions, _projectId: string) {
+  void _projectId;
+  const boards = d.boards && {
     ...d.boards,
-    items:d.boards.items.map(board=>({
+    items: d.boards.items.map(board => ({
       ...board,
-      widgets:board.widgets.map(w=>remapWidget(w,ids,versions,projectId)),
-      nestedFilters:board.nestedFilters?remapVizFilters(board.nestedFilters,ids):undefined,
-      pages:board.pages?.map(page=>({
-        ...page,
-        widgets:page.widgets.map(w=>remapWidget(w,ids,versions,projectId)),
-        nestedFilters:page.nestedFilters?remapVizFilters(page.nestedFilters,ids):undefined,
-      })),
-      bookmarks:board.bookmarks?.map(bm=>({
-        ...bm,
-        nestedFilters:bm.nestedFilters?remapVizFilters(bm.nestedFilters,ids):undefined,
-      })),
-      snapshots:board.snapshots?.map(snap=>({
-        ...snap,
-        sourceDatasetId:ids.get(snap.sourceDatasetId)??snap.sourceDatasetId,
-        sourceVersion:versions.get(snap.sourceDatasetId)?.after??snap.sourceVersion,
-      })),
-      sourceDeps:board.sourceDeps?.map(dep=>({
-        datasetId:ids.get(dep.datasetId)??dep.datasetId,
-        version:versions.get(dep.datasetId)?.after??dep.version,
-      })),
+      sourceDeps: Array.isArray(board.sourceDeps)
+        ? board.sourceDeps.map((dep: { datasetId: string; version: string }) => ({
+            datasetId: ids.get(dep.datasetId) ?? dep.datasetId,
+            version: versions.get(dep.datasetId)?.after ?? dep.version,
+          }))
+        : undefined,
     })),
   };
-  const remapViews=(views:import("./studio-sql").StudioView[]|undefined)=>views?.map(v=>({...v,dependencies:remapDependencies(v.dependencies,ids,versions)??[]}));
-  const queries=d.queries&&{...d.queries,saved:d.queries.saved.map(query=>({...query,dependencies:remapDependencies(query.dependencies,ids,versions)})),studioViews:remapViews(d.queries.studioViews)};
-  const studioSource=d.studioSource&&{...d.studioSource,active:ids.get(d.studioSource.active)??d.studioSource.active,
-    dependencies:remapDependencies(d.studioSource.dependencies,ids,versions)??[],views:remapViews(d.studioSource.views)};
-  const reports=d.reports?.map(rep=>({
+  const queries = d.queries && { ...d.queries, saved: d.queries.saved.map(q => ({ ...q, dependencies: remapDeps(q.dependencies, ids, versions) })) };
+  const studioSource = d.studioSource && {
+    ...d.studioSource,
+    active: ids.get(d.studioSource.active) ?? d.studioSource.active,
+    dependencies: remapDeps(d.studioSource.dependencies, ids, versions) ?? [],
+  };
+  const reports = d.reports?.map(rep => ({
     ...rep,
-    sourceDeps:rep.sourceDeps?.map(dep=>({datasetId:ids.get(dep.datasetId)??dep.datasetId,version:versions.get(dep.datasetId)?.after??dep.version})),
+    sourceDeps: rep.sourceDeps?.map(dep => ({ datasetId: ids.get(dep.datasetId) ?? dep.datasetId, version: versions.get(dep.datasetId)?.after ?? dep.version })),
   }));
-  return {boards,reports,queries,studioSource,parentId:d.parentId&&ids.get(d.parentId),rootOriginalId:d.rootOriginalId&&ids.get(d.rootOriginalId),
-    dependsOn:d.dependsOn?.flatMap(k=>ids.get(k)??[]),transformStep:d.transformStep&&remapStep(d.transformStep,ids)};
-}
-function remapProject(p:Project,ids:Map<string,string>,versions:Versions):Partial<Project>{
-  const mapKeys=<T,>(obj:Record<string,T>)=>Object.fromEntries(Object.entries(obj).flatMap(([k,v])=>ids.has(k)?[[ids.get(k)!,v]]:[]));
-  const model=p.model;
   return {
-    importTemplates:p.importTemplates,cleaningRecipes:p.cleaningRecipes,
-    visualizations:p.visualizations&&remapVizLibrary(p.visualizations,ids,versions),
-    assistantConversations:p.assistantConversations?.flatMap(t=>ids.has(t.datasetId)?[{...t,datasetId:ids.get(t.datasetId)!}]:[]),
-    assistantActiveThreads:p.assistantActiveThreads&&mapKeys(p.assistantActiveThreads),
-    assistantPreferences:p.assistantPreferences,
-    reportBrandKits:p.reportBrandKits,
-    reportDrafts:p.reportDrafts&&Object.fromEntries(Object.entries(p.reportDrafts).flatMap(([k,rep])=>ids.has(k)?[[ids.get(k)!,{...rep,sourceDeps:rep.sourceDeps?.map(dep=>({datasetId:ids.get(dep.datasetId)??dep.datasetId,version:versions.get(dep.datasetId)?.after??dep.version}))}]]:[])),
-    importHistory:p.importHistory?.flatMap(h=>ids.has(h.datasetId)?[{...h,datasetId:ids.get(h.datasetId)!}]:[]),
-    pipelines:p.pipelines?.map(r=>({...r,rootDatasetIds:r.rootDatasetIds.flatMap(k=>ids.get(k)??[]),targetDatasetId:ids.get(r.targetDatasetId)??"",steps:r.steps.map(s=>remapStep(s,ids))})),
-    model:model&&{positions:mapKeys(model.positions),roles:mapKeys(model.roles),
-      relationships:model.relationships.flatMap(r=>ids.has(r.fromDatasetId)&&ids.has(r.toDatasetId)?[{...r,fromDatasetId:ids.get(r.fromDatasetId)!,toDatasetId:ids.get(r.toDatasetId)!}]:[]),
-      measures:model.measures.flatMap(m=>ids.has(m.datasetId)?[{...m,datasetId:ids.get(m.datasetId)!}]:[])},
+    boards,
+    reports,
+    queries,
+    studioSource,
+    parentId: d.parentId && ids.get(d.parentId),
+    rootOriginalId: d.rootOriginalId && ids.get(d.rootOriginalId),
+    dependsOn: d.dependsOn?.flatMap(k => ids.get(k) ?? []),
+    transformStep: d.transformStep && remapStep(d.transformStep, ids),
+  };
+}
+function remapProject(p: Project, ids: Map<string, string>, versions: Versions): Partial<Project> {
+  const mapKeys = <T,>(obj: Record<string, T>) => Object.fromEntries(Object.entries(obj).flatMap(([k, v]) => ids.has(k) ? [[ids.get(k)!, v]] : []));
+  const model = p.model;
+  return {
+    importTemplates: p.importTemplates,
+    cleaningRecipes: p.cleaningRecipes,
+    visualizations: p.visualizations,
+    assistantConversations: p.assistantConversations?.flatMap(t => ids.has(t.datasetId) ? [{ ...t, datasetId: ids.get(t.datasetId)! }] : []),
+    assistantActiveThreads: p.assistantActiveThreads && mapKeys(p.assistantActiveThreads),
+    assistantPreferences: p.assistantPreferences,
+    reportBrandKits: p.reportBrandKits,
+    reportDrafts: p.reportDrafts && Object.fromEntries(Object.entries(p.reportDrafts).flatMap(([k, rep]) => ids.has(k) ? [[ids.get(k)!, { ...rep, sourceDeps: rep.sourceDeps?.map(dep => ({ datasetId: ids.get(dep.datasetId) ?? dep.datasetId, version: versions.get(dep.datasetId)?.after ?? dep.version })) }]] : [])),
+    importHistory: p.importHistory?.flatMap(h => ids.has(h.datasetId) ? [{ ...h, datasetId: ids.get(h.datasetId)! }] : []),
+    pipelines: p.pipelines?.map(r => ({ ...r, rootDatasetIds: r.rootDatasetIds.flatMap(k => ids.get(k) ?? []), targetDatasetId: ids.get(r.targetDatasetId) ?? "", steps: r.steps.map(s => remapStep(s, ids)) })),
+    model: model && {
+      positions: mapKeys(model.positions),
+      roles: mapKeys(model.roles),
+      relationships: model.relationships.flatMap(r => ids.has(r.fromDatasetId) && ids.has(r.toDatasetId) ? [{ ...r, fromDatasetId: ids.get(r.fromDatasetId)!, toDatasetId: ids.get(r.toDatasetId)! }] : []),
+      measures: model.measures.flatMap(m => ids.has(m.datasetId) ? [{ ...m, datasetId: ids.get(m.datasetId)! }] : []),
+    },
   };
 }
 function openCatalog() {
@@ -567,7 +566,7 @@ export async function readBoards(id:string) {
   const record=await (await catalog()).get("datasets",id);
   return record?.boards??noBoards;
 }
-export async function updateBoards(id:string,change:(previous:Boards)=>Boards) {
+export async function updateBoards(id: string, change: (previous: LegacyBoards) => LegacyBoards) {
   const db=await catalog();
   const tx=db.transaction("datasets","readwrite");
   const record=await tx.store.get(id);

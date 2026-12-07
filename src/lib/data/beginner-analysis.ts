@@ -1,12 +1,9 @@
 import { aggregate, finite, numeric, query, type Mapping, type Result } from "./analytics";
 import { buildSignalsFromSample, understandDataset, words } from "./beginner-semantics";
-import { newWidget } from "./boards";
-import type { Board } from "./board-types";
 import type { Dataset } from "./catalog";
 import type { Step } from "./cleaning-options";
 import { ensureTable, identifier, page, table } from "./engine";
 import { buildRecommendations, computeDeepProfile, type ProfilingIssue } from "./profiling";
-import { freshReport, withActiveReportPage, type Report, type Section } from "./reports";
 
 interface Metric {
   title: string;
@@ -721,67 +718,4 @@ export async function inspectConnectionSafety(
     leftRows, rightRows, leftDistinct, rightDistinct, matchedLeft, unmatchedLeft,
     rightDuplicates, leftDuplicates, manyToManyRisk, summary,
   };
-}
-
-export function buildBeginnerBoard(data: Dataset, analysis: BeginnerAnalysis): Board {
-  const kpis = analysis.metrics.flatMap(metric => metric.mapping ? [{ title: metric.title, mapping: metric.mapping }] : []);
-  const kpiWidth = kpis.length <= 2 ? 6 : kpis.length === 3 ? 4 : 3;
-  const kpiWidgets = kpis.map((spec, idx) => ({
-    ...newWidget(data, 0),
-    ...spec,
-    x: (idx * kpiWidth) % 12,
-    y: Math.floor((idx * kpiWidth) / 12) * 3,
-    w: kpiWidth,
-    h: 3,
-    title: spec.title.slice(0, 240),
-  }));
-  const kpiRowsHeight = kpiWidgets.length ? Math.ceil((kpiWidgets.length * kpiWidth) / 12) * 3 : 0;
-
-  const plotWidgets = analysis.plots.map((plot, index) => ({
-    ...newWidget(data, 1),
-    title: plot.title.slice(0, 240),
-    mapping: plot.mapping,
-    x: (index % 2) * 6,
-    y: kpiRowsHeight + Math.floor(index / 2) * 4,
-    w: 6,
-    h: 4,
-  }));
-
-  const shortTitle = data.workbookTableName ?? data.sheet ?? data.name;
-  return {
-    id: crypto.randomUUID(),
-    name: `${shortTitle} dashboard`.slice(0, 120),
-    filters: [],
-    widgets: [...kpiWidgets, ...plotWidgets],
-  };
-}
-
-export function buildBeginnerReport(data: Dataset, analysis: BeginnerAnalysis): Report {
-  const section = (part: Pick<Section, "kind" | "title" | "text" | "result">): Section => ({ ...part, id: crypto.randomUUID(), title: part.title.slice(0, 240) });
-  const shortTitle = data.workbookTableName ?? data.sheet ?? data.name;
-  const report = {
-    ...freshReport(data),
-    title: `${shortTitle} report`.slice(0, 240),
-    reportingPeriod: undefined,
-    description: "Summary computed locally from the selected dataset version.",
-    assumptions: [...analysis.notes, ...analysis.definitions.map(d => `${d.term}: ${d.meaning}`)].join("\n").slice(0, 3000),
-  };
-  const sections: Section[] = [
-    section({
-      kind: "table",
-      title: "Key figures",
-      text: "Computed from the selected version.",
-      result: {
-        columns: ["Metric", "Value", "Basis"],
-        rows: analysis.metrics.map(metric => [metric.title, metric.value, metric.note]),
-      },
-    }),
-    ...analysis.plots.map(plot => section({
-      kind: plot.mapping.kind,
-      title: plot.title,
-      text: [plot.note, plot.finding].filter(Boolean).join("\n"),
-      result: plot.result,
-    })),
-  ];
-  return withActiveReportPage(report, current => ({ ...current, sections }));
 }

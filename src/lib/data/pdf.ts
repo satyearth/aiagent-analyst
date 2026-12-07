@@ -2,7 +2,7 @@ import type { Dataset } from "./catalog";
 import type { Result } from "./analytics";
 import { buildChartOption } from "./chart-option";
 import { paperChart } from "./chart-theme";
-import { getReportPages, resolveReportTokens, type Report } from "./reports";
+import { getReportPages, resolveReportTokens, type Report } from "./report-model";
 
 export interface PdfExportOptions {
   quality?: "standard" | "high";

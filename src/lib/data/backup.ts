@@ -1,9 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { z } from "zod";
-import {librarySchema} from "./visualization-config";
-import { BoardSchema, BrandThemeSchema } from "./dashboard-schema";
-import { AssistantMessageSchema, AssistantPreferencesSchema, AssistantThreadSchema } from "./assistant-schema";
-import { ReportSchema } from "./report-schema";
 import { exportProjectState, restoreProjectState, type Dataset, type Project } from "./catalog";
 
 const ColumnSchema = z.object({
@@ -23,13 +19,13 @@ const DatasetSchema = z.object({
     saved: z.array(z.object({ id: z.string(), name: z.string(), sql: z.string() }).passthrough()),
     history: z.array(z.string()),
   }).passthrough().optional(),
-  reports: z.array(ReportSchema).optional(),
-  conversation: z.array(AssistantMessageSchema).optional(),
+  reports: z.array(z.record(z.string(), z.unknown())).optional(),
+  conversation: z.array(z.record(z.string(), z.unknown())).optional(),
   boards: z.object({
     active: z.string(),
-    items: z.array(BoardSchema),
-    brandKits: z.array(BrandThemeSchema).max(20).optional(),
-    draft: BoardSchema.optional(),
+    items: z.array(z.record(z.string(), z.unknown())),
+    brandKits: z.array(z.record(z.string(), z.unknown())).max(20).optional(),
+    draft: z.record(z.string(), z.unknown()).optional(),
   }).optional(),
   retailDemo: z.boolean().optional(),
   parentId: z.string().optional(),
@@ -78,12 +74,18 @@ const BackupManifestSchema = z.object({
     name: z.string().trim().min(1).max(200),
     opened: z.number(),
     active: z.string().optional(),
-    visualizations:librarySchema.optional(),
-    assistantConversations: z.array(AssistantThreadSchema).max(100).optional(),
+    visualizations: z.record(z.string(), z.unknown()).optional(),
+    assistantConversations: z.array(z.object({ datasetId: z.string() }).passthrough()).max(100).optional(),
     assistantActiveThreads: z.record(z.string(), z.string()).optional(),
-    assistantPreferences: AssistantPreferencesSchema.optional(),
-    reportBrandKits: z.array(BrandThemeSchema).max(20).optional(),
-    reportDrafts: z.record(z.string(), ReportSchema).optional(),
+    assistantPreferences: z.record(z.string(), z.unknown()).optional(),
+    reportBrandKits: z.array(z.object({ name: z.string(), palette: z.array(z.string()) }).passthrough()).max(20).optional(),
+    reportDrafts: z.record(z.string(), z.object({
+      id: z.string(),
+      title: z.string(),
+      description: z.string(),
+      layout: z.enum(["single", "columns"]),
+      sections: z.array(z.object({ id: z.string(), title: z.string(), text: z.string(), kind: z.string() }).passthrough()),
+    }).passthrough()).optional(),
   }).passthrough(),
   datasets: z.array(DatasetSchema),
   files: z.record(z.string(), z.object({

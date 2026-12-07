@@ -1,13 +1,11 @@
 import { numeric, query, type Mapping, type Result } from "./analytics";
 import { analyzeBeginner, checkQuality, inspectConnectionSafety, type BeginnerAnalysis, type BeginnerQualityItem } from "./beginner-analysis";
 import { understandDataset, words, type FieldInterpretation } from "./beginner-semantics";
-import { newWidget } from "./boards";
-import type { Board } from "./board-types";
 import type { Dataset } from "./catalog";
 import type { Step } from "./cleaning-options";
 import { ensureTable, identifier, literal, table } from "./engine";
 import { inspectRelationship } from "./modeling";
-import { freshReport, withActiveReportPage, type Report, type Section } from "./reports";
+import { freshReport, withActiveReportPage, type Report, type Section } from "./report-model";
 import type { ModelRelationship } from "./types";
 
 const KEY_SYNONYMS: Record<string, string> = {
@@ -1019,60 +1017,6 @@ export async function computeWorkbookAnalysis(
     reportingPeriod: salesStart && salesEnd ? `${salesStart} to ${salesEnd}` : undefined,
     isBusinessModel: true,
     filterOptions,
-  };
-}
-
-export function buildWorkbookBoard(data: Dataset, analysis: WorkbookAnalysis): Board {
-  if (!analysis.isBusinessModel) {
-    return {
-      ...(() => {
-        const kpis = analysis.kpis.flatMap(k => k.mapping ? [{ title: k.title, mapping: k.mapping }] : []);
-        const kpiW = kpis.length <= 2 ? 6 : kpis.length === 3 ? 4 : 3;
-        const kpiWidgets = kpis.map((spec, idx) => ({
-          ...newWidget(data, 0),
-          ...spec,
-          x: (idx * kpiW) % 12,
-          y: Math.floor((idx * kpiW) / 12) * 3,
-          w: kpiW,
-          h: 3,
-          title: spec.title.slice(0, 240),
-        }));
-        const topH = kpiWidgets.length ? Math.ceil((kpiWidgets.length * kpiW) / 12) * 3 : 0;
-        const plotWidgets = analysis.charts.map((c, idx) => ({
-          ...newWidget(data, 1),
-          title: c.title.slice(0, 240),
-          mapping: c.mapping,
-          x: (idx % 2) * 6,
-          y: topH + Math.floor(idx / 2) * 4,
-          w: 6,
-          h: 4,
-        }));
-        const shortTitle = data.workbookTableName ?? data.sheet ?? data.name;
-        return {
-          id: crypto.randomUUID(),
-          name: `${shortTitle} dashboard`.slice(0, 120),
-          filters: [],
-          widgets: [...kpiWidgets, ...plotWidgets],
-        };
-      })(),
-    };
-  }
-
-  const widgets = analysis.charts.map((c, idx) => ({
-    ...newWidget(analysis.primary, 1),
-    title: c.title.slice(0, 240),
-    mapping: c.mapping,
-    x: (idx % 2) * 6,
-    y: Math.floor(idx / 2) * 4,
-    w: 6,
-    h: 4,
-  }));
-  const bookTitle = analysis.primary.workbookName?.replace(/\.[^.]+$/, "") ?? analysis.primary.name;
-  return {
-    id: crypto.randomUUID(),
-    name: `${bookTitle} dashboard`.slice(0, 120),
-    filters: [],
-    widgets,
   };
 }
 
