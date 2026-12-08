@@ -106,8 +106,16 @@ export const literal = (s: string) => "'" + s.replaceAll("'", "''") + "'";
 export const table = (id: string) => identifier("data_" + id);
 
 export async function workbook(file: Blob): Promise<WorkbookSheet[]> {
-  const { default: read } = await import("read-excel-file/browser");
-  return read(await file.arrayBuffer(), { trim: false });
+  try {
+    const { default: read } = await import("read-excel-file/browser");
+    return await read(await file.arrayBuffer(), { trim: false });
+  } catch (err) {
+    if (err instanceof RangeError || (err instanceof Error && /call stack/i.test(err.message))) {
+      const { readXlsxIterativeFallback } = await import("@/lib/parsing/xlsx-fast-reader");
+      return readXlsxIterativeFallback(file);
+    }
+    throw err;
+  }
 }
 
 function sliceSheetRows(rows: WorkbookSheet["data"], options?: ImportOptions) {

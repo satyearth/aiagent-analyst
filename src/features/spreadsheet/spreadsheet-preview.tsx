@@ -490,7 +490,7 @@ export function WorkbookWorkspace({
             {shownDataset.workbookRange ? ` · ${shownDataset.workbookRange}` : ""}
             {shownDataset.workbookFormulaCount ? ` · ${shownDataset.workbookFormulaCount} formulas preserved` : ""}
             {correctedCellCount > 0 && ` · ${correctedCellCount.toLocaleString()} cells/rows updated`}
-            {removedRowCount > 0 && ` · ${removedRowCount.toLocaleString()} rows removed`}
+            {removedRowCount > 0 && ` · ${removedRowCount === 1 ? "1 row removed" : `${removedRowCount.toLocaleString()} rows removed`}`}
           </p>
         </div>
 
@@ -684,7 +684,7 @@ export function WorkbookWorkspace({
           </span>
           <span>
             {correctedCellCount > 0 ? `${correctedCellCount.toLocaleString()} corrected` : "0 cells auto-corrected"}
-            {removedRowCount > 0 ? ` · ${removedRowCount.toLocaleString()} rows removed` : ""}
+            {removedRowCount > 0 ? ` · ${removedRowCount === 1 ? "1 row removed" : `${removedRowCount.toLocaleString()} rows removed`}` : ""}
             {unresolvedCount !== undefined && unresolvedCount > 0
               ? ` · ${unresolvedCount} remaining ${unresolvedCount === 1 ? "issue" : "issues"}`
               : unresolvedCount === 0

@@ -233,7 +233,11 @@ export function ReportView({ data }: { data: Dataset }) {
                   <h2 className="rp-doc-title">{report.title}</h2>
                   <span className={cleanedSheetsCount > 0 ? "wb-state-pill wb-state-cleaned" : "wb-state-pill"}>
                     {cleanedSheetsCount > 0
-                      ? (unresolvedCount ? "Partially cleaned" : "Cleaned")
+                      ? (unresolvedCount === undefined
+                          ? "Cleaned (Checking…)"
+                          : unresolvedCount > 0
+                            ? "Partially cleaned"
+                            : "Cleaned")
                       : "Original (Unchanged)"}
                   </span>
                 </div>
@@ -246,7 +250,9 @@ export function ReportView({ data }: { data: Dataset }) {
               </div>
             )}
 
-            {pages.length > 1 && <h3 className="rp-page-name">{pg.name}</h3>}
+            {pages.length > 1 && pg.name.toLowerCase() !== (pg.sections[0]?.title ?? "").toLowerCase() && (
+              <h3 className="rp-page-name">{pg.name}</h3>
+            )}
 
             <div className="rp-sections">
               {pg.sections.map(sec => {

@@ -99,7 +99,7 @@ export function MyFilesView() {
     return out.sort((a, b) => Number(a.isSample) - Number(b.isSample) || b.project.opened - a.project.opened);
   }, [catalogView, projects, datasets, project]);
 
-  async function openTarget(targetProjectId: string, datasetId: string, route: "/clean" | "/preview" | "/dashboard") {
+  async function openTarget(targetProjectId: string, datasetId: string, route: "/clean" | "/preview" | "/cleaned" | "/dashboard" | "/report") {
     setBusy("Opening spreadsheet…");
     setError("");
     try {
@@ -259,7 +259,7 @@ export function MyFilesView() {
             Restore backup
           </button>
           <input hidden aria-label="Restore backup" ref={backupInput} type="file" accept=".zip,.cleanlytics.zip" onChange={e => void importBackup(e.target.files?.[0])} />
-          <Link className="ws-primary" href="/upload">Upload new file</Link>
+          <Link className="ws-primary" href="/sources">Upload workbook</Link>
         </div>
       </header>
 
@@ -303,8 +303,8 @@ export function MyFilesView() {
                     <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void openTarget(group.project.id, primary.id, "/clean")}>
                       Clean
                     </button>
-                    <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void openTarget(group.project.id, primary.id, "/preview")}>
-                      Cleaned Data
+                    <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void openTarget(group.project.id, primary.id, group.hasCleaned ? "/cleaned" : "/preview")}>
+                      {group.hasCleaned ? "Cleaned Workbook" : "Original Workbook"}
                     </button>
                     <button type="button" className="ws-primary" disabled={Boolean(busy)} onClick={() => void openTarget(group.project.id, primary.id, "/dashboard")}>
                       Dashboard

@@ -81,26 +81,43 @@ export async function extractXlsxFormulaMeta(file: Blob): Promise<Map<string, Sh
     const rawSheet = entries[path];
     if (!rawSheet) continue;
     const xml = strFromU8(rawSheet);
+    if (!xml.includes("<f")) continue;
+
     const formulas: Record<string, string> = {};
     let formulaCount = 0;
     let missingCacheCount = 0;
 
-    // Fast scan limited to <c ...>...<f>...</f>...</c> blocks
-    const cellPattern = /<c\b[^>]*\br="([A-Z]+\d+)"[^>]*>([\s\S]*?)<\/c>/gi;
-    for (const match of xml.matchAll(cellPattern)) {
-      const inner = match[2];
-      if (!inner.includes("<f")) continue;
-      const fMatch = inner.match(/<f\b[^>]*>([\s\S]*?)<\/f>/i);
-      if (!fMatch) continue;
-      formulaCount++;
-      const hasCached = /<v\b[^>]*>[^<]+<\/v>/i.test(inner) || /<is\b[^>]*>[\s\S]*?<t\b[^>]*>[^<]+<\/t>/i.test(inner);
-      if (!hasCached) missingCacheCount++;
-      if (Object.keys(formulas).length < 2500) {
-        const addr = parseCellAddress(match[1]);
-        if (addr) {
-          formulas[`${addr.row}:${addr.col}`] = "=" + decodeXmlEntities(fMatch[1].trim());
+    // Fast targeted scan anchored on "<f" tags rather than regexing non-formula cells
+    let cursor = 0;
+    while (cursor < xml.length) {
+      const fStart = xml.indexOf("<f", cursor);
+      if (fStart === -1) break;
+      const nextChar = xml[fStart + 2];
+      if (nextChar !== ">" && nextChar !== " " && nextChar !== "\t" && nextChar !== "\r" && nextChar !== "\n") {
+        cursor = fStart + 2;
+        continue;
+      }
+      const cOpen = xml.lastIndexOf("<c", fStart);
+      const cClose = xml.indexOf("</c>", fStart);
+      if (cOpen === -1 || cClose === -1) {
+        cursor = fStart + 2;
+        continue;
+      }
+      const cellBlock = xml.slice(cOpen, cClose + 4);
+      const fMatch = cellBlock.match(/<f\b[^>]*>([\s\S]*?)<\/f>/i);
+      if (fMatch) {
+        formulaCount++;
+        const hasCached = /<v\b[^>]*>[^<]+<\/v>/i.test(cellBlock) || /<is\b[^>]*>[\s\S]*?<t\b[^>]*>[^<]+<\/t>/i.test(cellBlock);
+        if (!hasCached) missingCacheCount++;
+        if (formulaCount <= 2500) {
+          const refMatch = cellBlock.match(/\br="([A-Z]+\d+)"/i);
+          const addr = refMatch ? parseCellAddress(refMatch[1]) : null;
+          if (addr) {
+            formulas[`${addr.row}:${addr.col}`] = "=" + decodeXmlEntities(fMatch[1].trim());
+          }
         }
       }
+      cursor = cClose + 4;
     }
 
     if (formulaCount > 0) {

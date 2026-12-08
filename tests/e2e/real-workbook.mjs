@@ -3,7 +3,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
-const encoder = (v) => strToU8(v);
+const encoder = v => strToU8(v);
 const main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const doc = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const pkg = "http://schemas.openxmlformats.org/package/2006/relationships";
@@ -61,66 +61,86 @@ async function captureStage(page, name) {
 export async function verifyRealWorkbook(page, base) {
   await page.setViewportSize({ width: 1440, height: 960 });
 
-  // 1. Homepage & Minimal Header Check
+  // 1. Homepage -> Data Source selection (/sources) -> Upload (/upload)
   await page.goto(base + "/");
   await page.getByRole("heading", { level: 1, name: "Make sense of your data.", exact: true }).waitFor();
   await captureStage(page, "homepage");
-  await page.getByRole("link", { name: "Upload Excel or CSV", exact: true }).first().click();
+  await page.getByRole("link", { name: "Start Excel analysis", exact: true }).first().click();
+  await page.waitForURL("**/sources");
+
+  await page.getByRole("heading", { level: 1, name: "Choose your data source", exact: true }).waitFor();
+  const sourcesText = await page.locator("main").innerText();
+  assert.match(sourcesText, /Available[\s\S]*Microsoft Excel/);
+  assert.match(sourcesText, /Coming Soon[\s\S]*CSV/);
+  assert.match(sourcesText, /Coming Soon[\s\S]*MySQL/);
+  await captureStage(page, "sources");
+
+  await page.getByRole("link", { name: /Microsoft Excel/ }).click();
   await page.waitForURL("**/upload");
 
-  // Minimal horizontal header (no permanent sidebar, no Beginner/Advanced toggle)
+  // 5-stage horizontal bar check (no sidebar, no Beginner/Advanced toggle)
   assert.equal(await page.locator(".ws-side").count(), 0);
   const topNavText = await page.locator(".app-header").innerText();
   assert.match(topNavText, /Cleanlytics/);
   assert.match(topNavText, /My Files/);
   assert.match(topNavText, /Settings/);
   const stageText = await page.locator(".app-stage-strip").innerText();
-  assert.match(stageText, /Upload[\s\S]*Clean[\s\S]*Preview[\s\S]*Dashboard/);
+  assert.match(stageText, /Upload[\s\S]*Preview[\s\S]*Clean[\s\S]*Dashboard[\s\S]*Report/);
 
-  // Obsolete BI routes must be gone; /workspace must redirect cleanly to /upload
+  // Obsolete routes removed; /workspace redirects cleanly to /upload
   const oldSqlResp = await page.goto(base + "/workspace/sql-editor");
   assert.equal(oldSqlResp.status(), 404);
   await page.goto(base + "/workspace");
   await page.waitForURL("**/upload");
 
-  // Reject unsupported formats clearly
-  await page.getByLabel("Choose Excel or CSV files").setInputFiles({
+  // Reject unsupported / CSV formats cleanly without fallback
+  await page.getByLabel("Choose Excel workbook").setInputFiles({
     name: "bad.json",
     mimeType: "application/json",
     buffer: Buffer.from('[{"a":1}]'),
   });
-  await page.getByRole("alert").filter({ hasText: /Only Excel \(\.xlsx\) and CSV \(\.csv\) files/ }).waitFor();
+  await page.getByRole("alert").filter({ hasText: /Unsupported file format|Microsoft Excel \(\.xlsx\) workbook/ }).waitFor();
 
-  // 2. Stage 1 — Upload Cleanlytics_Real_World_Test.xlsx
+  await captureStage(page, "upload");
+
+  // 2. Upload Cleanlytics_Real_World_Test.xlsx -> Auto-opens Original Workbook (/preview) when tables are unambiguous (or confirms if prompted)
   const realBuf = await readFile("tests/fixtures/Cleanlytics_Real_World_Test.xlsx");
-  await page.getByLabel("Choose Excel or CSV files").setInputFiles({
+  await page.getByLabel("Choose Excel workbook").setInputFiles({
     name: "Cleanlytics_Real_World_Test.xlsx",
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer: realBuf,
   });
 
-  await page.getByRole("heading", { level: 1, name: "Review sheets before cleaning", exact: true }).waitFor({ timeout: 30000 });
-  const uploadText = await page.locator("main").innerText();
-  assert.match(uploadText, /Cleanlytics_Real_World_Test\.xlsx/);
-  assert.match(uploadText, /5 tables selected · 341 total rows/);
-  assert.match(uploadText, /Sales\s+241 rows · 9 columns/);
-  assert.match(uploadText, /Customers\s+40 rows · 6 columns/);
-  assert.match(uploadText, /Products\s+12 rows · 5 columns/);
-  assert.match(uploadText, /Expenses\s+36 rows · 5 columns/);
-  assert.match(uploadText, /Inventory\s+12 rows · 5 columns/);
-  await captureStage(page, "stage1-upload");
+  await page.waitForFunction(
+    () => location.pathname === "/preview" || [...document.querySelectorAll("button")].some(b => b.textContent?.trim() === "Open Original Workbook"),
+    { timeout: 30000 },
+  );
+  const confirmOpenBtn = page.getByRole("button", { name: "Open Original Workbook", exact: true });
+  if (await confirmOpenBtn.count()) {
+    const uploadText = await page.locator("main").innerText();
+    assert.match(uploadText, /Cleanlytics_Real_World_Test\.xlsx/);
+    assert.match(uploadText, /5 tables selected · 341 total rows/);
+    await confirmOpenBtn.click();
+  }
+  await page.waitForURL("**/preview", { timeout: 30000 });
 
-  await page.getByRole("button", { name: "Continue to clean", exact: true }).click();
+  // 3. Original Workbook (/preview) full-viewport grid + bottom sheet tabs + range selection
+  await page.locator(".ss-table .ss-rownum").first().waitFor({ timeout: 20000 });
+  await page.locator(".wb-bottom-bar").waitFor();
+  assert.match(await page.locator(".wb-ribbon").innerText(), /241 rows × 9 columns/);
+  assert.match(await page.locator(".ss-table").innerText(), /O0001/);
+  await captureStage(page, "preview-original");
+
+  await page.getByRole("link", { name: "Clean workbook", exact: true }).click();
   await page.waitForURL("**/clean", { timeout: 30000 });
 
-  // 3. Stage 2 — Clean (Safe preselected ONLY; duplicates & connections unchecked by default)
-  await page.getByRole("heading", { level: 1, name: "Clean your data", exact: true }).waitFor({ timeout: 45000 });
+  // 4. Integrated Smart Cleaning (/clean) across worksheets + optional Local AI toggle disclosure
   await page.getByText(/Identical records/).waitFor({ timeout: 30000 });
+  await page.getByText(/Enable enhanced local intelligence/i).first().waitFor();
   const dupCheckbox = page.getByLabel("Remove extra copies");
   assert.equal(await dupCheckbox.isChecked(), false, "Duplicate removal must NOT be preselected");
   await dupCheckbox.check();
 
-  // Category capitalization on Channel (if present) should also be unchecked by default -> confirm it cleanly
   const titleCaseBox = page.getByLabel("Standardize capitalization (Title Case)");
   if (await titleCaseBox.count()) {
     assert.equal(await titleCaseBox.first().isChecked(), false, "Category merge must NOT be preselected");
@@ -129,61 +149,47 @@ export async function verifyRealWorkbook(page, base) {
     }
   }
 
-  // Confirmed sheet connections (Sales <-> Products, Sales <-> Customers) must NOT be preselected
   const prodLink = page.getByLabel("Connect Sales ↔ Products");
   const custLink = page.getByLabel("Connect Sales ↔ Customers");
   assert.equal(await prodLink.isChecked(), false, "Sheet connection must NOT be preselected");
   await prodLink.check();
   await custLink.check();
-  await captureStage(page, "stage2-clean");
+  await captureStage(page, "clean");
 
-  await page.getByRole("button", { name: "Review & Clean", exact: true }).first().click();
-  await page.getByRole("dialog").getByRole("button", { name: "Confirm & Clean", exact: true }).click();
-  await page.getByText(/Cleaned version saved locally/).waitFor({ timeout: 30000 });
+  await page.getByRole("button", { name: /Review & Apply Fixes/ }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Apply Fixes & Open Cleaned Workbook", exact: true }).click();
+  await page.waitForURL("**/cleaned", { timeout: 30000 });
 
-  // Verify Undo & Redo works right inside /clean
-  await page.getByRole("button", { name: "Undo last clean", exact: true }).click();
-  await page.getByText(/241 rows checked across/).waitFor();
-  await page.getByRole("button", { name: "Redo", exact: true }).click();
-  await page.getByText(/240 rows checked across/).waitFor();
-
-  await page.getByRole("link", { name: "Proceed to Cleaned Data", exact: true }).first().click();
-  await page.waitForURL("**/preview");
-
-  // 4. Stage 3 — Full-width Excel-style Cleaned Data grid
-  await page.getByRole("heading", { level: 1, name: "Cleaned Data", exact: true }).waitFor();
+  // 5. Cleaned Workbook (/cleaned) toggle + inline cell edit + reload + Undo back to 240 Answer Key rows
   await page.locator(".ss-table .ss-rownum").first().waitFor({ timeout: 20000 });
+  await page.locator(".wb-cleaned-bar").waitFor();
   const gridText = await page.locator(".ss-table").innerText();
   assert.match(gridText, /2026-01-01/);
   assert.doesNotMatch(gridText, /T00:00:00\.000Z|\bNULL\b/);
-  assert.match(await page.locator(".ss-head-meta").innerText(), /241 original → 240 cleaned rows/);
+  assert.match(await page.locator(".wb-ribbon").innerText(), /240 rows × 9 columns/);
 
-  // Original vs Cleaned toggle + highlight check
   await page.getByRole("button", { name: "Original", exact: true }).click();
   await page.getByText(/241 rows × 9 columns/).waitFor();
   await page.getByRole("button", { name: "Cleaned", exact: true }).click();
   await page.getByText(/240 rows × 9 columns/).waitFor();
-  await captureStage(page, "stage3-preview");
+  await captureStage(page, "cleaned");
 
-  // Inline cell edit + reload persistence + Undo cleanly back to 240 answer-key values
   const firstEditableCell = page.locator(".ss-table tbody tr").first().locator("td").nth(3);
   await firstEditableCell.dblclick();
   const cellInput = page.locator(".ss-cell-input");
-  const beforeEditVal = await cellInput.inputValue();
   await cellInput.fill("Channel_Test_Edit");
   await cellInput.press("Enter");
   await page.getByText(/Saved change to/).waitFor({ timeout: 20000 });
   await page.reload();
   await page.locator(".ss-table .ss-rownum").first().waitFor({ timeout: 20000 });
   assert.match(await page.locator(".ss-table").innerText(), /Channel_Test_Edit/);
-  assert.ok(beforeEditVal !== undefined);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await page.waitForFunction(() => !document.querySelector(".ss-table")?.textContent?.includes("Channel_Test_Edit"));
 
-  await page.getByRole("link", { name: "Proceed to dashboard", exact: true }).click();
+  await page.getByRole("link", { name: "Generate Dashboard", exact: true }).click();
   await page.waitForURL("**/dashboard");
 
-  // 5. Stage 4 — Dashboard Showcase + Exact Answer Key Metrics + Live Filters + Persistence + Exports
+  // 6. Intelligent Dashboard Showcase (/dashboard) + Answer Key Metrics + Live Filters + Persistence
   await page.locator(".bn-metrics").waitFor({ timeout: 30000 });
   await page.waitForFunction(() => [...document.querySelectorAll(".ws-chart")].every(c => c.querySelector("svg")));
 
@@ -197,7 +203,6 @@ export async function verifyRealWorkbook(page, base) {
   assert.match(dashText, /Top product by net sales: Office Chair \(₹2,?64,347\)/);
   assert.match(dashText, /Inventory snapshot \(12 products\): 358 total units on hand · 1 out of stock · 5 strictly below reorder level/);
 
-  // Verify chart table values
   const detailsToggles = page.locator("details summary", { hasText: /Customize style/ });
   const chartCount = await detailsToggles.count();
   assert.ok(chartCount >= 5, `Expected at least 5 business charts, got ${chartCount}`);
@@ -214,31 +219,42 @@ export async function verifyRealWorkbook(page, base) {
   assert.match(fullDashValues, /Online\s+244831/);
   for (let i = 0; i < chartCount; i++) await detailsToggles.nth(i).click();
 
-  // Live Channel Filter recalculates KPIs in DuckDB
   await page.locator('[aria-label="Dashboard filters"]').getByLabel(/Channel/).selectOption("Online");
   await page.getByText(/₹2,?44,831/).first().waitFor({ timeout: 20000 });
   await page.getByRole("button", { name: "Reset dashboard", exact: true }).click();
   await page.getByText(/₹7,?99,098/).first().waitFor({ timeout: 20000 });
 
-  // Customization persistence (Hide a chart, reload, confirm hidden, then restore)
   await page.getByRole("button", { name: /Hide / }).first().click();
   await page.getByRole("button", { name: /Show hidden charts \(1\)/ }).waitFor();
   await page.reload();
   await page.locator(".bn-metrics").waitFor({ timeout: 30000 });
   await page.getByRole("button", { name: /Show hidden charts \(1\)/ }).waitFor();
   await page.getByRole("button", { name: "Reset dashboard", exact: true }).click();
-  await captureStage(page, "stage4-dashboard");
+  await captureStage(page, "dashboard");
 
-  // Downloads: PDF + Multi-sheet Cleaned Excel + CSV
+  // 7. Prepare PDF Report (/report) -> Paginated Preview + Real PDF/XLSX/Original Downloads + Start new analysis
+  await page.getByRole("link", { name: "Prepare PDF Report", exact: true }).click();
+  await page.waitForURL("**/report", { timeout: 30000 });
+  await page.getByRole("heading", { level: 1, name: "Your analysis is complete", exact: true }).waitFor();
+  await page.locator(".rp-sheet").first().waitFor({ timeout: 20000 });
+  await page.waitForFunction(() => [...document.querySelectorAll(".ws-chart")].every(c => c.querySelector("svg")));
+  const reportText = await page.locator("main").innerText();
+  assert.match(reportText, /Executive summary/i);
+  assert.match(reportText, /Data overview & scope/i);
+  assert.match(reportText, /Page 1 of /);
+  await captureStage(page, "report");
+
   const [pdfDl] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("button", { name: "Download PDF", exact: true }).click(),
+    page.getByRole("button", { name: "Download PDF Report", exact: true }).click(),
   ]);
-  assert.match(pdfDl.suggestedFilename(), /\.pdf$/);
+  assert.match(pdfDl.suggestedFilename(), /-executive-report\.pdf$/);
+  const pdfHead = (await readFile(await pdfDl.path())).subarray(0, 4).toString("utf8");
+  assert.equal(pdfHead, "%PDF");
 
   const [excelDl] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("button", { name: "Download Excel", exact: true }).click(),
+    page.getByRole("button", { name: "Download cleaned Excel", exact: true }).click(),
   ]);
   const archive = unzipSync(new Uint8Array(await readFile(await excelDl.path())));
   const wbXml = strFromU8(archive["xl/workbook.xml"]);
@@ -247,13 +263,13 @@ export async function verifyRealWorkbook(page, base) {
   }
   assert.equal((strFromU8(archive["xl/worksheets/sheet1.xml"]).match(/<row\b/g) ?? []).length, 241);
 
-  const [csvDl] = await Promise.all([
+  const [origDl] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("button", { name: "Download CSV", exact: true }).click(),
+    page.getByRole("button", { name: "Download original workbook", exact: true }).click(),
   ]);
-  assert.match(csvDl.suggestedFilename(), /-cleaned\.csv$/);
+  assert.match(origDl.suggestedFilename(), /Cleanlytics_Real_World_Test\.xlsx$/);
 
-  // 6. My Files & Simple Settings
+  // 8. My Files & Settings
   await page.getByRole("link", { name: "My Files", exact: true }).click();
   await page.waitForURL("**/files");
   await page.getByRole("heading", { level: 1, name: "My Files", exact: true }).waitFor();
@@ -266,45 +282,31 @@ export async function verifyRealWorkbook(page, base) {
   await page.waitForURL("**/settings");
   const settingsText = await page.locator("main").innerText();
   assert.match(settingsText, /Clear saved data/);
-  assert.doesNotMatch(settingsText, /Smart Assistant|SQL Studio|WebGPU/i);
+  assert.match(settingsText, /Enhanced local intelligence/i);
   await page.getByRole("button", { name: "Dark", exact: true }).click();
   assert.equal(await page.locator(".ws").getAttribute("data-dark"), "true");
   await page.getByRole("button", { name: "Light", exact: true }).click();
   await captureStage(page, "settings");
 
-  // 7. Messy CSV edge cases (UTF-8 BOM, embedded newline in quotes, formula error)
-  const messyCsv = '\uFEFF"Store ""name""",Revenue,Note\r\n"O\'Brien\nWest",$120.50,#N/A\r\nEast,$80.00,ok\r\nEast,$80.00,ok\r\n';
-  await page.goto(base + "/upload");
-  await page.getByLabel("Choose Excel or CSV files").setInputFiles({
-    name: "messy-quoted.csv",
-    mimeType: "text/csv",
-    buffer: Buffer.from(messyCsv),
-  });
-  await page.getByRole("heading", { level: 1, name: "Review sheets before cleaning", exact: true }).waitFor();
-  await page.getByRole("button", { name: "Continue to clean", exact: true }).click();
-  await page.waitForURL("**/clean");
-  await page.getByText(/Formula errors|Spreadsheet formula errors|Identical records/i).first().waitFor({ timeout: 20000 });
-
-  // 8. Clean 1-sheet file fast path
+  // 9. Clean single-sheet workbook fast-path (no issues)
   const cleanXlsx = makeXlsx([
     ["Budget", [
-      ["Category", "Department", "Amount (USD)", "Quarter"],
+      ["Category", "Department", "Amount USD", "Quarter"],
       ["Travel", "Sales", 1200, "Q1"],
       ["Software", "Engineering", 3400, "Q1"],
       ["Marketing", "Growth", 2200, "Q2"],
     ]],
   ]);
   await page.goto(base + "/upload");
-  await page.getByLabel("Choose Excel or CSV files").setInputFiles({
+  await page.getByLabel("Choose Excel workbook").setInputFiles({
     name: "Clean_Team_Budget.xlsx",
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer: cleanXlsx,
   });
-  await page.getByRole("button", { name: "Continue to clean", exact: true }).click();
-  await page.waitForURL("**/clean");
-  await page.getByRole("heading", { level: 2, name: "Your data is ready", exact: true }).waitFor({ timeout: 20000 });
-  await page.getByRole("link", { name: "Proceed to Cleaned Data", exact: true }).first().click();
-  await page.waitForURL("**/preview");
+  await page.waitForURL("**/preview", { timeout: 30000 });
+  await page.getByRole("link", { name: "Clean workbook", exact: true }).click();
+  await page.waitForURL("**/clean", { timeout: 30000 });
+  await page.getByText(/Your workbook looks clean/i).waitFor({ timeout: 20000 });
 
-  console.log("Excel & CSV First real-world acceptance suite passed across Upload, Clean, Preview, Dashboard, My Files, Settings, Answer Key metrics, live filters, exports, and multi-viewport Light/Dark themes.");
+  console.log("Cleanlytics v2 Excel acceptance suite passed across Sources, Upload, Preview, Clean, Cleaned, Dashboard, Report, My Files, Settings, Answer Key metrics, live filters, exports, and responsive Light/Dark themes.");
 }

@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
-const encoder = (v) => strToU8(v);
+const encoder = v => strToU8(v);
 const main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const doc = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const pkg = "http://schemas.openxmlformats.org/package/2006/relationships";
@@ -29,52 +29,65 @@ function makeXlsx(sheets) {
   }));
 }
 
+async function uploadWorkbookAndOpenPreview(page, fileName, buffer) {
+  await page.getByLabel("Choose Excel workbook").setInputFiles({
+    name: fileName,
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer,
+  });
+  await page.waitForFunction(
+    () => location.pathname === "/preview" || Boolean(document.querySelector("button")?.textContent?.includes("Open Original Workbook")) || Boolean([...document.querySelectorAll("button")].find(b => b.textContent?.trim() === "Open Original Workbook")),
+    { timeout: 45000 },
+  );
+  const openBtn = page.getByRole("button", { name: "Open Original Workbook", exact: true });
+  if (await openBtn.count()) await openBtn.click();
+  await page.waitForURL("**/preview", { timeout: 30000 });
+}
+
 export async function verifyDatasetIsolation(page, base) {
   await page.setViewportSize({ width: 1280, height: 900 });
 
-  // 1. Explicitly launch Sample Data first (reproduces the most common leak trigger!)
+  // 1. Explicitly launch Example Excel Workbook first
   await page.goto(base + "/upload");
-  await page.getByRole("button", { name: "Try sample data", exact: true }).click();
-  await page.waitForURL("**/clean", { timeout: 30000 });
-  await page.getByText(/Sample retail sales/i).first().waitFor({ timeout: 20000 });
-
-  await page.goto(base + "/preview");
+  await page.getByRole("button", { name: "Try an example workbook", exact: true }).click();
+  await page.waitForURL("**/preview", { timeout: 30000 });
   await page.locator(".ss-table .ss-rownum").first().waitFor({ timeout: 20000 });
-  assert.match(await page.locator(".ss-table").innerText(), /Planner|Ledger|Tracker|Monitor/);
+  assert.match(await page.locator(".ss-table").innerText(), /SO-1001|North|West/i);
 
+  await page.getByRole("link", { name: "Clean workbook", exact: true }).click();
+  await page.waitForURL("**/clean", { timeout: 30000 });
   await page.goto(base + "/dashboard");
   await page.locator(".bn-metrics").waitFor({ timeout: 30000 });
-  assert.match(await page.locator("main").innerText(), /Sample retail sales/i);
+  assert.match(await page.locator("main").innerText(), /Sample_Retail_Workbook/i);
 
-  // 2. Upload File 1 (Real-world 5-sheet workbook) into the SAME session -> must completely isolate from Sample data
+  // 2. Upload File 1 (Real-world 5-sheet workbook) into SAME session -> strictly isolated from example workbook
   const realBuf = await readFile("tests/fixtures/Cleanlytics_Real_World_Test.xlsx");
   await page.goto(base + "/upload");
-  await page.getByLabel("Choose Excel or CSV files").setInputFiles({
-    name: "Cleanlytics_Real_World_Test.xlsx",
-    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    buffer: realBuf,
-  });
-  await page.getByRole("button", { name: "Continue to clean", exact: true }).click();
-  await page.waitForURL("**/clean", { timeout: 30000 });
-  await page.getByText(/241 rows checked across 9 columns in Sales/).waitFor({ timeout: 30000 });
-  assert.doesNotMatch(await page.locator("main").innerText(), /Sample retail sales/i);
-
-  await page.getByRole("link", { name: "Proceed to Cleaned Data", exact: true }).first().click();
-  await page.waitForURL("**/preview");
+  await uploadWorkbookAndOpenPreview(page, "Cleanlytics_Real_World_Test.xlsx", realBuf);
   await page.locator(".ss-table .ss-rownum").first().waitFor({ timeout: 20000 });
   assert.match(await page.locator(".ss-table").innerText(), /O0001/);
+  assert.doesNotMatch(await page.locator("main").innerText(), /Sample_Retail_Workbook/i);
 
-  await page.getByRole("link", { name: "Proceed to dashboard", exact: true }).click();
+  await page.getByRole("link", { name: "Clean workbook", exact: true }).click();
+  await page.waitForURL("**/clean", { timeout: 30000 });
+  await page.getByText(/Identical records/).waitFor({ timeout: 30000 });
+  await page.getByLabel("Remove extra copies").check();
+  await page.getByRole("button", { name: /Review & Apply Fixes/ }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Apply Fixes & Open Cleaned Workbook", exact: true }).click();
+  await page.waitForURL("**/cleaned", { timeout: 30000 });
+  await page.locator(".ss-table .ss-rownum").first().waitFor({ timeout: 20000 });
+
+  await page.getByRole("link", { name: "Generate Dashboard", exact: true }).click();
   await page.waitForURL("**/dashboard");
   await page.locator(".bn-metrics").waitFor({ timeout: 30000 });
   const dash1 = await page.locator("main").innerText();
   assert.match(dash1, /Cleanlytics_Real_World_Test/);
   assert.match(dash1, /Net sales\s+₹/);
-  assert.doesNotMatch(dash1, /Sample retail sales/i);
+  assert.doesNotMatch(dash1, /Sample_Retail_Workbook/i);
 
-  // 3. Failed upload right after valid data -> must show alert error and NEVER show sample fallback
+  // 3. Failed & disallowed uploads right after valid data -> clear alert, NEVER sample fallback
   await page.goto(base + "/upload");
-  await page.getByLabel("Choose Excel or CSV files").setInputFiles({
+  await page.getByLabel("Choose Excel workbook").setInputFiles({
     name: "broken-report.xlsx",
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer: Buffer.from("not-a-valid-zip-or-xlsx"),
@@ -82,38 +95,35 @@ export async function verifyDatasetIsolation(page, base) {
   await page.getByRole("alert").filter({ hasText: /Could not read "broken-report\.xlsx"/ }).waitFor({ timeout: 15000 });
   assert.equal(await page.getByRole("heading", { name: /Resume/ }).count(), 0);
 
-  // 4. Upload File 2 (Distinct single CSV: HR Workforce) -> must NOT inherit Sample OR Real_World Sales!
-  const hrCsv = [
-    "Employee Name,Department,Salary_USD,Start Date",
-    "Maya Lin,Engineering,128000,2024-02-10",
-    "Carlos Ruiz,Design,112000,2024-05-14",
-    "Priya Nair,Engineering,136000,2023-11-01",
-    "Liam Patel,Finance,98000,2025-01-19",
-  ].join("\n");
-  await page.getByLabel("Choose Excel or CSV files").setInputFiles({
-    name: "HR_Workforce_Pay.csv",
+  await page.getByLabel("Choose Excel workbook").setInputFiles({
+    name: "rejected.csv",
     mimeType: "text/csv",
-    buffer: Buffer.from(hrCsv),
+    buffer: Buffer.from("a,b\n1,2\n"),
   });
-  await page.getByRole("button", { name: "Continue to clean", exact: true }).click();
-  await page.waitForURL("**/clean", { timeout: 30000 });
-  await page.getByText(/4 rows checked across 4 columns in HR_Workforce_Pay/).waitFor({ timeout: 25000 });
-  assert.doesNotMatch(await page.locator("main").innerText(), /Sample retail sales|O0001/i);
+  await page.getByRole("alert").filter({ hasText: /CSV upload is coming soon|Microsoft Excel \(\.xlsx\) workbook/ }).waitFor({ timeout: 15000 });
 
-  await page.getByRole("link", { name: "Proceed to Cleaned Data", exact: true }).first().click();
-  await page.waitForURL("**/preview");
+  // 4. Upload File 2 (HR Workforce Excel workbook) -> ZERO leakage from Sample or Real_World
+  const hrXlsx = makeXlsx([
+    ["Staff", [
+      ["Employee Name", "Department", "Salary USD", "Start Date"],
+      ["Maya Lin", "Engineering", 128000, "2024-02-10"],
+      ["Carlos Ruiz", "Design", 112000, "2024-05-14"],
+      ["Priya Nair", "Engineering", 136000, "2023-11-01"],
+      ["Liam Patel", "Finance", 98000, "2025-01-19"],
+    ]],
+  ]);
+  await uploadWorkbookAndOpenPreview(page, "HR_Workforce_Pay.xlsx", hrXlsx);
   await page.locator(".ss-table .ss-rownum").first().waitFor({ timeout: 20000 });
   const hrGrid = await page.locator(".ss-table").innerText();
   assert.match(hrGrid, /Maya Lin/);
   assert.match(hrGrid, /Carlos Ruiz/);
-  assert.doesNotMatch(hrGrid, /Sample|O0001|Planner/);
+  assert.doesNotMatch(hrGrid, /Sample|O0001|SO-1001/);
 
-  await page.getByRole("link", { name: "Proceed to dashboard", exact: true }).click();
-  await page.waitForURL("**/dashboard");
+  await page.goto(base + "/dashboard");
   await page.locator(".bn-metrics").waitFor({ timeout: 30000 });
   const dash2 = await page.locator("main").innerText();
   assert.match(dash2, /HR_Workforce_Pay/);
-  assert.doesNotMatch(dash2, /Net sales|Gross profit|Sample retail sales|Office Chair/i);
+  assert.doesNotMatch(dash2, /Net sales|Gross profit|Sample_Retail_Workbook|Office Chair/i);
 
   const [hrCsvDl] = await Promise.all([
     page.waitForEvent("download"),
@@ -121,9 +131,9 @@ export async function verifyDatasetIsolation(page, base) {
   ]);
   const hrCsvBytes = await readFile(await hrCsvDl.path(), "utf8");
   assert.match(hrCsvBytes, /Maya Lin/);
-  assert.doesNotMatch(hrCsvBytes, /Planner|O0001/);
+  assert.doesNotMatch(hrCsvBytes, /O0001|SO-1001/);
 
-  // 5. Upload File 3 (Distinct 2-sheet Excel workbook: Marketing Campaigns) -> must display ONLY Marketing data & export ONLY Marketing sheets!
+  // 5. Upload File 3 (Marketing Campaigns 2-sheet Excel) -> exports ONLY Marketing sheets
   const mktXlsx = makeXlsx([
     ["Campaigns", [
       ["Campaign", "Channel", "Spend", "Clicks"],
@@ -138,28 +148,17 @@ export async function verifyDatasetIsolation(page, base) {
     ]],
   ]);
   await page.goto(base + "/upload");
-  await page.getByLabel("Choose Excel or CSV files").setInputFiles({
-    name: "Marketing_Campaigns.xlsx",
-    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    buffer: mktXlsx,
-  });
-  await page.getByRole("button", { name: "Continue to clean", exact: true }).click();
-  await page.waitForURL("**/clean", { timeout: 30000 });
-  await page.getByText(/3 rows checked across 4 columns in Campaigns/).waitFor({ timeout: 25000 });
-
-  await page.getByRole("link", { name: "Proceed to Cleaned Data", exact: true }).first().click();
-  await page.waitForURL("**/preview");
+  await uploadWorkbookAndOpenPreview(page, "Marketing_Campaigns.xlsx", mktXlsx);
   await page.locator(".ss-table .ss-rownum").first().waitFor({ timeout: 20000 });
   const mktGrid = await page.locator(".ss-table").innerText();
   assert.match(mktGrid, /Spring Launch/);
-  assert.doesNotMatch(mktGrid, /Maya Lin|O0001|Planner/);
+  assert.doesNotMatch(mktGrid, /Maya Lin|O0001|SO-1001/);
 
-  await page.getByRole("link", { name: "Proceed to dashboard", exact: true }).click();
-  await page.waitForURL("**/dashboard");
+  await page.goto(base + "/dashboard");
   await page.locator(".bn-metrics").waitFor({ timeout: 30000 });
   const dash3 = await page.locator("main").innerText();
   assert.match(dash3, /Marketing_Campaigns/);
-  assert.doesNotMatch(dash3, /Maya Lin|Office Chair|Sample retail sales/i);
+  assert.doesNotMatch(dash3, /Maya Lin|Office Chair|Sample_Retail_Workbook/i);
 
   const [mktExcelDl] = await Promise.all([
     page.waitForEvent("download"),
@@ -171,34 +170,32 @@ export async function verifyDatasetIsolation(page, base) {
   assert.ok(wbXml.includes('name="Targets"'));
   assert.ok(!wbXml.includes('name="Sales"'));
 
-  // 6. Reload persistence preserves File 3 (Marketing_Campaigns), NEVER reverting to Sample data
+  // 6. Reload persistence keeps Marketing_Campaigns
   await page.reload();
   await page.locator(".bn-metrics").waitFor({ timeout: 30000 });
   assert.match(await page.locator("main").innerText(), /Marketing_Campaigns/);
-  assert.doesNotMatch(await page.locator("main").innerText(), /Sample retail sales/i);
+  assert.doesNotMatch(await page.locator("main").innerText(), /Sample_Retail_Workbook/i);
 
-  // 7. My Files preserves ALL saved files cleanly (Marketing, HR, Real World, Sample data) and switches reliably
+  // 7. My Files preserves all saved workbooks and switches cleanly
   await page.goto(base + "/files");
-  await page.getByText(/HR_Workforce_Pay\.csv/).waitFor({ timeout: 20000 });
+  await page.getByText(/HR_Workforce_Pay\.xlsx/).waitFor({ timeout: 20000 });
   const filesText = await page.locator("main").innerText();
   assert.match(filesText, /Marketing_Campaigns\.xlsx/);
-  assert.match(filesText, /HR_Workforce_Pay\.csv/);
+  assert.match(filesText, /HR_Workforce_Pay\.xlsx/);
   assert.match(filesText, /Cleanlytics_Real_World_Test\.xlsx/);
-  assert.match(filesText, /Sample retail sales\.csv/);
+  assert.match(filesText, /Sample_Retail_Workbook\.xlsx/);
 
-  // Switch back to HR_Workforce_Pay from My Files and verify Cleaned Data displays Maya Lin
-  const hrCard = page.locator("li", { hasText: "HR_Workforce_Pay.csv" });
-  await hrCard.getByRole("button", { name: "Cleaned Data", exact: true }).click();
-  await page.waitForURL("**/preview");
+  const hrCard = page.locator("li", { hasText: "HR_Workforce_Pay.xlsx" });
+  await hrCard.getByRole("button", { name: /Original Workbook|Cleaned Workbook/ }).click();
+  await page.waitForURL(/\/(preview|cleaned)$/);
   await page.locator(".ss-table .ss-rownum").first().waitFor({ timeout: 20000 });
   assert.match(await page.locator(".ss-table").innerText(), /Maya Lin/);
 
-  // Reload again after switching -> still HR_Workforce_Pay!
   await page.reload();
   await page.locator(".ss-table .ss-rownum").first().waitFor({ timeout: 20000 });
   assert.match(await page.locator(".ss-table").innerText(), /Maya Lin/);
 
-  console.log("Dataset isolation & multi-file sequential regression passed (Sample + Real World Test + Failed Upload + HR CSV + Marketing XLSX + Reload + My Files switching).");
+  console.log("Dataset isolation & multi-file sequential regression passed (Example + Real World + Failed/CSV Rejection + HR + Marketing + Reload + My Files switching).");
 }
 
 export async function verifyIsolationRestart(chromium, base, launchOpts) {
@@ -213,26 +210,23 @@ export async function verifyIsolationRestart(chromium, base, launchOpts) {
       return origin === new URL(base).origin ? route.continue() : route.abort();
     });
 
-    // Launch sample data, then upload a real file before closing browser completely
     await page.goto(base + "/upload");
-    await page.getByRole("button", { name: "Try sample data", exact: true }).click();
-    await page.waitForURL("**/clean", { timeout: 30000 });
+    await page.getByRole("button", { name: "Try an example workbook", exact: true }).click();
+    await page.waitForURL("**/preview", { timeout: 30000 });
 
     await page.goto(base + "/upload");
-    await page.getByLabel("Choose Excel or CSV files").setInputFiles({
-      name: "Restart_Budget.csv",
-      mimeType: "text/csv",
-      buffer: Buffer.from("Category,Amount\nRent,2400\nUtilities,320\n"),
-    });
-    await page.getByRole("button", { name: "Continue to clean", exact: true }).click();
-    await page.waitForURL("**/clean", { timeout: 30000 });
-    await page.getByRole("link", { name: "Proceed to Cleaned Data", exact: true }).first().click();
-    await page.waitForURL("**/preview");
+    const budgetXlsx = makeXlsx([
+      ["Budget", [
+        ["Category", "Amount"],
+        ["Rent", 2400],
+        ["Utilities", 320],
+      ]],
+    ]);
+    await uploadWorkbookAndOpenPreview(page, "Restart_Budget.xlsx", budgetXlsx);
     await page.locator(".ss-table .ss-rownum").first().waitFor({ timeout: 20000 });
     assert.match(await page.locator(".ss-table").innerText(), /Utilities/);
     await context.close();
 
-    // Restart browser with persistent IndexedDB + OPFS profile
     context = await launch();
     page = await context.newPage();
     await page.route("**/*", route => {
@@ -243,11 +237,11 @@ export async function verifyIsolationRestart(chromium, base, launchOpts) {
     await page.locator(".bn-metrics").waitFor({ timeout: 30000 });
     const text = await page.locator("main").innerText();
     assert.match(text, /Restart_Budget/);
-    assert.doesNotMatch(text, /Sample retail sales/i);
+    assert.doesNotMatch(text, /Sample_Retail_Workbook/i);
 
     await page.goto(base + "/files");
-    await page.getByText(/Restart_Budget\.csv/).waitFor({ timeout: 20000 });
-    assert.match(await page.locator("main").innerText(), /Sample retail sales\.csv/);
+    await page.getByText(/Restart_Budget\.xlsx/).waitFor({ timeout: 20000 });
+    assert.match(await page.locator("main").innerText(), /Sample_Retail_Workbook\.xlsx/);
     console.log("Browser restart recovery passed with strict isolation preserved.");
   } finally {
     await context?.close().catch(() => {});

@@ -37,7 +37,13 @@ export function DashboardView({ data }: { data: Dataset }) {
     () => savedConfig?.chartStyles ?? {},
   );
 
-  const [analysis, setAnalysis] = useState<Awaited<ReturnType<typeof computeWorkbookAnalysis>>>();
+  const [analysisState, setAnalysisState] = useState<{
+    result: Awaited<ReturnType<typeof computeWorkbookAnalysis>>;
+    dataId: string;
+    tablesSignature: string;
+    relKey: string;
+  }>();
+  const analysis = analysisState?.result;
   const [pendingLinks, setPendingLinks] = useState<ConnectionProposal[]>([]);
   const [aiNote, setAiNote] = useState<{ summary: string; modelId?: string }>();
   const [loadError, setLoadError] = useState("");
@@ -70,7 +76,7 @@ export function DashboardView({ data }: { data: Dataset }) {
       res => {
         if (!live) return;
         setLoadError("");
-        setAnalysis(res);
+        setAnalysisState({ result: res, dataId: data.id, tablesSignature, relKey });
       },
       err => {
         if (live) setLoadError(errorText(err));
@@ -322,10 +328,10 @@ export function DashboardView({ data }: { data: Dataset }) {
   }
 
   const matchesActive = Boolean(
-    analysis
-    && (analysis.primary.id === data.id || analysis.tables.some(t => t.id === data.id))
-    && analysis.tables.map(t => `${t.id}:${t.storageKey ?? ""}:${t.rowCount}:${t.step?.at ?? 0}`).join("|")
-      === tablesSignature,
+    analysisState
+    && analysisState.dataId === data.id
+    && analysisState.tablesSignature === tablesSignature
+    && analysisState.relKey === relKey,
   );
   if (!analysis || !matchesActive) {
     return (

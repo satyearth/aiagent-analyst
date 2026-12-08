@@ -454,3 +454,15 @@ Added the default Beginner experience alongside every existing professional modu
 - Built `src/features/report/report-view.tsx` and wired `/report` (`src/app/(app)/report/page.tsx`) with paginated A4-style preview sheets, executive summary (with optional grounded Local AI takeaway when enabled), data overview & cleaning scope, KPI cards & table, embedded ECharts figures, methodology definitions, data-quality limitations, and browser-local footers.
 - Extracted shared `downloadCleanedWorkbook` & `downloadOriginalWorkbook` helpers into `src/lib/exports/workbook-download.ts`, upgraded `buildWorkbookReport()` (`src/lib/analytics/workbook-analytics.ts`) into structured multi-page executive sections, and polished `exportReportPdf()` (`src/lib/exports/pdf.ts`) with Warm Stone table styling and clean `—` missing-value display.
 - Added `.rp-*` report layout styles in `src/styles/app.css`.
+
+
+## 2026-12-08 — Milestone 10: Real-World Acceptance, Multi-Browser & Scale QA
+
+- Added iterative zero-recursion OOXML worksheet reader fallback (`readXlsxIterativeFallback` in `src/lib/parsing/xlsx-fast-reader.ts`) for large `.xlsx` sheets exceeding `read-excel-file/browser` SAX recursion depth, and optimized `extractXlsxFormulaMeta()` (`src/lib/parsing/xlsx-meta.ts`) to skip non-formula XML sheets before regex scanning.
+- Fixed `DashboardView` readiness tracking (`analysisState` key check in `src/features/dashboard/dashboard-view.tsx`) for workbooks with duplicate/excluded sheets, fixed `.rp-*` CSS Grid horizontal overflow on tablet, wrapped mobile 5-stage navigation cleanly (`<= 560px`), removed duplicate report page kicker labels, and added singular/plural removed-row grammar in `WorkbookWorkspace`.
+- Updated unit, E2E, integration, and `.xlsx` benchmark suites (`tests/unit/parsing.test.mjs`, `tests/e2e/dataset-isolation.mjs`, `tests/e2e/real-workbook.mjs`, `tests/integration/security-and-backup.mjs`, `tests/integration/intelligent-workbook.mjs`, `tests/benchmarks/excel-benchmark.mjs`) across `/sources`, `/upload`, `/preview`, `/clean`, `/cleaned`, `/dashboard`, `/report`, `/files`, and `/settings`.
+- Verified:
+  - `npx tsc --noEmit`, `npm run lint`, `npm run build` (14 static outputs, 0 errors), `npm audit` (`found 0 vulnerabilities`), and `impeccable detect --json` (`[]`).
+  - `npm run test:all`: 10/10 unit tests passed, `PASS [e2e:dataset-isolation]`, `PASS [e2e:real-workbook]` (Edge + multi-viewport Light/Dark screenshots), `PASS [integration:security-and-backup]`, and `PASS [integration:intelligent-workbook]` (Chapter 6 multi-block, OOXML formulas, duplicate suppression, PDF export, and 16-sheet menu switching) — 0 external requests across all browser checks.
+  - Multi-browser verification in Brave Browser (`node tests/run.mjs --workbook`): `PASS [e2e:real-workbook]` (`external requests blocked: 0`).
+  - `npm run test:bench` (`.xlsx` in Edge): `10,000` rows (0.25 MB) → upload-to-preview `2,754 ms`, grid render `5 ms`, clean scan `1,384 ms`, dashboard `2,484 ms`; `100,000` rows (2.47 MB) → upload-to-preview `66,337 ms`, grid render `10 ms`, clean scan `68,359 ms`, dashboard `65,778 ms`.

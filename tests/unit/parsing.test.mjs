@@ -8,6 +8,9 @@ import {
   splitDelimitedRecords,
 } from "../../src/lib/parsing/import-parsers.ts";
 import { columnLetters, detectWorksheetStructure } from "../../src/lib/parsing/workbook-structure.ts";
+import { extractXlsxFormulaMeta } from "../../src/lib/parsing/xlsx-meta.ts";
+import { readXlsxIterativeFallback } from "../../src/lib/parsing/xlsx-fast-reader.ts";
+import { zipSync, strToU8 } from "fflate";
 
 test("decodeBytes handles UTF-8 BOM, UTF-16LE, and Windows-1252", () => {
   const utf8Bom = new Uint8Array([0xef, 0xbb, 0xbf, ...Buffer.from("Name,Value\nCafe,10")]);
@@ -66,4 +69,34 @@ test("detectWorksheetStructure separates primary data from adjacent exercises an
   assert.ok(primary.excludedRows.includes(7), "Expected Total row to be excluded");
   const exercise = structure.regions.find(r => r.colStart >= 6);
   assert.ok(exercise && exercise.role !== "primary", "Expected adjacent exercise block to be separated");
+});
+
+test("extractXlsxFormulaMeta extracts formula expressions and counts missing cached values", async () => {
+  const wbBytes = zipSync({
+    "xl/workbook.xml": strToU8('<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Model" sheetId="1" r:id="rId1"/></sheets></workbook>'),
+    "xl/_rels/workbook.xml.rels": strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'),
+    "xl/worksheets/sheet1.xml": strToU8('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Price</t></is></c><c r="B1" t="inlineStr"><is><t>Total</t></is></c></row><row r="2"><c r="A2"><v>50</v></c><c r="B2"><f>A2*2</f><v>100</v></c></row><row r="3"><c r="A3"><v>75</v></c><c r="B3"><f>A3*2</f></c></row></sheetData></worksheet>'),
+  });
+  const blob = new Blob([wbBytes]);
+  const metaMap = await extractXlsxFormulaMeta(blob);
+  const model = metaMap.get("Model");
+  assert.ok(model, "Expected sheet metadata for Model");
+  assert.equal(model.formulaCount, 2);
+  assert.equal(model.missingCacheCount, 1);
+  assert.equal(model.formulas["2:2"], "=A2*2");
+  assert.equal(model.formulas["3:2"], "=A3*2");
+});
+
+test("readXlsxIterativeFallback parses sharedStrings, inline strings, booleans, numbers, and sparse gaps without recursion", async () => {
+  const wbBytes = zipSync({
+    "xl/workbook.xml": strToU8('<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sales &amp; Orders" sheetId="1" r:id="rId1"/></sheets></workbook>'),
+    "xl/_rels/workbook.xml.rels": strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'),
+    "xl/sharedStrings.xml": strToU8('<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>North</t></si><si><t>Active</t></si></sst>'),
+    "xl/worksheets/sheet1.xml": strToU8('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Region</t></is></c><c r="B1" t="inlineStr"><is><t>Amount</t></is></c><c r="D1" t="inlineStr"><is><t>Flag</t></is></c></row><row r="2"><c r="A2" t="s"><v>0</v></c><c r="B2"><v>450</v></c><c r="D2" t="b"><v>1</v></c></row></sheetData></worksheet>'),
+  });
+  const sheets = await readXlsxIterativeFallback(new Blob([wbBytes]));
+  assert.equal(sheets.length, 1);
+  assert.equal(sheets[0].sheet, "Sales & Orders");
+  assert.deepEqual(sheets[0].data[0], ["Region", "Amount", null, "Flag"]);
+  assert.deepEqual(sheets[0].data[1], ["North", 450, null, true]);
 });

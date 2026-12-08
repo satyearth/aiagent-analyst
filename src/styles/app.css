@@ -649,6 +649,21 @@ a.app-stage-link:hover {
   width: 11px;
   height: 11px;
 }
+@media (max-width: 560px) {
+  .app-stages {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-block: 8px;
+  }
+  .app-stage-link {
+    padding: 4px 9px;
+    font-size: 0.74rem;
+    gap: 5px;
+  }
+  .app-stage-sep {
+    display: none;
+  }
+}
 .app-main {
   flex: 1;
   width: min(1240px, calc(100% - 32px));
@@ -1843,8 +1858,10 @@ a.app-stage-link:hover {
 /* Executive PDF Report Preview (/report) */
 .rp-pages {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
   max-width: 940px;
+  min-width: 0;
 }
 .rp-sheet {
   background: var(--surface);
@@ -1853,6 +1870,8 @@ a.app-stage-link:hover {
   box-shadow: var(--shadow-subtle);
   padding: 24px 28px 20px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 14px;
 }
 .rp-accent-bar {
@@ -1907,10 +1926,14 @@ a.app-stage-link:hover {
 }
 .rp-sections {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 18px;
 }
 .rp-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 8px;
 }
 .rp-sec-title {
@@ -1969,6 +1992,8 @@ a.app-stage-link:hover {
   color: var(--subtle);
 }
 .rp-table-wrap {
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -1996,6 +2021,9 @@ a.app-stage-link:hover {
   border-bottom: 0;
 }
 .rp-chart-box {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   padding: 10px;
