@@ -384,3 +384,12 @@ Added the default Beginner experience alongside every existing professional modu
   - Codebase reduced from `101` `src` files (`21,282` lines) to `66` files (`14,267` lines), docs from `17` to `4` files, production dependencies from `12` to `10` (`npm audit --omit=dev`: `0` vulnerabilities), and tracked repository bytes from `1,885,606` to `1,017,844` bytes.
   - `npx tsc --noEmit`, `npm run lint` (`0` errors, `0` warnings), `npm run build` (`next build --webpack`, `10` routes, `.next/static` `3.53 MB`), and `npm run test:all` (`5` unit tests + `e2e:dataset-isolation` + `e2e:real-workbook` + `integration:security-and-backup` + `integration:intelligent-workbook`, zero external requests) all passed.
 
+
+## 2026-12-08 — Milestone 1: Data-Source Selection & 5-Stage Shell
+
+- Created recoverable Git checkpoint `checkpoint/pre-intelligent-excel`.
+- Added `/sources` (`src/features/sources/sources-view.tsx`, `src/app/(app)/sources/page.tsx`) presenting **Spreadsheets** (`Microsoft Excel — Available`, `CSV / Google Sheets / OpenDocument Spreadsheet — Coming Soon`) and **Databases** (`MySQL / PostgreSQL / SQLite / Microsoft SQL Server — Coming Soon`) with disabled non-navigable placeholders while preserving the internal CSV parsing engine.
+- Updated `/` (`src/app/page.tsx`, `src/components/landing/landing.tsx`) to link primary CTAs cleanly to `/sources` and reflect Excel-first input support without altering homepage visual layout or themes.
+- Updated `src/components/layout/app-shell.tsx` to display the 5-stage workflow bar (`Upload → Preview → Clean → Dashboard → Report`), map `/cleaned` cleanly under `Clean`, enable full-viewport workbook sizing on `/preview`, `/clean`, and `/cleaned`, and scaffold `/cleaned` and `/report`.
+- Verified `npx tsc --noEmit`, `npm run lint`, and `npm run build` (14 static page outputs across 13 App Router routes).
+

@@ -18,15 +18,15 @@ export function Navbar() {
         <div className="lp-nav-actions">
           <Link className="lp-nav-link-btn" href="/files">My Files</Link>
           <SiteThemeButton />
-          <Link className="lp-nav-cta" href="/upload">Upload file</Link>
+          <Link className="lp-nav-cta" href="/sources">Choose source</Link>
         </div>
       </nav>
     </header>
   );
 }
 
-const inputFormats = ["Excel (.xlsx)", "Multi-sheet workbooks", "CSV (.csv)", "UTF-8 & Windows-1252 CSV"];
-const outputFormats = ["Cleaned Excel (.xlsx)", "Formula-safe CSV (.csv)", "Dashboard PDF & PNG", "Browser Backup"];
+const inputFormats = ["Microsoft Excel (.xlsx)", "Multi-sheet workbooks", "CSV (Coming Soon)", "Google Sheets (Coming Soon)"];
+const outputFormats = ["Cleaned Excel (.xlsx)", "Formula-safe CSV (.csv)", "PDF Report", "Chart PNG"];
 
 export function FormatCompatibilityBand() {
   return (
@@ -68,22 +68,22 @@ const secondaryCapabilities: { icon: IconName; title: string; summary: string }[
   {
     icon: "calendar",
     title: "Full-width spreadsheet preview",
-    summary: "Search, sort, filter, edit individual cells, highlight changes, and compare Original vs Cleaned side by side.",
+    summary: "Search, sort, filter, edit cells, highlight changes, and compare Original vs Cleaned workbooks in a full-screen grid.",
   },
   {
     icon: "shield",
     title: "Multi-sheet workbooks",
-    summary: "Keep related sheets grouped under one workbook file, inspect separate tables cleanly, and confirm links before combining data.",
+    summary: "Keep related sheets grouped under one workbook file, inspect separate tables cleanly, and verify relationships before charting.",
   },
   {
     icon: "lock",
     title: "Auto-saved in My Files",
-    summary: "Close your browser anytime and pick up unfinished cleanups, cleaned spreadsheets, or saved dashboards later.",
+    summary: "Close your browser anytime and pick up saved workbooks, cleanups, or dashboards later.",
   },
   {
     icon: "dashboard",
-    title: "Ready-to-share exports",
-    summary: "Download cleaned Excel workbooks, formula-safe CSV files, or presentation-ready dashboard PDFs and PNG images locally.",
+    title: "Executive PDF reports",
+    summary: "Download cleaned Excel workbooks, paginated PDF reports, and presentation-ready PNG charts locally.",
   },
 ];
 
@@ -91,8 +91,8 @@ export function FeatureSection() {
   return (
     <section className="lp-shell lp-section" id="capabilities">
       <div className="lp-section-head">
-        <h2>Four simple steps from messy spreadsheet to clear answers</h2>
-        <p>Built for real-world Excel workbooks and CSV exports — without complex menus, formulas, or database setup.</p>
+        <h2>From raw Excel workbook to verified report</h2>
+        <p>Built for real-world multi-sheet Excel workbooks — without complex menus, formulas, or database setup.</p>
       </div>
 
       <div className="lp-cap-lead">
@@ -125,23 +125,23 @@ export function FeatureSection() {
 const workflowStages = [
   {
     title: "Upload",
-    description: "Drop an Excel workbook or CSV file. Multi-sheet tabs, messy headers, and summary rows are detected automatically.",
-    artifact: ".xlsx & .csv",
+    description: "Drop an Excel (.xlsx) workbook. Multi-sheet tabs, messy headers, lookup tables, and summary rows are detected automatically.",
+    artifact: ".xlsx workbook",
   },
   {
-    title: "Clean",
-    description: "Review plain-language issues with before-and-after examples. Approve duplicates, missing values, or merges step by step.",
-    artifact: "Confirmed fixes",
-  },
-  {
-    title: "Preview",
-    description: "Inspect and fine-tune your cleaned spreadsheet in a full-width Excel-style grid with search, filters, edits, and comparison.",
-    artifact: "Cleaned sheet",
+    title: "Preview & Clean",
+    description: "Inspect the original workbook in a full-screen Excel grid with inline issue highlights, before-and-after examples, and confirmed fixes.",
+    artifact: "Cleaned workbook",
   },
   {
     title: "Dashboard",
-    description: "Explore calculated totals, trends, breakdowns, and clear findings, filter interactively, and download PDF or Excel files.",
-    artifact: "Charts & exports",
+    description: "Explore validated KPIs, time trends, category comparisons, and plain-language findings across connected sheets.",
+    artifact: "Interactive charts",
+  },
+  {
+    title: "PDF Report",
+    description: "Review a paginated executive summary complete with KPIs, charts, trends, methodology, and cleaned Excel downloads.",
+    artifact: "PDF & XLSX",
   },
 ];
 
@@ -150,8 +150,8 @@ export function Workflow() {
     <section className="lp-workflow-band lp-section" id="workflow">
       <div className="lp-shell">
         <div className="lp-section-head">
-          <h2>Upload, clean, preview, dashboard</h2>
-          <p>Move forward step by step or step back anytime without losing your progress. Your original spreadsheet always stays intact.</p>
+          <h2>Upload, preview, clean, dashboard, report</h2>
+          <p>Move forward step by step or step back anytime without losing your progress. Your original workbook always stays intact.</p>
         </div>
         <ol className="lp-journey">
           {workflowStages.map((stage, idx) => (

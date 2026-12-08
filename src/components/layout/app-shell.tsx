@@ -11,20 +11,26 @@ import { WorkspaceDialogs } from "@/components/ui/dialogs";
 import { LoadingState } from "@/components/ui/state-notice";
 
 type WorkflowStage = {
-  id: "upload" | "clean" | "preview" | "dashboard";
+  id: "upload" | "preview" | "clean" | "dashboard" | "report";
   label: string;
   href: string;
 };
 
 const WORKFLOW_STAGES: WorkflowStage[] = [
   { id: "upload", label: "Upload", href: "/upload" },
-  { id: "clean", label: "Clean", href: "/clean" },
   { id: "preview", label: "Preview", href: "/preview" },
+  { id: "clean", label: "Clean", href: "/clean" },
   { id: "dashboard", label: "Dashboard", href: "/dashboard" },
+  { id: "report", label: "Report", href: "/report" },
 ];
 
+function resolveStageIndex(pathname: string): number {
+  if (pathname === "/cleaned" || pathname.startsWith("/cleaned/")) return 2;
+  return WORKFLOW_STAGES.findIndex(s => pathname === s.href || pathname.startsWith(s.href + "/"));
+}
+
 function StageBar({ pathname, hasData }: { pathname: string; hasData: boolean }) {
-  const activeIdx = WORKFLOW_STAGES.findIndex(s => pathname === s.href || pathname.startsWith(s.href + "/"));
+  const activeIdx = resolveStageIndex(pathname);
   if (activeIdx === -1) return null;
 
   return (
@@ -74,8 +80,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const dark = useWorkspaceTheme();
   const { project, active, error } = useDatasets();
-  const isWorkflow = WORKFLOW_STAGES.some(s => pathname === s.href || pathname.startsWith(s.href + "/"));
-  const isFullWidth = pathname === "/preview" || pathname.startsWith("/preview/");
+  const stageIdx = resolveStageIndex(pathname);
+  const isWorkflow = stageIdx !== -1;
+  const isFullWidth =
+    pathname === "/preview"
+    || pathname.startsWith("/preview/")
+    || pathname === "/clean"
+    || pathname.startsWith("/clean/")
+    || pathname === "/cleaned"
+    || pathname.startsWith("/cleaned/");
 
   return (
     <div className="ws app-shell" data-dark={dark}>
@@ -123,7 +136,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <main
         id="app-main"
-        className={isFullWidth ? "app-main app-main-wide" : "app-main"}
+        className={isFullWidth ? "app-main app-main-wide app-main-workbook" : "app-main"}
         tabIndex={-1}
       >
         {error && <p role="alert" className="bn-message">{error}</p>}

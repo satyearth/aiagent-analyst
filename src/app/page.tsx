@@ -6,11 +6,11 @@ import { FeatureSection, FormatCompatibilityBand, Navbar, Workflow } from "@/com
 import { SiteTheme } from "@/components/landing/site-theme";
 
 const guarantees = [
-  ["Processing", "Spreadsheet engine runs directly inside your browser"],
+  ["Processing", "Excel parsing and DuckDB engine run directly inside your browser"],
   ["Storage", "Saved locally in this browser with backup downloads anytime"],
   ["Access", "No accounts, logins, API keys, or cloud servers required"],
-  ["Formats", "Focused on real-world Excel (.xlsx) workbooks and CSV (.csv) files"],
-  ["Exports", "Cleaned XLSX, formula-safe CSV, and dashboard PDF or PNG files created locally"],
+  ["Formats", "Dedicated Microsoft Excel (.xlsx) analysis today; CSV and database connectors coming soon"],
+  ["Exports", "Cleaned XLSX, formula-safe CSV, PNG charts, and PDF reports created locally"],
 ];
 
 export default function Home() {
@@ -23,10 +23,10 @@ export default function Home() {
           <div className="lp-hero-copy">
             <h1>Make sense of your data.</h1>
             <p className="lp-hero-lead">
-              Turn messy Excel workbooks and CSV spreadsheets into clean data and interactive dashboards — right in your browser.
+              Turn messy Excel workbooks into clean spreadsheets, interactive dashboards, and PDF reports — right in your browser.
             </p>
             <div className="lp-hero-actions">
-              <Link className="lp-cta-primary" href="/upload">Upload Excel or CSV</Link>
+              <Link className="lp-cta-primary" href="/sources">Start Excel analysis</Link>
               <Link className="lp-cta-link" href="/files">Open My Files</Link>
             </div>
             <div className="lp-hero-proof" aria-label="Core privacy guarantees">
@@ -69,15 +69,17 @@ export default function Home() {
           <div className="lp-footer-grid">
             <div className="lp-footer-brand">
               <Brand />
-              <p>Upload, clean, preview, and turn Excel and CSV files into clear dashboards locally.</p>
+              <p>Upload, preview, clean, and turn Excel workbooks into clear dashboards and PDF reports locally.</p>
             </div>
             <div className="lp-footer-col">
               <h3>Workflow</h3>
               <ul>
-                <li><Link href="/upload">Upload</Link></li>
-                <li><Link href="/clean">Clean</Link></li>
-                <li><Link href="/preview">Cleaned Data</Link></li>
+                <li><Link href="/sources">Choose Source</Link></li>
+                <li><Link href="/upload">Upload Excel</Link></li>
+                <li><Link href="/preview">Original Workbook</Link></li>
+                <li><Link href="/clean">Smart Cleaning</Link></li>
                 <li><Link href="/dashboard">Dashboard</Link></li>
+                <li><Link href="/report">PDF Report</Link></li>
               </ul>
             </div>
             <div className="lp-footer-col">
@@ -97,7 +99,7 @@ export default function Home() {
           </div>
           <div className="lp-footer-bottom">
             <span>Zero telemetry · 100% browser-local execution</span>
-            <Link href="/upload">Upload Excel or CSV</Link>
+            <Link href="/sources">Start Excel analysis</Link>
           </div>
         </div>
       </footer>
