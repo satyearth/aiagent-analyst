@@ -1,14 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Dataset } from "@/lib/storage/catalog";
+import { original as readOriginalBlob } from "@/lib/storage/catalog";
 import { download } from "@/lib/exports/download";
 import { page, type AdvancedFilterRule } from "@/lib/database/engine";
 import { exportRows } from "@/lib/exports/export";
 import { commitDataEdits, compareDatasets, type ComparisonReport } from "@/lib/cleaning/preview-ops";
 import { columnLetters } from "@/lib/parsing/workbook-structure";
-import { WorkbookTabs, shortDatasetLabel } from "@/components/ui/workbook-tabs";
+import { WorkbookBottomTabs, shortDatasetLabel } from "@/components/ui/workbook-tabs";
 import { errorText } from "@/hooks/use-async-resource";
 import { useDatasets } from "@/providers/dataset-provider";
 import { findRootDataset, formatExcelDisplay, isNumericCol } from "./cell-format";
@@ -17,11 +18,47 @@ const WINDOW_SIZE = 250;
 const ROW_HEIGHT = 30;
 const OVERSCAN = 10;
 
-export function SpreadsheetPreview({ data }: { data: Dataset }) {
+export type WorkbookWorkspaceMode = "original" | "clean" | "cleaned";
+
+export interface CellIssueHighlight {
+  tone: "issue" | "warning";
+  message?: string;
+}
+
+export interface WorkbookFocusTarget {
+  rowIndex: number;
+  colName: string;
+  seq: number;
+}
+
+export interface WorkbookWorkspaceProps {
+  data: Dataset;
+  mode?: WorkbookWorkspaceMode;
+  issueCounts?: Record<string, number>;
+  /** Keyed by `${rowIdx}:${colName}` or `*:${colName}` for whole-column issue markers */
+  cellHighlights?: Map<string, CellIssueHighlight>;
+  focusTarget?: WorkbookFocusTarget;
+  onSelectSheet?: (targetDatasetId: string) => void;
+  sidePanel?: ReactNode;
+  headerActions?: ReactNode;
+  statusBanner?: ReactNode;
+}
+
+export function WorkbookWorkspace({
+  data,
+  mode = "cleaned",
+  issueCounts,
+  cellHighlights,
+  focusTarget,
+  onSelectSheet,
+  sidePanel,
+  headerActions,
+  statusBanner,
+}: WorkbookWorkspaceProps) {
   const { datasets, save, select } = useDatasets();
 
   const rawRoot = useMemo(() => findRootDataset(datasets, data), [datasets, data]);
-  const hasOriginal = rawRoot.id !== data.id;
+  const hasCleanedVersion = rawRoot.id !== data.id;
   const versionChain = useMemo(() => {
     const rootId = rawRoot.id;
     return datasets
@@ -29,11 +66,14 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
       .sort((a, b) => (a.step?.at ?? 0) - (b.step?.at ?? 0));
   }, [datasets, rawRoot.id]);
 
-  const [viewOriginal, setViewOriginal] = useState(false);
+  const [viewOriginalChoice, setViewOriginal] = useState(false);
   const [highlightDiff, setHighlightDiff] = useState(true);
   const [showHistory, setShowHistory] = useState(false);
   const [redoStack, setRedoStack] = useState<string[]>([]);
-  const shownDataset = viewOriginal && hasOriginal ? rawRoot : data;
+
+  const viewOriginal = mode === "original" || (mode === "cleaned" && hasCleanedVersion && viewOriginalChoice);
+  const isReadOnlyOriginal = mode === "original" || viewOriginal || mode === "clean";
+  const shownDataset = viewOriginal ? rawRoot : data;
 
   const [search, setSearch] = useState("");
   const [filterCol, setFilterCol] = useState("");
@@ -49,7 +89,9 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
   const [comparison, setComparison] = useState<ComparisonReport>();
 
   const [colWidths, setColWidths] = useState<Record<string, number>>({});
+  const [anchorCell, setAnchorCell] = useState<{ r: number; c: number }>({ r: 0, c: 0 });
   const [selectedCell, setSelectedCell] = useState<{ r: number; c: number }>({ r: 0, c: 0 });
+  const [draggingSelection, setDraggingSelection] = useState(false);
   const [editingCell, setEditingCell] = useState<{ r: number; c: number; draft: string }>();
   const [clipboardText, setClipboardText] = useState("");
 
@@ -68,7 +110,12 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
     return { logic: "AND" as const, rules: [{ column: filterCol, op: filterOp, value: filterVal }] };
   }, [filterCol, filterOp, filterVal]);
 
-  // Measure viewport height cleanly for virtualization
+  useEffect(() => {
+    const onUp = () => setDraggingSelection(false);
+    window.addEventListener("mouseup", onUp);
+    return () => window.removeEventListener("mouseup", onUp);
+  }, []);
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -80,7 +127,6 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
     return () => ro.disconnect();
   }, []);
 
-  // Load visible page from DuckDB + original reference page for diff highlighting
   useEffect(() => {
     let live = true;
     const opts = {
@@ -93,10 +139,10 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
     };
     void Promise.all([
       page(shownDataset, opts),
-      hasOriginal && !viewOriginal
+      hasCleanedVersion && !isReadOnlyOriginal
         ? page(rawRoot, { search: "", filters: [], sorting: [], offset, limit: WINDOW_SIZE }).catch(() => undefined)
         : Promise.resolve(undefined),
-      hasOriginal
+      hasCleanedVersion && mode === "cleaned"
         ? compareDatasets(rawRoot, data).catch(() => undefined)
         : Promise.resolve(undefined),
     ]).then(
@@ -117,12 +163,35 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
       },
     );
     return () => { live = false; };
-  }, [shownDataset, search, sorting, offset, advFilter, hasOriginal, viewOriginal, rawRoot, data, reloadTick]);
+  }, [shownDataset, search, sorting, offset, advFilter, hasCleanedVersion, isReadOnlyOriginal, mode, rawRoot, data, reloadTick]);
 
-  // Reset pagination when dataset or filters change
+  // Reset pagination cleanly when active dataset or filters change
   useEffect(() => {
-    queueMicrotask(() => setOffset(0));
+    queueMicrotask(() => {
+      setOffset(0);
+      setAnchorCell({ r: 0, c: 0 });
+      setSelectedCell({ r: 0, c: 0 });
+      setEditingCell(undefined);
+    });
   }, [shownDataset.id, search, filterCol, filterOp, filterVal]);
+
+  // Jump straight to target row/column when user clicks an affected cell link in Smart Cleaning
+  useEffect(() => {
+    if (!focusTarget) return;
+    const colIdx = shownDataset.columns.findIndex(c => c.name === focusTarget.colName);
+    if (colIdx === -1) return;
+    const targetWindowOffset = Math.floor(Math.max(0, focusTarget.rowIndex) / WINDOW_SIZE) * WINDOW_SIZE;
+    const localRow = Math.max(0, focusTarget.rowIndex - targetWindowOffset);
+    queueMicrotask(() => {
+      if (targetWindowOffset !== offset) setOffset(targetWindowOffset);
+      const cell = { r: localRow, c: colIdx };
+      setAnchorCell(cell);
+      setSelectedCell(cell);
+      if (scrollRef.current) {
+        scrollRef.current.scrollTop = Math.max(0, localRow * ROW_HEIGHT - 120);
+      }
+    });
+  }, [focusTarget, shownDataset.columns, offset]);
 
   const origColIndex = useMemo(() => {
     const map = new Map<string, number>();
@@ -132,11 +201,19 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
 
   const activeCol = shownDataset.columns[selectedCell.c];
   const activeRawVal = rows[selectedCell.r]?.[selectedCell.c] ?? null;
+  const formulaMap = shownDataset.workbookFormulas ?? rawRoot.workbookFormulas;
+  const activeFormula = formulaMap?.[`${offset + selectedCell.r}:${selectedCell.c}`];
+
+  const selMinR = Math.min(anchorCell.r, selectedCell.r);
+  const selMaxR = Math.max(anchorCell.r, selectedCell.r);
+  const selMinC = Math.min(anchorCell.c, selectedCell.c);
+  const selMaxC = Math.max(anchorCell.c, selectedCell.c);
+  const isRangeSelected = selMinR !== selMaxR || selMinC !== selMaxC;
 
   async function saveCellValue(rowIdx: number, colIdx: number, nextText: string) {
     if (busy) return;
-    if (viewOriginal) {
-      setError("Switch back to Cleaned view to edit cells.");
+    if (isReadOnlyOriginal) {
+      setError("Switch to Cleaned Workbook to edit cells.");
       return;
     }
     const rowId = rowIds?.[rowIdx];
@@ -197,7 +274,7 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
   }
 
   function startResize(colName: string, startX: number) {
-    const startW = colWidths[colName] ?? 156;
+    const startW = colWidths[colName] ?? 150;
     const onMove = (ev: MouseEvent) => {
       const w = Math.max(84, Math.min(480, startW + (ev.clientX - startX)));
       setColWidths(prev => ({ ...prev, [colName]: w }));
@@ -210,25 +287,34 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
     window.addEventListener("mouseup", onUp);
   }
 
-  async function copySelectedCell() {
-    const text = activeRawVal ?? "";
+  async function copySelection() {
+    const lines: string[] = [];
+    for (let r = selMinR; r <= selMaxR; r++) {
+      const cols: string[] = [];
+      for (let c = selMinC; c <= selMaxC; c++) {
+        cols.push(rows[r]?.[c] ?? "");
+      }
+      lines.push(cols.join("\t"));
+    }
+    const text = lines.join("\n");
     setClipboardText(text);
     try {
       await navigator.clipboard?.writeText(text);
-      setNotice("Copied cell value.");
-    } catch {
-      setNotice("Copied cell value.");
-    }
+    } catch { /* fallback to internal clipboard */ }
+    const cells = (selMaxR - selMinR + 1) * (selMaxC - selMinC + 1);
+    setNotice(cells > 1 ? `Copied ${cells} cells.` : "Copied cell value.");
   }
 
   async function pasteToSelectedCell() {
+    if (isReadOnlyOriginal) return;
     let text = clipboardText;
     try {
       const clip = await navigator.clipboard?.readText?.();
       if (clip !== undefined) text = clip;
     } catch { /* fallback to internal clipboard */ }
     if (text === undefined) return;
-    await saveCellValue(selectedCell.r, selectedCell.c, text);
+    const firstCell = text.split(/\r?\n/)[0]?.split("\t")[0] ?? text;
+    await saveCellValue(selectedCell.r, selectedCell.c, firstCell);
   }
 
   async function handleExport(format: "xlsx" | "csv") {
@@ -238,10 +324,27 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
     setNotice("");
     const ac = new AbortController();
     try {
-      const blob = await exportRows(data, format, ac.signal, msg => setBusy(msg));
+      const blob = await exportRows(shownDataset, format, ac.signal, msg => setBusy(msg));
       const baseName = (data.workbookName ?? shortDatasetLabel(data)).replace(/\.[^.]+$/, "");
-      download(blob, `${baseName}-cleaned.${format}`);
-      setNotice(`Downloaded ${baseName}-cleaned.${format} locally.`);
+      const suffix = shownDataset.parentId && !viewOriginal ? "cleaned" : "original";
+      download(blob, `${baseName}-${suffix}.${format}`);
+      setNotice(`Downloaded ${baseName}-${suffix}.${format}.`);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function handleDownloadOriginalWorkbook() {
+    if (busy) return;
+    setBusy("Preparing original workbook…");
+    setError("");
+    try {
+      const blob = await readOriginalBlob(rawRoot);
+      const name = rawRoot.workbookName ?? `${shortDatasetLabel(rawRoot)}.${rawRoot.format || "xlsx"}`;
+      download(blob, name);
+      setNotice(`Downloaded ${name}.`);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -259,64 +362,101 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
     }
     const maxR = Math.max(0, rows.length - 1);
     const maxC = Math.max(0, shownDataset.columns.length - 1);
+    const moveTo = (nextR: number, nextC: number) => {
+      const clamped = { r: Math.max(0, Math.min(maxR, nextR)), c: Math.max(0, Math.min(maxC, nextC)) };
+      setSelectedCell(clamped);
+      if (!e.shiftKey) setAnchorCell(clamped);
+    };
+
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setSelectedCell(s => ({ r: Math.min(maxR, s.r + 1), c: s.c }));
+      moveTo(selectedCell.r + 1, selectedCell.c);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setSelectedCell(s => ({ r: Math.max(0, s.r - 1), c: s.c }));
-    } else if (e.key === "ArrowRight" || e.key === "Tab") {
+      moveTo(selectedCell.r - 1, selectedCell.c);
+    } else if (e.key === "ArrowRight" || (e.key === "Tab" && !e.shiftKey)) {
       e.preventDefault();
-      setSelectedCell(s => ({ r: s.r, c: Math.min(maxC, s.c + 1) }));
-    } else if (e.key === "ArrowLeft") {
+      moveTo(selectedCell.r, selectedCell.c + 1);
+    } else if (e.key === "ArrowLeft" || (e.key === "Tab" && e.shiftKey)) {
       e.preventDefault();
-      setSelectedCell(s => ({ r: s.r, c: Math.max(0, s.c - 1) }));
-    } else if (e.key === "Enter" && !viewOriginal && rows[selectedCell.r]) {
+      moveTo(selectedCell.r, selectedCell.c - 1);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      moveTo(selectedCell.r, 0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      moveTo(selectedCell.r, maxC);
+    } else if (e.key === "Enter" && !isReadOnlyOriginal && rows[selectedCell.r]) {
       e.preventDefault();
       setEditingCell({ r: selectedCell.r, c: selectedCell.c, draft: activeRawVal ?? "" });
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
       e.preventDefault();
-      void copySelectedCell();
-    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v" && !viewOriginal) {
+      void copySelection();
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v" && !isReadOnlyOriginal) {
       e.preventDefault();
       void pasteToSelectedCell();
     }
   }
 
-  // Row virtualization bounds
   const startVis = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
   const visibleCount = Math.ceil(viewportHeight / ROW_HEIGHT) + OVERSCAN * 2;
   const endVis = Math.min(rows.length, startVis + visibleCount);
   const topPad = startVis * ROW_HEIGHT;
   const bottomPad = Math.max(0, (rows.length - endVis) * ROW_HEIGHT);
 
-  const cellRefLabel = `${columnLetters(selectedCell.c + 1)}${offset + selectedCell.r + 1}`;
+  const cellStartLabel = `${columnLetters(selMinC + 1)}${offset + selMinR + 1}`;
+  const cellEndLabel = `${columnLetters(selMaxC + 1)}${offset + selMaxR + 1}`;
+  const cellRefLabel = isRangeSelected ? `${cellStartLabel}:${cellEndLabel}` : cellStartLabel;
+
   const totalWindows = Math.max(1, Math.ceil(totalCount / WINDOW_SIZE));
   const currentWindow = Math.floor(offset / WINDOW_SIZE) + 1;
 
+  const workbookTitle = data.workbookName ?? shortDatasetLabel(data);
+  const sheetTitle = shortDatasetLabel(shownDataset);
+  const isShowingCleaned = mode === "cleaned" && !viewOriginal && hasCleanedVersion;
+  const stateLabel = mode === "original"
+    ? "Original"
+    : viewOriginal
+      ? "Original (Read-only)"
+      : hasCleanedVersion
+        ? "Cleaned"
+        : "Original";
+
+  const removedRowCount = comparison ? Math.max(0, comparison.rawRows - comparison.currentRows) : 0;
+  const correctedCellCount = versionChain.reduce((sum, v) => sum + (v.step?.affected ?? 0), 0);
+
   return (
-    <div className="ss-page">
-      <header className="ss-head">
-        <div className="ss-head-title">
-          <h1>Cleaned Data</h1>
-          <p className="ss-head-meta">
-            {shortDatasetLabel(shownDataset)} · {totalCount.toLocaleString()} {totalCount === 1 ? "row" : "rows"} × {shownDataset.columns.length} columns
-            {comparison && ` · ${comparison.rawRows.toLocaleString()} original → ${comparison.currentRows.toLocaleString()} cleaned rows`}
+    <div className="wb-shell">
+      <header className="wb-ribbon">
+        <div className="wb-identity">
+          <div className="wb-title-row">
+            <h1 className="wb-book-name" title={workbookTitle}>{workbookTitle}</h1>
+            <span className="wb-sheet-pill">{sheetTitle}</span>
+            <span className={isShowingCleaned ? "wb-state-pill wb-state-cleaned" : "wb-state-pill"}>
+              {stateLabel}
+            </span>
+          </div>
+          <p className="wb-meta">
+            {totalCount.toLocaleString()} {totalCount === 1 ? "row" : "rows"} × {shownDataset.columns.length} columns
+            {shownDataset.workbookRange ? ` · ${shownDataset.workbookRange}` : ""}
+            {shownDataset.workbookFormulaCount ? ` · ${shownDataset.workbookFormulaCount} formulas preserved` : ""}
+            {correctedCellCount > 0 && ` · ${correctedCellCount.toLocaleString()} cells/rows updated`}
+            {removedRowCount > 0 && ` · ${removedRowCount.toLocaleString()} rows removed`}
           </p>
         </div>
 
-        <div className="ss-head-actions">
-          {data.parentId && (
+        <div className="wb-ribbon-actions">
+          {mode === "cleaned" && data.parentId && (
             <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void handleUndo()}>
               Undo
             </button>
           )}
-          {redoStack.length > 0 && (
+          {mode === "cleaned" && redoStack.length > 0 && (
             <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void handleRedo()}>
               Redo
             </button>
           )}
-          {versionChain.length > 1 && (
+          {mode === "cleaned" && versionChain.length > 1 && (
             <button
               type="button"
               className="ws-tool"
@@ -326,22 +466,37 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
               History ({versionChain.length})
             </button>
           )}
-          <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void handleExport("xlsx")}>
-            Download Excel (.xlsx)
-          </button>
-          <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void handleExport("csv")}>
-            Download CSV
-          </button>
-          <Link className="ws-primary" href="/dashboard">
-            Proceed to dashboard
-          </Link>
+          {mode === "cleaned" && (
+            <>
+              <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void handleExport("xlsx")}>
+                Download cleaned Excel
+              </button>
+              <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void handleDownloadOriginalWorkbook()}>
+                Download original
+              </button>
+            </>
+          )}
+          {mode === "original" && (
+            <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void handleDownloadOriginalWorkbook()}>
+              Download original
+            </button>
+          )}
+          {headerActions}
+          {mode === "original" && (
+            <Link className="ws-primary" href="/clean">
+              Clean workbook
+            </Link>
+          )}
+          {mode === "cleaned" && (
+            <Link className="ws-primary" href="/dashboard">
+              Generate Dashboard
+            </Link>
+          )}
         </div>
       </header>
 
-      <WorkbookTabs data={data} />
-
       {showHistory && versionChain.length > 1 && (
-        <section className="ss-history-panel" aria-label="Cleaning history">
+        <section className="wb-history-bar" aria-label="Cleaning history">
           <span className="bn-soft">Versions:</span>
           {versionChain.map((ver, idx) => (
             <button
@@ -360,19 +515,23 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
         </section>
       )}
 
-      <div className="ss-toolbar">
+      <div className="wb-toolbar">
         <div className="ss-toolbar-group">
           <input
             type="search"
-            aria-label="Search spreadsheet cells"
+            aria-label="Search cells"
             placeholder="Search rows…"
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
-          <select aria-label="Filter column" value={filterCol} onChange={e => setFilterCol(e.target.value)}>
+          <select
+            aria-label="Filter column"
+            value={filterCol}
+            onChange={e => setFilterCol(e.target.value)}
+          >
             <option value="">All columns</option>
-            {shownDataset.columns.map(c => (
-              <option key={c.name} value={c.name}>{c.name}</option>
+            {shownDataset.columns.map(col => (
+              <option key={col.name} value={col.name}>{col.name}</option>
             ))}
           </select>
           {filterCol && (
@@ -386,8 +545,8 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
                 <option value="equals">Equals</option>
                 <option value="gt">Greater than</option>
                 <option value="lt">Less than</option>
-                <option value="is_null">Is blank</option>
-                <option value="not_null">Not blank</option>
+                <option value="is_null">Is missing</option>
+                <option value="not_null">Not missing</option>
               </select>
               {filterOp !== "is_null" && filterOp !== "not_null" && (
                 <input
@@ -410,9 +569,9 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
         </div>
 
         <div className="ss-toolbar-group">
-          {hasOriginal && (
+          {mode === "cleaned" && hasCleanedVersion && (
             <>
-              <div className="ws-segmented" role="group" aria-label="Dataset version toggle">
+              <div className="ws-segmented" role="group" aria-label="Workbook version comparison">
                 <button type="button" aria-pressed={!viewOriginal} onClick={() => setViewOriginal(false)}>
                   Cleaned
                 </button>
@@ -421,26 +580,34 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
                 </button>
               </div>
               {!viewOriginal && (
-                <label className="bn-check" style={{ fontSize: "0.82rem" }}>
+                <label className="bn-check" style={{ fontSize: "0.8rem" }}>
                   <input type="checkbox" checked={highlightDiff} onChange={e => setHighlightDiff(e.target.checked)} />
                   <span>Highlight changes</span>
                 </label>
               )}
             </>
           )}
+          <button type="button" className="ws-tool" onClick={() => void copySelection()}>Copy</button>
+          {!isReadOnlyOriginal && (
+            <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void pasteToSelectedCell()}>Paste</button>
+          )}
         </div>
       </div>
 
-      <div className="ss-formula-bar">
-        <span className="ss-cell-ref" title="Selected cell">{cellRefLabel}</span>
-        <span className="bn-soft" style={{ fontSize: "0.8rem", whiteSpace: "nowrap" }}>
-          {activeCol?.name ?? ""}
-        </span>
+      <div className="wb-formula-bar">
+        <span className="ss-cell-ref" title="Selected cell or range">{cellRefLabel}</span>
+        <span className="wb-formula-col">{activeCol?.name ?? ""}</span>
+        {activeFormula && (
+          <span className="wb-formula-fx" title="Original Excel formula expression (read-only)">
+            fx {activeFormula}
+          </span>
+        )}
         <input
           type="text"
           className="ss-formula-input"
           aria-label="Selected cell value"
-          readOnly={viewOriginal}
+          readOnly={isReadOnlyOriginal}
+          placeholder={activeRawVal === null || activeRawVal === "" ? "(empty cell)" : undefined}
           value={
             editingCell && editingCell.r === selectedCell.r && editingCell.c === selectedCell.c
               ? editingCell.draft
@@ -456,167 +623,218 @@ export function SpreadsheetPreview({ data }: { data: Dataset }) {
             }
           }}
         />
-        <button type="button" className="ws-tool" onClick={() => void copySelectedCell()}>Copy</button>
-        {!viewOriginal && (
-          <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void pasteToSelectedCell()}>Paste</button>
-        )}
       </div>
 
-      {busy && <p role="status" className="bn-message">{busy}</p>}
-      {notice && <p role="status" className="bn-message">{notice}</p>}
-      {error && <p role="alert" className="bn-message">{error}</p>}
+      {statusBanner}
+      {(busy || notice || error) && (
+        <div className="wb-alerts">
+          {busy && <p role="status" className="bn-message">{busy}</p>}
+          {notice && <p role="status" className="bn-message">{notice}</p>}
+          {error && <p role="alert" className="bn-message">{error}</p>}
+        </div>
+      )}
 
-      <section className="ss-grid-shell" aria-label="Spreadsheet table" tabIndex={0} onKeyDown={handleGridKeyDown}>
-        <div
-          ref={scrollRef}
-          className="ss-grid-scroll"
-          onScroll={e => setScrollTop(e.currentTarget.scrollTop)}
-        >
-          <table className="ss-table">
-            <thead>
-              <tr className="ss-letters">
-                <th className="ss-corner" scope="col">#</th>
-                {shownDataset.columns.map((col, idx) => (
-                  <th key={`letter:${col.name}`} scope="col" style={{ width: colWidths[col.name] ?? 156, minWidth: 84 }}>
-                    {columnLetters(idx + 1)}
-                  </th>
-                ))}
-              </tr>
-              <tr className="ss-headers">
-                <th className="ss-corner" scope="col">Row</th>
-                {shownDataset.columns.map((col, idx) => {
-                  const sort = sorting.find(s => s.id === String(idx));
-                  return (
-                    <th key={col.name} scope="col" style={{ width: colWidths[col.name] ?? 156, minWidth: 84 }}>
-                      <div className="ss-th-inner">
-                        <button
-                          type="button"
-                          className="ss-sort-btn"
-                          title={`Sort by ${col.name}`}
-                          onClick={() => toggleSort(idx)}
-                        >
-                          <span>{col.name}</span>
-                          {sort && <span className="ss-sort-ind">{sort.desc ? "↓" : "↑"}</span>}
-                        </button>
-                        <span
-                          className="ss-resize-handle"
-                          role="separator"
-                          aria-orientation="vertical"
-                          aria-label={`Resize ${col.name}`}
-                          onMouseDown={e => { e.preventDefault(); startResize(col.name, e.clientX); }}
-                        />
-                      </div>
-                    </th>
-                  );
-                })}
-              </tr>
-            </thead>
-            <tbody>
-              {topPad > 0 && (
-                <tr aria-hidden="true">
-                  <td colSpan={shownDataset.columns.length + 1} style={{ height: topPad, border: 0 }} />
-                </tr>
-              )}
-              {rows.slice(startVis, endVis).map((row, idxOffset) => {
-                const rIdx = startVis + idxOffset;
-                const rowNum = offset + rIdx + 1;
-                return (
-                  <tr key={rowNum}>
-                    <th scope="row" className="ss-rownum">{rowNum}</th>
-                    {shownDataset.columns.map((col, cIdx) => {
-                      const raw = row[cIdx] ?? null;
-                      const isSel = selectedCell.r === rIdx && selectedCell.c === cIdx;
-                      const isEditing = editingCell?.r === rIdx && editingCell?.c === cIdx;
-                      const origIdx = origColIndex.get(col.name.toLowerCase());
-                      const origVal = !viewOriginal && highlightDiff && hasOriginal && origIdx !== undefined && originalRows[rIdx]
-                        ? (originalRows[rIdx][origIdx] ?? null)
-                        : undefined;
-                      const isChanged = origVal !== undefined && !search && !sorting.length && !advFilter && (origVal ?? "") !== (raw ?? "");
-
+      <div className={sidePanel ? "wb-body wb-body-split" : "wb-body"}>
+        <div className="wb-grid-pane">
+          <section className="wb-grid-shell" aria-label="Excel worksheet grid" tabIndex={0} onKeyDown={handleGridKeyDown}>
+            <div
+              ref={scrollRef}
+              className="wb-grid-scroll"
+              onScroll={e => setScrollTop(e.currentTarget.scrollTop)}
+            >
+              <table className="ss-table">
+                <thead>
+                  <tr className="ss-letters">
+                    <th className="ss-corner" scope="col">#</th>
+                    {shownDataset.columns.map((col, idx) => (
+                      <th key={`letter:${col.name}`} scope="col" style={{ width: colWidths[col.name] ?? 150, minWidth: 84 }}>
+                        {columnLetters(idx + 1)}
+                      </th>
+                    ))}
+                  </tr>
+                  <tr className="ss-headers">
+                    <th className="ss-corner" scope="col">Row</th>
+                    {shownDataset.columns.map((col, idx) => {
+                      const sort = sorting.find(s => s.id === String(idx));
+                      const colHighlight = cellHighlights?.get(`*:${col.name}`);
                       return (
-                        <td
+                        <th
                           key={col.name}
-                          className={isNumericCol(col.type) ? "ss-cell ss-cell-num" : "ss-cell"}
-                          data-selected={isSel}
-                          data-changed={isChanged}
-                          style={{ width: colWidths[col.name] ?? 156, maxWidth: colWidths[col.name] ?? 156 }}
-                          onClick={() => setSelectedCell({ r: rIdx, c: cIdx })}
-                          onDoubleClick={() => {
-                            if (!viewOriginal) setEditingCell({ r: rIdx, c: cIdx, draft: raw ?? "" });
-                          }}
+                          scope="col"
+                          data-issue={colHighlight ? colHighlight.tone : undefined}
+                          style={{ width: colWidths[col.name] ?? 150, minWidth: 84 }}
                         >
-                          {isEditing ? (
-                            <input
-                              type="text"
-                              className="ss-cell-input"
-                              autoFocus
-                              value={editingCell.draft}
-                              onChange={e => setEditingCell({ r: rIdx, c: cIdx, draft: e.target.value })}
-                              onBlur={() => void saveCellValue(rIdx, cIdx, editingCell.draft)}
-                              onKeyDown={e => {
-                                if (e.key === "Enter") {
-                                  e.preventDefault();
-                                  void saveCellValue(rIdx, cIdx, editingCell.draft);
-                                } else if (e.key === "Escape") {
-                                  setEditingCell(undefined);
-                                }
-                              }}
+                          <div className="ss-th-inner">
+                            <button
+                              type="button"
+                              className="ss-sort-btn"
+                              title={`Sort by ${col.name}`}
+                              onClick={() => toggleSort(idx)}
+                            >
+                              <span>{col.name}</span>
+                              {sort && <span className="ss-sort-ind">{sort.desc ? "↓" : "↑"}</span>}
+                            </button>
+                            <span
+                              className="ss-resize-handle"
+                              role="separator"
+                              aria-orientation="vertical"
+                              aria-label={`Resize ${col.name}`}
+                              onMouseDown={e => { e.preventDefault(); startResize(col.name, e.clientX); }}
                             />
-                          ) : (
-                            <span className="ss-cell-text" title={raw ?? ""}>
-                              {formatExcelDisplay(raw, col.type, col.name)}
-                            </span>
-                          )}
-                        </td>
+                          </div>
+                        </th>
                       );
                     })}
                   </tr>
-                );
-              })}
-              {bottomPad > 0 && (
-                <tr aria-hidden="true">
-                  <td colSpan={shownDataset.columns.length + 1} style={{ height: bottomPad, border: 0 }} />
-                </tr>
+                </thead>
+                <tbody>
+                  {topPad > 0 && (
+                    <tr aria-hidden="true">
+                      <td colSpan={shownDataset.columns.length + 1} style={{ height: topPad, border: 0 }} />
+                    </tr>
+                  )}
+                  {rows.slice(startVis, endVis).map((row, idxOffset) => {
+                    const rIdx = startVis + idxOffset;
+                    const globalRow = offset + rIdx;
+                    const rowNum = globalRow + 1;
+                    return (
+                      <tr key={rowNum}>
+                        <th scope="row" className="ss-rownum">{rowNum}</th>
+                        {shownDataset.columns.map((col, cIdx) => {
+                          const raw = row[cIdx] ?? null;
+                          const isPrimarySel = selectedCell.r === rIdx && selectedCell.c === cIdx;
+                          const inRange = rIdx >= selMinR && rIdx <= selMaxR && cIdx >= selMinC && cIdx <= selMaxC;
+                          const isEditing = editingCell?.r === rIdx && editingCell?.c === cIdx;
+                          const origIdx = origColIndex.get(col.name.toLowerCase());
+                          const origVal = !isReadOnlyOriginal && highlightDiff && hasCleanedVersion && origIdx !== undefined && originalRows[rIdx]
+                            ? (originalRows[rIdx][origIdx] ?? null)
+                            : undefined;
+                          const isChanged = origVal !== undefined && !search && !sorting.length && !advFilter && (origVal ?? "") !== (raw ?? "");
+                          const isMissing = raw === null || raw === "";
+                          const cellIssue = cellHighlights?.get(`${globalRow}:${col.name}`) ?? cellHighlights?.get(`*:${col.name}`);
+
+                          return (
+                            <td
+                              key={col.name}
+                              className={isNumericCol(col.type) ? "ss-cell ss-cell-num" : "ss-cell"}
+                              data-selected={isPrimarySel}
+                              data-in-range={inRange && !isPrimarySel ? "true" : undefined}
+                              data-changed={isChanged}
+                              data-issue={cellIssue && !isChanged ? cellIssue.tone : undefined}
+                              data-missing={isMissing ? "true" : undefined}
+                              style={{ width: colWidths[col.name] ?? 150, maxWidth: colWidths[col.name] ?? 150 }}
+                              onMouseDown={e => {
+                                const target = { r: rIdx, c: cIdx };
+                                if (e.shiftKey) {
+                                  setSelectedCell(target);
+                                } else {
+                                  setAnchorCell(target);
+                                  setSelectedCell(target);
+                                  setDraggingSelection(true);
+                                }
+                              }}
+                              onMouseEnter={() => {
+                                if (draggingSelection) setSelectedCell({ r: rIdx, c: cIdx });
+                              }}
+                              onDoubleClick={() => {
+                                if (!isReadOnlyOriginal) setEditingCell({ r: rIdx, c: cIdx, draft: raw ?? "" });
+                              }}
+                            >
+                              {isEditing ? (
+                                <input
+                                  type="text"
+                                  className="ss-cell-input"
+                                  autoFocus
+                                  value={editingCell.draft}
+                                  onChange={e => setEditingCell({ r: rIdx, c: cIdx, draft: e.target.value })}
+                                  onBlur={() => void saveCellValue(rIdx, cIdx, editingCell.draft)}
+                                  onKeyDown={e => {
+                                    if (e.key === "Enter") {
+                                      e.preventDefault();
+                                      void saveCellValue(rIdx, cIdx, editingCell.draft);
+                                    } else if (e.key === "Escape") {
+                                      setEditingCell(undefined);
+                                    }
+                                  }}
+                                />
+                              ) : (
+                                <span
+                                  className="ss-cell-text"
+                                  title={cellIssue?.message ?? raw ?? "Missing value"}
+                                >
+                                  {isMissing ? "—" : formatExcelDisplay(raw, col.type, col.name)}
+                                </span>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                  {bottomPad > 0 && (
+                    <tr aria-hidden="true">
+                      <td colSpan={shownDataset.columns.length + 1} style={{ height: bottomPad, border: 0 }} />
+                    </tr>
+                  )}
+                  {rows.length === 0 && (
+                    <tr>
+                      <td colSpan={shownDataset.columns.length + 1} style={{ padding: 24, textAlign: "center", color: "var(--soft)" }}>
+                        {loading ? "Loading worksheet rows…" : "No rows match your current search or filter."}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <footer className="ss-grid-foot">
+              <span>
+                Showing {rows.length ? (offset + 1).toLocaleString() : 0}–{(offset + rows.length).toLocaleString()} of {totalCount.toLocaleString()} rows
+                {mode === "cleaned" && hasCleanedVersion && highlightDiff && !viewOriginal ? " · Green highlight = updated value" : ""}
+                {mode === "clean" && cellHighlights?.size ? " · Amber tint = flagged issue" : ""}
+              </span>
+              {totalWindows > 1 && (
+                <div className="ss-toolbar-group">
+                  <button
+                    type="button"
+                    className="ws-tool"
+                    disabled={offset === 0}
+                    onClick={() => setOffset(o => Math.max(0, o - WINDOW_SIZE))}
+                  >
+                    Previous {WINDOW_SIZE}
+                  </button>
+                  <span>Page {currentWindow} of {totalWindows}</span>
+                  <button
+                    type="button"
+                    className="ws-tool"
+                    disabled={offset + WINDOW_SIZE >= totalCount}
+                    onClick={() => setOffset(o => o + WINDOW_SIZE)}
+                  >
+                    Next {WINDOW_SIZE}
+                  </button>
+                </div>
               )}
-              {rows.length === 0 && (
-                <tr>
-                  <td colSpan={shownDataset.columns.length + 1} style={{ padding: 24, textAlign: "center", color: "var(--soft)" }}>
-                    {loading ? "Loading spreadsheet rows…" : "No rows match your current search or filter."}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+            </footer>
+          </section>
+
+          <WorkbookBottomTabs
+            data={shownDataset}
+            preferOriginal={mode === "original" || viewOriginal}
+            issueCounts={issueCounts}
+            onSelectSheet={onSelectSheet}
+          />
         </div>
 
-        <footer className="ss-grid-foot">
-          <span>
-            Showing {rows.length ? (offset + 1).toLocaleString() : 0}–{(offset + rows.length).toLocaleString()} of {totalCount.toLocaleString()} rows
-            {hasOriginal && highlightDiff && !viewOriginal ? " · Green highlight = updated value" : ""}
-          </span>
-          {totalWindows > 1 && (
-            <div className="ss-toolbar-group">
-              <button
-                type="button"
-                className="ws-tool"
-                disabled={offset === 0}
-                onClick={() => setOffset(o => Math.max(0, o - WINDOW_SIZE))}
-              >
-                Previous {WINDOW_SIZE}
-              </button>
-              <span>Page {currentWindow} of {totalWindows}</span>
-              <button
-                type="button"
-                className="ws-tool"
-                disabled={offset + WINDOW_SIZE >= totalCount}
-                onClick={() => setOffset(o => o + WINDOW_SIZE)}
-              >
-                Next {WINDOW_SIZE}
-              </button>
-            </div>
-          )}
-        </footer>
-      </section>
+        {sidePanel && (
+          <aside className="wb-side-panel" aria-label="Smart cleaning recommendations">
+            {sidePanel}
+          </aside>
+        )}
+      </div>
     </div>
   );
+}
+
+export function SpreadsheetPreview({ data }: { data: Dataset }) {
+  return <WorkbookWorkspace data={data} mode="cleaned" />;
 }

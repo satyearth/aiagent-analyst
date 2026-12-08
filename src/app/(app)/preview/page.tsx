@@ -1,24 +1,24 @@
 "use client";
 
 import { EmptyState, PageHeader } from "@/components/ui/page-header";
-import { SpreadsheetPreview } from "@/features/spreadsheet/spreadsheet-preview";
+import { WorkbookWorkspace } from "@/features/spreadsheet/spreadsheet-preview";
 import { useDatasets } from "@/providers/dataset-provider";
 
 export default function PreviewPage() {
   const { active, project } = useDatasets();
   if (!active) {
     return (
-      <div className="bn-page">
+      <div className="bn-page" style={{ padding: "var(--space-5)" }}>
         <PageHeader
-          title="Cleaned Data"
-          description="Inspect, edit, compare, and download your spreadsheet."
+          title="Original Workbook"
+          description="Inspect worksheets, headers, formulas, and raw values directly in an Excel-style grid."
         />
         <EmptyState
-          title="No spreadsheet loaded yet"
-          description="Upload an Excel workbook or CSV file first to review your cleaned data."
+          title="No workbook loaded yet"
+          description="Upload an Excel (.xlsx) workbook first to inspect your sheets before cleaning."
         />
       </div>
     );
   }
-  return <SpreadsheetPreview key={`${project?.id ?? ""}:${active.rootOriginalId ?? active.id}`} data={active} />;
+  return <WorkbookWorkspace key={`orig:${project?.id ?? ""}:${active.rootOriginalId ?? active.id}`} data={active} mode="original" />;
 }

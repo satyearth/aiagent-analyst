@@ -402,3 +402,11 @@ Added the default Beginner experience alongside every existing professional modu
 - Updated `src/features/upload/upload-view.tsx` (`Upload your Excel workbook` with `Choose workbook`, `Try an example workbook`, `Resume saved work`, immediate auto-inspection, ambiguity-only review, and automatic navigation to `/preview`).
 - Verified `npx tsc --noEmit`, `npm run lint`, and `npm run build`.
 
+
+## 2026-12-08 — Milestone 3: Full-Screen Original Workbook Workspace
+
+- Upgraded `src/features/spreadsheet/spreadsheet-preview.tsx` (`WorkbookWorkspace`) into a full-viewport Excel workspace supporting `"original"`, `"clean"`, and `"cleaned"` modes, rectangular cell and range selection (`A2:C5`), multi-cell TSV Copy, keyboard navigation (`Arrows`, `Shift+Arrows`, `Tab`, `Home`, `End`, `Enter`, `Escape`, `Ctrl/Cmd+C/V`), OOXML formula expression display (`fx =...`) in the formula bar, clear missing-cell display (`—`), cell issue highlights, and focus-target scrolling.
+- Added bottom single-row horizontally scrollable worksheet tabs (`WorkbookBottomTabs` in `src/components/ui/workbook-tabs.tsx`) with scroll arrows, issue indicator counts, cleaned badges, and a searchable-order `Sheets` popover menu for workbooks with many worksheets.
+- Wired `/preview` (`mode="original"`, `Clean workbook` primary CTA) and `/cleaned` (`mode="cleaned"`, `Generate Dashboard` primary CTA) plus responsive full-viewport `.wb-*` rules in `src/styles/app.css`.
+- Verified `npx tsc --noEmit`, `npm run lint`, and `npm run build`.
+

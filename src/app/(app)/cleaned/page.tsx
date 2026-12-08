@@ -1,7 +1,7 @@
 "use client";
 
 import { EmptyState, PageHeader } from "@/components/ui/page-header";
-import { SpreadsheetPreview } from "@/features/spreadsheet/spreadsheet-preview";
+import { WorkbookWorkspace } from "@/features/spreadsheet/spreadsheet-preview";
 import { useDatasets } from "@/providers/dataset-provider";
 
 export default function CleanedPage() {
@@ -15,10 +15,10 @@ export default function CleanedPage() {
         />
         <EmptyState
           title="No workbook loaded yet"
-          description="Upload an Excel workbook first to review and clean your sheets."
+          description="Upload and clean an Excel workbook first to review the cleaned version."
         />
       </div>
     );
   }
-  return <SpreadsheetPreview key={`cleaned:${project?.id ?? ""}:${active.rootOriginalId ?? active.id}`} data={active} />;
+  return <WorkbookWorkspace key={`cleaned:${project?.id ?? ""}:${active.rootOriginalId ?? active.id}`} data={active} mode="cleaned" />;
 }
