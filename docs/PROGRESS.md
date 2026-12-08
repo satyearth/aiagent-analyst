@@ -410,3 +410,11 @@ Added the default Beginner experience alongside every existing professional modu
 - Wired `/preview` (`mode="original"`, `Clean workbook` primary CTA) and `/cleaned` (`mode="cleaned"`, `Generate Dashboard` primary CTA) plus responsive full-viewport `.wb-*` rules in `src/styles/app.css`.
 - Verified `npx tsc --noEmit`, `npm run lint`, and `npm run build`.
 
+
+## 2026-12-08 — Milestone 4: Integrated Spreadsheet Smart Cleaning
+
+- Added `inspectIssueCellIndices()` (`src/lib/cleaning/profiling.ts`) to resolve exact affected `rowid` cell coordinates for in-grid issue highlighting and clickable cell jumps.
+- Rebuilt `src/features/cleaning/cleaning-view.tsx` around the live `WorkbookWorkspace` (`mode="clean"`) so users stay inside the spreadsheet while Cleanlytics scans all selected worksheets, renders subtle warning/issue highlights in-grid and counts on bottom worksheet tabs, offers clickable cell chips across worksheets, keeps destructive decisions opt-in, and applies multi-sheet fixes on confirmation into `/cleaned`.
+- Added `.sc-*` collapsible cleaning panel styling in `src/styles/app.css`.
+- Verified `npx tsc --noEmit`, `npm run lint`, and `npm run build`.
+

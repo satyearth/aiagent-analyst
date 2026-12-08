@@ -8,14 +8,14 @@ export default function CleanPage() {
   const { active, project } = useDatasets();
   if (!active) {
     return (
-      <div className="bn-page">
+      <div className="bn-page" style={{ padding: "var(--space-5)" }}>
         <PageHeader
-          title="Clean your file"
-          description="Detect and fix formatting, duplicates, and missing values safely in your browser."
+          title="Smart Cleaning"
+          description="Detect and fix formatting, duplicates, and missing values inside your workbook."
         />
         <EmptyState
-          title="No spreadsheet loaded yet"
-          description="Upload an Excel workbook or CSV file first to scan for issues and clean your columns."
+          title="No workbook loaded yet"
+          description="Upload an Excel (.xlsx) workbook first to scan worksheets for formatting and data-quality issues."
         />
       </div>
     );

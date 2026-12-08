@@ -471,6 +471,25 @@ export async function inspectIssueRows(
   }
 }
 
+export async function inspectIssueCellIndices(
+  data: Dataset,
+  whereSql: string,
+  limit = 25,
+): Promise<number[]> {
+  await ensureTable(data);
+  const conn = await (await database()).connect();
+  try {
+    const res = await conn.query(`SELECT rowid::INTEGER AS r FROM ${table(data.id)} src WHERE ${whereSql} ORDER BY r LIMIT ${Math.max(1, Math.min(limit, 100))}`);
+    const col = res.getChildAt(0);
+    if (!col) return [];
+    return Array.from({ length: res.numRows }, (_, i) => Number(col.get(i))).filter(n => Number.isFinite(n) && n >= 0);
+  } catch {
+    return [];
+  } finally {
+    await conn.close();
+  }
+}
+
 export async function evaluateQualityRule(data: Dataset, rule: QualityRule): Promise<QualityRuleResult> {
   await ensureTable(data);
   const colMeta = data.columns.find(c => c.name === rule.column);

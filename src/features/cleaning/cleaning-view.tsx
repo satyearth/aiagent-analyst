@@ -1,27 +1,51 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { checkQuality, type BeginnerQualityItem, type QualityFixChoice } from "@/lib/analytics/data-analysis";
 import { type Dataset } from "@/lib/storage/catalog";
 import { review, type Step } from "@/lib/cleaning/cleaning";
 import { ensureTable } from "@/lib/database/engine";
 import { emptyModel, validateModel } from "@/lib/analytics/modeling";
 import { newTransform, runPipeline } from "@/lib/cleaning/pipeline";
-import { inspectIssueRows } from "@/lib/cleaning/profiling";
+import { inspectIssueCellIndices, inspectIssueRows } from "@/lib/cleaning/profiling";
 import { activeProjectTables, proposeWorkbookImprovements, type ConnectionProposal } from "@/lib/analytics/workbook-analytics";
-import { PageHeader, PendingState } from "@/components/ui/page-header";
+import { columnLetters } from "@/lib/parsing/workbook-structure";
 import { shortDatasetLabel } from "@/components/ui/workbook-tabs";
-import { errorText, useAsyncResource } from "@/hooks/use-async-resource";
+import { errorText } from "@/hooks/use-async-resource";
 import { useDatasets } from "@/providers/dataset-provider";
 import { ResultTable } from "@/components/ui/chart";
 import { useWorkspaceDialog } from "@/components/ui/dialogs";
+import {
+  WorkbookWorkspace,
+  type CellIssueHighlight,
+  type WorkbookFocusTarget,
+} from "@/features/spreadsheet/spreadsheet-preview";
 
-function IssueItem({ data, item, selectedChoiceIds, onToggleChoice, disabled }: {
-  data: Dataset;
+interface SheetScanResult {
+  dataset: Dataset;
+  items: BeginnerQualityItem[];
+  genericHeaders: string[];
+  /** Affected 0-based row indices per issue ID */
+  rowIndices: Record<string, number[]>;
+}
+
+function IssueItem({
+  sheet,
+  item,
+  rowIndices,
+  selectedChoiceIds,
+  onToggleChoice,
+  onJumpToCell,
+  disabled,
+}: {
+  sheet: Dataset;
   item: BeginnerQualityItem;
+  rowIndices: number[];
   selectedChoiceIds: string[];
   onToggleChoice: (choice: QualityFixChoice) => void;
+  onJumpToCell: (sheetId: string, rowIdx: number, colName: string) => void;
   disabled: boolean;
 }) {
   const [samples, setSamples] = useState<{
@@ -31,6 +55,14 @@ function IssueItem({ data, item, selectedChoiceIds, onToggleChoice, disabled }: 
   const [waiting, setWaiting] = useState(false);
   const [failure, setFailure] = useState("");
 
+  const colIndex = sheet.columns.findIndex(c => c.name === item.issue.column);
+  const cellRefs = colIndex >= 0
+    ? rowIndices.slice(0, 4).map(rIdx => ({
+        rowIdx: rIdx,
+        label: `${columnLetters(colIndex + 1)}${rIdx + 1}`,
+      }))
+    : [];
+
   async function loadExamples() {
     if (samples || waiting) return;
     setWaiting(true);
@@ -38,8 +70,8 @@ function IssueItem({ data, item, selectedChoiceIds, onToggleChoice, disabled }: 
     try {
       const chosenStep = item.choices.find(c => selectedChoiceIds.includes(c.id))?.step ?? item.choices[0]?.step;
       const [rawRows, rev] = await Promise.all([
-        item.issue.kind !== "pii" ? inspectIssueRows(data, item.issue.whereSql, 5).catch(() => undefined) : Promise.resolve(undefined),
-        chosenStep ? review(data, chosenStep).catch(() => undefined) : Promise.resolve(undefined),
+        item.issue.kind !== "pii" ? inspectIssueRows(sheet, item.issue.whereSql, 5).catch(() => undefined) : Promise.resolve(undefined),
+        chosenStep ? review(sheet, chosenStep).catch(() => undefined) : Promise.resolve(undefined),
       ]);
       setSamples({
         rows: rawRows,
@@ -53,16 +85,39 @@ function IssueItem({ data, item, selectedChoiceIds, onToggleChoice, disabled }: 
   }
 
   return (
-    <article className="bn-item">
-      <div className="bn-line">
-        <h3>{item.title}</h3>
+    <article className="sc-issue">
+      <div className="sc-issue-head">
+        <h4>{item.title}</h4>
         <span className="ws-badge">
-          {item.issue.affectedCount.toLocaleString()} {item.issue.kind === "inconsistent_categories" ? "variants" : item.issue.kind === "fuzzy_duplicates" ? "candidates" : "affected"}
+          {item.issue.affectedCount.toLocaleString()}{" "}
+          {item.issue.kind === "inconsistent_categories"
+            ? "variants"
+            : item.issue.kind === "fuzzy_duplicates"
+              ? "candidates"
+              : "affected"}
         </span>
       </div>
-      <p className="bn-soft">{item.explanation}</p>
+      <p className="sc-issue-desc">{item.explanation}</p>
+
+      {cellRefs.length > 0 && (
+        <div className="sc-cell-refs" aria-label="Affected cells">
+          <span>Cells:</span>
+          {cellRefs.map(ref => (
+            <button
+              key={ref.label}
+              type="button"
+              className="sc-cell-chip"
+              title={`Jump to ${shortDatasetLabel(sheet)} cell ${ref.label}`}
+              onClick={() => onJumpToCell(sheet.id, ref.rowIdx, item.issue.column)}
+            >
+              {ref.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {item.choices.length > 0 && (
-        <div className="bn-stack" style={{ gap: "var(--space-2)" }}>
+        <div className="sc-choices">
           {item.choices.map(choice => {
             const checked = selectedChoiceIds.includes(choice.id);
             return (
@@ -71,17 +126,16 @@ function IssueItem({ data, item, selectedChoiceIds, onToggleChoice, disabled }: 
                   <input type="checkbox" checked={checked} disabled={disabled} onChange={() => onToggleChoice(choice)} />
                   <span>{choice.label}</span>
                 </label>
-                {choice.consequence && (
-                  <p className="bn-soft" style={{ marginInlineStart: "1.5rem" }}>{choice.consequence}</p>
-                )}
+                {choice.consequence && <p className="sc-choice-note">{choice.consequence}</p>}
               </div>
             );
           })}
         </div>
       )}
+
       {item.issue.kind !== "pii" && (
         <details onToggle={e => { if ((e.currentTarget as HTMLDetailsElement).open) void loadExamples(); }}>
-          <summary>Before & after preview</summary>
+          <summary>Before &amp; after preview</summary>
           {waiting && <p className="bn-soft">Loading preview…</p>}
           {samples?.beforeAfter && samples.beforeAfter.length > 0 && (
             <div className="bn-preview">
@@ -99,27 +153,35 @@ function IssueItem({ data, item, selectedChoiceIds, onToggleChoice, disabled }: 
 }
 
 export function CleaningView({ data }: { data: Dataset }) {
+  const router = useRouter();
   const { datasets, project, save, select, updateProject, refreshAll } = useDatasets();
   const dialog = useWorkspaceDialog();
-  const quality = useAsyncResource(data, checkQuality);
 
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [seededForId, setSeededForId] = useState<string>("");
-  const [headerEdits, setHeaderEdits] = useState<Record<string, string>>({});
+  const siblings = useMemo(() => activeProjectTables(data, datasets), [data, datasets]);
+  const workbookSignature = useMemo(
+    () => siblings.map(s => `${s.id}:${s.storageKey ?? s.rowCount}`).join("|"),
+    [siblings],
+  );
+
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [scanning, setScanning] = useState(true);
+  const [scanError, setScanError] = useState("");
+  const [scanMap, setScanMap] = useState<Record<string, SheetScanResult>>({});
+  /** Keyed by sheetId -> selected choice IDs */
+  const [selectedBySheet, setSelectedBySheet] = useState<Record<string, string[]>>({});
+  /** Keyed by sheetId -> generic col renames */
+  const [headerEditsBySheet, setHeaderEditsBySheet] = useState<Record<string, Record<string, string>>>({});
   const [connections, setConnections] = useState<ConnectionProposal[]>([]);
   const [approvedLinks, setApprovedLinks] = useState<string[]>([]);
   const [redoTargetId, setRedoTargetId] = useState<string>();
-  const [plan, setPlan] = useState<{
-    choices: QualityFixChoice[];
-    steps: Step[];
-    checks: (Awaited<ReturnType<typeof review>> | undefined)[];
-    batch: Awaited<ReturnType<typeof runPipeline>>;
-  }>();
+  const [focusTarget, setFocusTarget] = useState<WorkbookFocusTarget>();
+  const [pendingFocus, setPendingFocus] = useState<{ sheetId: string; rowIndex: number; colName: string; seq: number }>();
+
   const [busy, setBusy] = useState("");
   const [failure, setFailure] = useState("");
-  const [saved, setSaved] = useState("");
+  const [savedNotice, setSavedNotice] = useState("");
+  const seededSig = useRef("");
 
-  const siblings = useMemo(() => activeProjectTables(data, datasets), [data, datasets]);
   const childVersion = useMemo(() => {
     if (redoTargetId) {
       const target = datasets.find(d => d.id === redoTargetId);
@@ -128,24 +190,69 @@ export function CleaningView({ data }: { data: Dataset }) {
     return datasets.find(d => d.parentId === data.id);
   }, [datasets, data.id, redoTargetId]);
 
-  // Seed ONLY lossless safe formatting fixes once per dataset scan
+  // Automatically scan ALL selected worksheets across the workbook in parallel
   useEffect(() => {
-    if (!quality.data || seededForId === data.id) return;
-    const preselected: string[] = [];
-    for (const item of quality.data.items) {
-      if (item.category !== "safe" && item.category !== "format") continue;
-      const safeChoice = item.choices.find(c => c.recommended && !c.requiresDecision);
-      if (safeChoice) preselected.push(safeChoice.id);
-    }
+    let live = true;
     queueMicrotask(() => {
-      setSelectedIds(preselected);
-      setSeededForId(data.id);
-      setPlan(undefined);
-      setSaved("");
+      if (live) {
+        setScanning(true);
+        setScanError("");
+      }
     });
-  }, [quality.data, data.id, seededForId]);
 
-  // Check validated workbook connections separately (explicit confirmation — never preselected!)
+    void Promise.all(
+      siblings.map(async sheet => {
+        const res = await checkQuality(sheet);
+        const rowIndices: Record<string, number[]> = {};
+        await Promise.all(
+          res.items.slice(0, 20).map(async item => {
+            if (sheet.columns.some(c => c.name === item.issue.column)) {
+              rowIndices[item.issue.id] = await inspectIssueCellIndices(sheet, item.issue.whereSql, 20);
+            }
+          }),
+        );
+        return {
+          dataset: sheet,
+          items: res.items,
+          genericHeaders: res.genericHeaders,
+          rowIndices,
+        } satisfies SheetScanResult;
+      }),
+    ).then(
+      results => {
+        if (!live) return;
+        const map: Record<string, SheetScanResult> = {};
+        for (const r of results) map[r.dataset.id] = r;
+        setScanMap(map);
+        setScanning(false);
+
+        if (seededSig.current !== workbookSignature) {
+          seededSig.current = workbookSignature;
+          const initialSelections: Record<string, string[]> = {};
+          for (const r of results) {
+            const safeIds: string[] = [];
+            for (const item of r.items) {
+              if (item.category !== "safe" && item.category !== "format") continue;
+              const safeChoice = item.choices.find(c => c.recommended && !c.requiresDecision);
+              if (safeChoice) safeIds.push(safeChoice.id);
+            }
+            initialSelections[r.dataset.id] = safeIds;
+          }
+          setSelectedBySheet(initialSelections);
+          setHeaderEditsBySheet({});
+        }
+      },
+      err => {
+        if (!live) return;
+        setScanning(false);
+        setScanError(errorText(err));
+      },
+    );
+
+    return () => { live = false; };
+  }, [siblings, workbookSignature]);
+
+  // Inspect safe multi-sheet relationships across all workbook sheets
   useEffect(() => {
     let live = true;
     if (siblings.length < 2) {
@@ -161,20 +268,76 @@ export function CleaningView({ data }: { data: Dataset }) {
     return () => { live = false; };
   }, [siblings, project?.model?.relationships]);
 
-  const recipe = (steps: Step[]) => steps.map(cleaning => ({ ...newTransform(data), action: "Clean" as const, cleaning }));
+  // Complete jump focus once active sheet switches
+  useEffect(() => {
+    if (!pendingFocus || pendingFocus.sheetId !== data.id) return;
+    queueMicrotask(() => {
+      setFocusTarget({ rowIndex: pendingFocus.rowIndex, colName: pendingFocus.colName, seq: pendingFocus.seq });
+      setPendingFocus(undefined);
+    });
+  }, [pendingFocus, data.id]);
 
-  function toggleChoice(item: BeginnerQualityItem, choice: QualityFixChoice) {
-    setSaved("");
-    setPlan(undefined);
+  // Build issue count badge per worksheet tab (using both root & current sheet IDs so WorkbookBottomTabs resolves seamlessly)
+  const issueCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const r of Object.values(scanMap)) {
+      const n = r.items.length + r.genericHeaders.length;
+      if (n > 0) {
+        counts[r.dataset.id] = n;
+        if (r.dataset.rootOriginalId) counts[r.dataset.rootOriginalId] = n;
+      }
+    }
+    return counts;
+  }, [scanMap]);
+
+  // Highlight affected cells for the currently visible worksheet
+  const cellHighlights = useMemo(() => {
+    const map = new Map<string, CellIssueHighlight>();
+    const activeScan = scanMap[data.id];
+    if (!activeScan) return map;
+    for (const item of activeScan.items) {
+      if (!data.columns.some(c => c.name === item.issue.column)) continue;
+      const tone: "issue" | "warning" = item.category === "safe" || item.category === "format" ? "warning" : "issue";
+      const rows = activeScan.rowIndices[item.issue.id] ?? [];
+      if (rows.length > 0) {
+        for (const r of rows) {
+          map.set(`${r}:${item.issue.column}`, { tone, message: item.title });
+        }
+      } else {
+        map.set(`*:${item.issue.column}`, { tone, message: item.title });
+      }
+    }
+    return map;
+  }, [scanMap, data.id, data.columns]);
+
+  function toggleChoice(sheetId: string, item: BeginnerQualityItem, choice: QualityFixChoice) {
+    setSavedNotice("");
     const siblingsChoices = item.choices.map(c => c.id);
-    setSelectedIds(prev => {
-      if (prev.includes(choice.id)) return prev.filter(id => id !== choice.id);
-      return [...prev.filter(id => !siblingsChoices.includes(id)), choice.id];
+    setSelectedBySheet(prev => {
+      const current = prev[sheetId] ?? [];
+      const next = current.includes(choice.id)
+        ? current.filter(id => id !== choice.id)
+        : [...current.filter(id => !siblingsChoices.includes(id)), choice.id];
+      return { ...prev, [sheetId]: next };
     });
   }
 
-  function buildChosenSteps(): { choices: QualityFixChoice[]; steps: Step[] } {
-    const allChoices = (quality.data?.items ?? []).flatMap(item => item.choices.map(choice => ({ item, choice })));
+  function jumpToCell(sheetId: string, rowIdx: number, colName: string) {
+    const seq = Date.now();
+    if (sheetId === data.id) {
+      setFocusTarget({ rowIndex: rowIdx, colName, seq });
+    } else {
+      setPendingFocus({ sheetId, rowIndex: rowIdx, colName, seq });
+      void select(sheetId);
+    }
+  }
+
+  function buildStepsForSheet(sheetScan: SheetScanResult): { choices: QualityFixChoice[]; steps: Step[] } {
+    const sheetId = sheetScan.dataset.id;
+    const selectedIds = selectedBySheet[sheetId] ?? [];
+    const headerEdits = headerEditsBySheet[sheetId] ?? {};
+
+    const allChoices = sheetScan.items.flatMap(item => item.choices.map(choice => ({ item, choice })));
     const chosen = allChoices
       .filter(({ choice }) => selectedIds.includes(choice.id))
       .sort((a, b) => Number(b.choice.step.op === "Remove duplicates") - Number(a.choice.step.op === "Remove duplicates"));
@@ -189,102 +352,112 @@ export function CleaningView({ data }: { data: Dataset }) {
       ...renameSteps.map(step => ({
         id: `rename:${step.column}`,
         label: `Rename "${step.column}" to "${step.value}"`,
-        consequence: "Gives this column a clearer header label in Cleaned Data and Dashboard.",
+        consequence: "Gives this column a clearer header label in Cleaned Workbook and Dashboard.",
         step,
       })),
     ];
     return { choices, steps: choices.map(c => c.step) };
   }
 
-  async function reviewAndClean() {
+  async function reviewAndApplyFixes() {
     if (busy) return;
     setFailure("");
-    setSaved("");
+    setSavedNotice("");
 
-    const { choices, steps } = buildChosenSteps();
+    const perSheetPlans = Object.values(scanMap)
+      .map(scan => ({ scan, ...buildStepsForSheet(scan) }))
+      .filter(p => p.steps.length > 0);
     const linksToAdd = connections.filter(c => approvedLinks.includes(c.id));
 
-    if (!steps.length && !linksToAdd.length) return;
+    if (!perSheetPlans.length && !linksToAdd.length) return;
 
-    setBusy("Checking your selected cleaning plan…");
+    const recipeFor = (sheet: Dataset, steps: Step[]) =>
+      steps.map(cleaning => ({ ...newTransform(sheet), action: "Clean" as const, cleaning }));
+
+    setBusy("Checking selected fixes across workbook…");
     try {
-      let nextPlan = plan;
-      if (steps.length) {
-        const changes = recipe(steps);
-        const checks: (Awaited<ReturnType<typeof review>> | undefined)[] = [];
-        for (const step of steps) {
-          try { checks.push(await review(data, step)); }
-          catch { checks.push(undefined); }
-        }
-        const batch = await runPipeline(data, datasets, changes);
-        nextPlan = { choices, steps, checks, batch };
-        setPlan(nextPlan);
+      const previews: { scan: SheetScanResult; choices: QualityFixChoice[]; steps: Step[]; predictedRows: number }[] = [];
+      for (const planItem of perSheetPlans) {
+        const batch = await runPipeline(planItem.scan.dataset, datasets, recipeFor(planItem.scan.dataset, planItem.steps));
+        previews.push({
+          scan: planItem.scan,
+          choices: planItem.choices,
+          steps: planItem.steps,
+          predictedRows: batch.count,
+        });
       }
 
-      const summaryParts: string[] = [];
-      if (nextPlan) {
-        summaryParts.push(
-          `Apply ${nextPlan.steps.length} ${nextPlan.steps.length === 1 ? "cleanup" : "cleanups"} to "${shortDatasetLabel(data)}" (${data.rowCount.toLocaleString()} → ${nextPlan.batch.count.toLocaleString()} rows).`,
-        );
-      }
+      const summaryParts = previews.map(p =>
+        `${shortDatasetLabel(p.scan.dataset)}: ${p.steps.length} ${p.steps.length === 1 ? "fix" : "fixes"} (${p.scan.dataset.rowCount.toLocaleString()} → ${p.predictedRows.toLocaleString()} rows)`,
+      );
       if (linksToAdd.length) {
-        summaryParts.push(`Save ${linksToAdd.length} confirmed workbook ${linksToAdd.length === 1 ? "connection" : "connections"}.`);
+        summaryParts.push(`Save ${linksToAdd.length} confirmed workbook ${linksToAdd.length === 1 ? "connection" : "connections"}`);
       }
-      summaryParts.push("Your original file always stays saved separately.");
+      summaryParts.push("Your original workbook stays untouched and reversible.");
 
       setBusy("Waiting for confirmation…");
-      const confirmed = await dialog.confirm(summaryParts.join(" "), "Confirm & Clean");
+      const confirmed = await dialog.confirm(summaryParts.join(" · "), "Apply Fixes & Open Cleaned Workbook");
       if (!confirmed) {
         setBusy("");
         return;
       }
 
-      let targetDatasetId = data.id;
-      let createdCleaned: Dataset | undefined;
-      if (nextPlan && steps.length) {
-        setBusy("Saving cleaned copy locally…");
-        await ensureTable(data);
-        const checked = await runPipeline(data, datasets, recipe(steps), true);
-        if (!checked.output) throw new Error("A cleaned copy could not be saved.");
+      const remappedIds = new Map<string, string>();
+      const newlySaved: Dataset[] = [];
+      for (const planItem of previews) {
+        const sheet = planItem.scan.dataset;
+        setBusy(`Cleaning ${shortDatasetLabel(sheet)} locally…`);
+        await ensureTable(sheet);
+        const checked = await runPipeline(sheet, datasets, recipeFor(sheet, planItem.steps), true);
+        if (!checked.output) throw new Error(`A cleaned copy of "${shortDatasetLabel(sheet)}" could not be saved.`);
         const { dataset, file } = checked.output;
-        const label = choices.length === 1 ? choices[0].label : `${choices.length} fixes applied`;
-        const affected = checked.changes.reduce((count, current) => count + current, 0);
+        const label = planItem.choices.length === 1 ? planItem.choices[0].label : `${planItem.choices.length} fixes applied`;
+        const affected = checked.changes.reduce((count, cur) => count + cur, 0);
         const cleanedDataset: Dataset = {
           ...dataset,
-          name: `${data.name} · Cleaned`,
-          projectId: data.projectId,
-          retailDemo: data.retailDemo,
-          parentId: data.id,
-          rootOriginalId: data.rootOriginalId ?? data.id,
-          workbookName: data.workbookName,
-          workbookSheetIndex: data.workbookSheetIndex,
-          workbookRange: data.workbookRange,
-          workbookTableName: data.workbookTableName ?? data.sheet ?? shortDatasetLabel(data),
-          workbookTableRole: data.workbookTableRole,
-          dependsOn: [data.id],
-          qualityRules: data.qualityRules,
-          beginnerGoal: data.beginnerGoal,
-          beginnerDomain: data.beginnerDomain,
+          name: `${sheet.name} · Cleaned`,
+          projectId: sheet.projectId,
+          retailDemo: sheet.retailDemo,
+          parentId: sheet.id,
+          rootOriginalId: sheet.rootOriginalId ?? sheet.id,
+          workbookName: sheet.workbookName,
+          workbookSheetIndex: sheet.workbookSheetIndex,
+          workbookRange: sheet.workbookRange,
+          workbookTableName: sheet.workbookTableName ?? sheet.sheet ?? shortDatasetLabel(sheet),
+          workbookTableRole: sheet.workbookTableRole,
+          workbookFormulas: sheet.workbookFormulas,
+          workbookFormulaCount: sheet.workbookFormulaCount,
+          workbookMissingCacheCount: sheet.workbookMissingCacheCount,
+          workbookTotalSheets: sheet.workbookTotalSheets,
+          dependsOn: [sheet.id],
+          qualityRules: sheet.qualityRules,
+          beginnerGoal: sheet.beginnerGoal,
+          beginnerDomain: sheet.beginnerDomain,
           step: { label, affected, at: Date.now() },
-          transformStep: { id: crypto.randomUUID(), kind: "cleaning", datasetId: data.id, label, createdAt: Date.now(), params: { steps: recipe(steps) } },
+          transformStep: {
+            id: crypto.randomUUID(),
+            kind: "cleaning",
+            datasetId: sheet.id,
+            label,
+            createdAt: Date.now(),
+            params: { steps: recipeFor(sheet, planItem.steps) },
+          },
         };
         await save(cleanedDataset, file);
-        createdCleaned = cleanedDataset;
-        targetDatasetId = cleanedDataset.id;
-        setRedoTargetId(undefined);
+        remappedIds.set(sheet.id, cleanedDataset.id);
+        newlySaved.push(cleanedDataset);
       }
 
       if (linksToAdd.length) {
         setBusy("Saving confirmed sheet connections…");
-        const remap = (id: string) => (id === data.id ? targetDatasetId : id);
-        const validDatasets = createdCleaned ? [...datasets, createdCleaned] : [...datasets];
+        const validDatasets = [...datasets, ...newlySaved];
         await updateProject(current => {
           const base = current.model ?? emptyModel;
           const added = linksToAdd.map(link => ({
             id: crypto.randomUUID(),
-            fromDatasetId: remap(link.left.id),
+            fromDatasetId: remappedIds.get(link.left.id) ?? link.left.id,
             fromColumns: [link.leftColumn],
-            toDatasetId: remap(link.right.id),
+            toDatasetId: remappedIds.get(link.right.id) ?? link.right.id,
             toColumns: [link.rightColumn],
             cardinality: link.cardinality,
             direction: "single" as const,
@@ -298,13 +471,15 @@ export function CleaningView({ data }: { data: Dataset }) {
         setApprovedLinks([]);
       }
 
-      if (targetDatasetId !== data.id) {
-        await select(targetDatasetId);
+      const activeNextId = remappedIds.get(data.id) ?? newlySaved[0]?.id ?? data.id;
+      if (activeNextId !== data.id) {
+        await select(activeNextId);
       }
       await refreshAll();
-      setSaved("Cleaned version saved locally. Your original spreadsheet remains intact.");
-    } catch (error) {
-      setFailure(errorText(error));
+      setSavedNotice("Cleaned workbook saved locally.");
+      router.push("/cleaned");
+    } catch (err) {
+      setFailure(errorText(err));
     } finally {
       setBusy("");
     }
@@ -322,191 +497,221 @@ export function CleaningView({ data }: { data: Dataset }) {
     await select(childVersion.id);
   }
 
-  const safeAndFormat = (quality.data?.items ?? []).filter(i => i.category === "safe" || i.category === "format");
-  const decisions = (quality.data?.items ?? []).filter(i => i.category === "decision" || i.category === "notice");
-  const hasAnyEdits =
-    selectedIds.length > 0
-    || Object.entries(headerEdits).some(([col, val]) => val.trim() && val.trim() !== col)
-    || approvedLinks.length > 0;
-  const noIssuesFound =
-    Boolean(quality.data)
-    && quality.data!.items.length === 0
-    && quality.data!.genericHeaders.length === 0
-    && connections.length === 0;
+  const allScans = Object.values(scanMap);
+  const totalIssues = allScans.reduce((sum, s) => sum + s.items.length + s.genericHeaders.length, 0) + connections.length;
+  const activeScan = scanMap[data.id];
+  const otherScansWithIssues = allScans.filter(s => s.dataset.id !== data.id && (s.items.length + s.genericHeaders.length > 0));
 
-  return (
-    <div className="bn-page">
-      <PageHeader
-        title="Clean your data"
-        data={data}
-        description="Safe spacing and formatting fixes are preselected. Duplicates, missing values, category merges, and connections stay untouched unless you confirm them."
-      >
-        {data.parentId && (
-          <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void undoCleanup()}>
-            Undo last clean
-          </button>
-        )}
-        {childVersion && (
-          <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void redoCleanup()}>
-            Redo
-          </button>
-        )}
-        <Link className={hasAnyEdits && !saved ? "ws-tool" : "ws-primary"} href="/preview">
-          Proceed to Cleaned Data
-        </Link>
-      </PageHeader>
+  const totalSelectedSteps =
+    allScans.reduce((sum, s) => sum + buildStepsForSheet(s).steps.length, 0) + approvedLinks.length;
+  const activeSafe = (activeScan?.items ?? []).filter(i => i.category === "safe" || i.category === "format");
+  const activeDecisions = (activeScan?.items ?? []).filter(i => i.category === "decision" || i.category === "notice");
 
-      {data.parentId && (
-        <div className="bn-message bn-line">
-          <p role="status">
-            Viewing cleaned version ({data.step?.label ?? "Saved copy"}). Your original file is still preserved.
+  const cleaningPanel = panelOpen ? (
+    <div className="sc-panel">
+      <div className="sc-panel-head">
+        <div>
+          <h2>Smart Cleaning</h2>
+          <p className="sc-panel-sub">
+            {scanning
+              ? `Scanning ${siblings.length} ${siblings.length === 1 ? "worksheet" : "worksheets"}…`
+              : totalIssues === 0
+                ? "No formatting or quality issues detected across selected sheets."
+                : `${totalIssues} ${totalIssues === 1 ? "recommendation" : "recommendations"} across workbook`}
           </p>
-          <button type="button" className="ws-tool" onClick={() => void undoCleanup()}>Switch to previous version</button>
+        </div>
+        <button type="button" className="ws-tool" onClick={() => setPanelOpen(false)} aria-label="Collapse cleaning panel">
+          Hide
+        </button>
+      </div>
+
+      {scanError && <p role="alert" className="bn-message">{scanError}</p>}
+      {failure && <p role="alert" className="bn-message">{failure}</p>}
+      {savedNotice && <p role="status" className="bn-message">{savedNotice}</p>}
+      {busy && <p role="status" className="bn-message">{busy}</p>}
+
+      {!scanning && totalIssues === 0 && (
+        <div className="sc-empty-clean">
+          <p><strong>Your workbook looks clean.</strong></p>
+          <p className="bn-soft">No duplicate rows, stray spaces, or mixed types were flagged across your sheets.</p>
+          <div className="bn-actions">
+            <Link className="ws-primary" href="/cleaned">Continue to Cleaned Workbook</Link>
+            <Link className="ws-tool" href="/dashboard">Skip to Dashboard</Link>
+          </div>
         </div>
       )}
 
-      {!quality.data && <PendingState error={quality.error} retry={quality.retry} busy="Scanning columns and rows for issues…" />}
-
-      {quality.data && (
-        <section className="bn-panel bn-stack">
-          <div className="bn-line">
-            <div>
-              <h2>{noIssuesFound ? "Your data is ready" : "Review detected issues"}</h2>
-              <p className="bn-soft">
-                {data.rowCount.toLocaleString()} rows checked across {data.columns.length} columns in {shortDatasetLabel(data)}.
-              </p>
-            </div>
-            {!noIssuesFound && hasAnyEdits && !saved && (
-              <button type="button" className="ws-primary" disabled={Boolean(busy)} onClick={() => void reviewAndClean()}>
-                Review &amp; Clean
-              </button>
-            )}
-          </div>
-
-          {noIssuesFound && (
-            <div className="bn-actions">
-              <Link className="ws-primary" href="/preview">Proceed to Cleaned Data</Link>
-              <Link className="ws-tool" href="/dashboard">Skip to Dashboard</Link>
-            </div>
-          )}
-
-          {safeAndFormat.length > 0 && (
-            <div className="bn-stack">
-              <h3>Safe formatting improvements (preselected)</h3>
-              <p className="bn-soft">Lossless fixes like trimming stray spaces or converting clean text numbers — uncheck any item to skip it.</p>
-              {safeAndFormat.map(item => (
+      {!scanning && activeScan && (
+        <div className="sc-panel-body">
+          {activeSafe.length > 0 && (
+            <section className="sc-group">
+              <h3>Safe formatting ({activeSafe.length} preselected)</h3>
+              {activeSafe.map(item => (
                 <IssueItem
                   key={item.issue.id}
-                  data={data}
+                  sheet={activeScan.dataset}
                   item={item}
-                  selectedChoiceIds={selectedIds}
-                  onToggleChoice={choice => toggleChoice(item, choice)}
+                  rowIndices={activeScan.rowIndices[item.issue.id] ?? []}
+                  selectedChoiceIds={selectedBySheet[activeScan.dataset.id] ?? []}
+                  onToggleChoice={choice => toggleChoice(activeScan.dataset.id, item, choice)}
+                  onJumpToCell={jumpToCell}
                   disabled={Boolean(busy)}
                 />
               ))}
-            </div>
+            </section>
           )}
 
-          {decisions.length > 0 && (
-            <div className="bn-stack">
-              <h3>Items requiring your confirmation (left unchanged by default)</h3>
-              <p className="bn-soft">Review before/after previews and check only the changes you want to apply.</p>
-              {decisions.map(item => (
+          {activeDecisions.length > 0 && (
+            <section className="sc-group">
+              <h3>Needs your decision ({activeDecisions.length})</h3>
+              {activeDecisions.map(item => (
                 <IssueItem
                   key={item.issue.id}
-                  data={data}
+                  sheet={activeScan.dataset}
                   item={item}
-                  selectedChoiceIds={selectedIds}
-                  onToggleChoice={choice => toggleChoice(item, choice)}
+                  rowIndices={activeScan.rowIndices[item.issue.id] ?? []}
+                  selectedChoiceIds={selectedBySheet[activeScan.dataset.id] ?? []}
+                  onToggleChoice={choice => toggleChoice(activeScan.dataset.id, item, choice)}
+                  onJumpToCell={jumpToCell}
                   disabled={Boolean(busy)}
                 />
               ))}
-            </div>
+            </section>
           )}
 
-          {quality.data.genericHeaders.length > 0 && (
-            <div className="bn-stack">
-              <h3>Automatic column names</h3>
-              <p className="bn-soft">Give generic labels clearer names before previewing or building your dashboard.</p>
-              <div className="bn-worksheets">
-                {quality.data.genericHeaders.map(col => (
-                  <label key={col} className="bn-item bn-line">
-                    <span><strong>{col}</strong></span>
-                    <input
-                      type="text"
-                      placeholder={`Rename ${col}…`}
-                      value={headerEdits[col] ?? ""}
-                      disabled={Boolean(busy)}
-                      onChange={e => {
-                        setSaved("");
-                        setPlan(undefined);
-                        setHeaderEdits(prev => ({ ...prev, [col]: e.target.value }));
-                      }}
-                    />
-                  </label>
-                ))}
-              </div>
-            </div>
+          {activeScan.genericHeaders.length > 0 && (
+            <section className="sc-group">
+              <h3>Generic column labels</h3>
+              {activeScan.genericHeaders.map(col => (
+                <label key={col} className="sc-rename-row">
+                  <span>{col}</span>
+                  <input
+                    type="text"
+                    placeholder={`Rename ${col}…`}
+                    value={headerEditsBySheet[activeScan.dataset.id]?.[col] ?? ""}
+                    disabled={Boolean(busy)}
+                    onChange={e => {
+                      const val = e.target.value;
+                      setHeaderEditsBySheet(prev => ({
+                        ...prev,
+                        [activeScan.dataset.id]: { ...(prev[activeScan.dataset.id] ?? {}), [col]: val },
+                      }));
+                    }}
+                  />
+                </label>
+              ))}
+            </section>
+          )}
+
+          {otherScansWithIssues.length > 0 && (
+            <section className="sc-group">
+              <h3>Other worksheets with issues ({otherScansWithIssues.length})</h3>
+              {otherScansWithIssues.map(other => (
+                <div key={other.dataset.id} className="sc-other-sheet">
+                  <button
+                    type="button"
+                    className="sc-other-sheet-btn"
+                    onClick={() => void select(other.dataset.id)}
+                  >
+                    <strong>{shortDatasetLabel(other.dataset)}</strong>
+                    <span>{other.items.length + other.genericHeaders.length} issues · Switch tab →</span>
+                  </button>
+                  <div className="sc-other-list">
+                    {other.items.map(item => (
+                      <IssueItem
+                        key={item.issue.id}
+                        sheet={other.dataset}
+                        item={item}
+                        rowIndices={other.rowIndices[item.issue.id] ?? []}
+                        selectedChoiceIds={selectedBySheet[other.dataset.id] ?? []}
+                        onToggleChoice={choice => toggleChoice(other.dataset.id, item, choice)}
+                        onJumpToCell={jumpToCell}
+                        disabled={Boolean(busy)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </section>
           )}
 
           {connections.length > 0 && (
-            <div className="bn-stack">
-              <h3>Suggested sheet connections (optional)</h3>
-              <p className="bn-soft">We noticed matching IDs across your uploaded sheets. Sheets remain separate unless you confirm a connection.</p>
+            <section className="sc-group">
+              <h3>Sheet relationships (optional)</h3>
               {connections.map(link => (
-                <article key={link.id} className="bn-item">
-                  <div className="bn-line">
-                    <label className="bn-check">
-                      <input
-                        type="checkbox"
-                        checked={approvedLinks.includes(link.id)}
-                        disabled={Boolean(busy)}
-                        onChange={() => setApprovedLinks(prev => prev.includes(link.id) ? prev.filter(x => x !== link.id) : [...prev, link.id])}
-                      />
-                      <span><strong>Connect {shortDatasetLabel(link.left)} ↔ {shortDatasetLabel(link.right)}</strong></span>
-                    </label>
-                    <span className="ws-badge">Match verified</span>
-                  </div>
-                  <p className="bn-soft">{link.explanation}</p>
+                <article key={link.id} className="sc-issue">
+                  <label className="bn-check">
+                    <input
+                      type="checkbox"
+                      checked={approvedLinks.includes(link.id)}
+                      disabled={Boolean(busy)}
+                      onChange={() => setApprovedLinks(prev => prev.includes(link.id) ? prev.filter(x => x !== link.id) : [...prev, link.id])}
+                    />
+                    <span><strong>Connect {shortDatasetLabel(link.left)} ↔ {shortDatasetLabel(link.right)}</strong></span>
+                  </label>
+                  <p className="sc-choice-note">{link.explanation}</p>
                 </article>
               ))}
-            </div>
+            </section>
           )}
-
-          {!noIssuesFound && (
-            <div className="bn-actions">
-              {hasAnyEdits && !saved && (
-                <button type="button" className="ws-primary" disabled={Boolean(busy)} onClick={() => void reviewAndClean()}>
-                  Review &amp; Clean
-                </button>
-              )}
-              <Link className={saved || !hasAnyEdits ? "ws-primary" : "ws-tool"} href="/preview">
-                Proceed to Cleaned Data
-              </Link>
-            </div>
-          )}
-        </section>
+        </div>
       )}
 
-      {plan && (
-        <section className="bn-panel bn-stack">
-          <h2>Cleaning summary</h2>
-          <p className="bn-soft">{data.rowCount.toLocaleString()} input rows → {plan.batch.count.toLocaleString()} rows after selected changes.</p>
-          {plan.steps.map((step, index) => {
-            const check = plan.checks[index];
-            return (
-              <article className="bn-item" key={`${step.op}:${step.column}:${index}`}>
-                <h3>{plan.choices[index]?.label ?? step.op}</h3>
-                <p className="bn-soft">{(plan.batch.changes[index] ?? check?.affected ?? 0).toLocaleString()} cells/rows affected</p>
-              </article>
-            );
-          })}
-        </section>
+      {!scanning && totalIssues > 0 && (
+        <div className="sc-panel-foot">
+          <button
+            type="button"
+            className="ws-primary"
+            disabled={Boolean(busy) || totalSelectedSteps === 0}
+            onClick={() => void reviewAndApplyFixes()}
+          >
+            Review &amp; Apply Fixes{totalSelectedSteps > 0 ? ` (${totalSelectedSteps})` : ""}
+          </button>
+          <Link className="ws-tool" href="/cleaned">
+            Skip
+          </Link>
+        </div>
       )}
-
-      {busy && <p role="status" className="bn-message">{busy}</p>}
-      {failure && <p role="alert" className="bn-message">{failure}</p>}
-      {saved && <p role="status" className="bn-message">{saved}</p>}
     </div>
+  ) : undefined;
+
+  return (
+    <WorkbookWorkspace
+      data={data}
+      mode="clean"
+      issueCounts={issueCounts}
+      cellHighlights={cellHighlights}
+      focusTarget={focusTarget}
+      onSelectSheet={id => { void select(id); }}
+      sidePanel={cleaningPanel}
+      headerActions={
+        <>
+          {data.parentId && (
+            <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void undoCleanup()}>
+              Undo clean
+            </button>
+          )}
+          {childVersion && (
+            <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void redoCleanup()}>
+              Redo
+            </button>
+          )}
+          {!panelOpen && (
+            <button type="button" className="ws-tool" onClick={() => setPanelOpen(true)}>
+              Smart Cleaning{totalIssues > 0 ? ` (${totalIssues})` : ""}
+            </button>
+          )}
+          {totalSelectedSteps > 0 ? (
+            <button type="button" className="ws-primary" disabled={Boolean(busy)} onClick={() => void reviewAndApplyFixes()}>
+              Review &amp; Apply Fixes
+            </button>
+          ) : (
+            <Link className="ws-primary" href="/cleaned">
+              Skip to Cleaned Workbook
+            </Link>
+          )}
+        </>
+      }
+    />
   );
 }
