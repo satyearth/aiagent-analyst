@@ -6,7 +6,14 @@ import type { Step } from "@/lib/cleaning/cleaning-options";
 import { ensureTable, identifier, literal, table } from "@/lib/database/engine";
 import { inspectRelationship } from "@/lib/analytics/modeling";
 import { freshReport, withActiveReportPage, type Report, type Section } from "@/lib/exports/report-model";
+import {
+  classifyWorkbookTables,
+  type TableClassification,
+  type WorkbookTableCategory,
+} from "./table-classification";
 import type { ModelRelationship } from "@/types/data";
+
+export { classifyWorkbookTables, type TableClassification, type WorkbookTableCategory };
 
 const KEY_SYNONYMS: Record<string, string> = {
   emp: "employee",
@@ -362,6 +369,9 @@ export interface WorkbookKpi {
   rawValue: number;
   note: string;
   mapping?: Mapping;
+  sourceTable?: string;
+  sourceVersion?: string;
+  calculation?: string;
 }
 
 export interface WorkbookChartCard {
@@ -370,6 +380,9 @@ export interface WorkbookChartCard {
   finding?: string;
   result: Result;
   mapping: Mapping;
+  sourceTable?: string;
+  sourceVersion?: string;
+  calculation?: string;
 }
 
 export interface DashboardFilters {
@@ -389,12 +402,14 @@ export interface DashboardFilterOptions {
 export interface WorkbookAnalysis {
   primary: Dataset;
   tables: Dataset[];
-  singleTable: BeginnerAnalysis;
+  singleTable?: BeginnerAnalysis;
   kpis: WorkbookKpi[];
   charts: WorkbookChartCard[];
   insights: string[];
   limitations: string[];
   definitions: { term: string; meaning: string }[];
+  tableClassifications: TableClassification[];
+  appendCandidates: string[];
   currency?: string;
   reportingPeriod?: string;
   isBusinessModel: boolean;
@@ -431,17 +446,25 @@ export async function computeWorkbookAnalysis(
   domainOverride?: string,
   filters?: DashboardFilters,
 ): Promise<WorkbookAnalysis> {
-  const tables = activeProjectTables(active, allDatasets);
+  const allTables = activeProjectTables(active, allDatasets);
+  const { classifications, usableTables, appendCandidates } = classifyWorkbookTables(allTables, relationships);
+  const tables = usableTables;
   await Promise.all(tables.map(t => ensureTable(t)));
 
-  const singleTable = await analyzeBeginner(active, domainOverride);
   const insights: string[] = [];
   const limitations: string[] = [];
   const definitions: { term: string; meaning: string }[] = [];
 
+  for (const dup of classifications.filter(c => c.role === "duplicate")) {
+    limitations.push(`Excluded "${dup.label}" (${dup.reason})`);
+  }
+  if (appendCandidates.length) {
+    insights.push(`Matching-schema sheets detected (${appendCandidates.join("; ")}) — analyzed separately unless combined cleanly.`);
+  }
+
   const tableSemantics = tables.map(t => ({ dataset: t, semantic: understandDataset(t) }));
 
-  // Detect transaction sales table: Quantity + Unit Price OR direct Revenue/Sales table
+  // Detect transaction sales table (never promote a duplicate or helper region!)
   const salesEntry = tableSemantics.find(({ semantic }) => {
     const hasQty = Boolean(findColumn(semantic.fields, /\b(qty|quantity|units)\b/, true));
     const hasPrice = Boolean(findColumn(semantic.fields, /\b(unit price|price|rate)\b/, true));
@@ -449,8 +472,17 @@ export async function computeWorkbookAnalysis(
   });
 
   if (!salesEntry) {
+    // Choose an analytical/primary table if active points to a helper or duplicate sheet
+    const primaryTarget = tables.find(t => t.id === active.id)
+      ?? tables.find(t => t.workbookTableRole === "primary")
+      ?? tables[0]
+      ?? active;
+    const targetLabel = primaryTarget.workbookTableName ?? primaryTarget.sheet ?? primaryTarget.name;
+    const targetVersion = primaryTarget.step?.label ?? "Original";
+    const singleTable = await analyzeBeginner(primaryTarget, domainOverride);
+
     // Single-table analytics with live DuckDB Date/Category filtering
-    const activeSem = understandDataset(active, { domain: domainOverride });
+    const activeSem = understandDataset(primaryTarget, { domain: domainOverride });
     const dField = activeSem.fields.find(f => f.role === "Date and time");
     const cField = activeSem.fields.find(f => f.role === "Category")
       ?? activeSem.fields.find(f => f.role === "Text" && !/\b(id|name|email|phone)\b/i.test(f.name));
@@ -459,7 +491,7 @@ export async function computeWorkbookAnalysis(
     let dateMax = "";
     if (dField) {
       const dSql = safeDateSql(identifier(dField.name), dField.type);
-      const r = await query(active, `SELECT min(${dSql})::VARCHAR, max(${dSql})::VARCHAR FROM ${table(active.id)} WHERE ${dSql} IS NOT NULL`).catch(() => undefined);
+      const r = await query(primaryTarget, `SELECT min(${dSql})::VARCHAR, max(${dSql})::VARCHAR FROM ${table(primaryTarget.id)} WHERE ${dSql} IS NOT NULL`).catch(() => undefined);
       dateMin = r?.rows[0]?.[0] ?? "";
       dateMax = r?.rows[0]?.[1] ?? "";
     }
@@ -467,7 +499,7 @@ export async function computeWorkbookAnalysis(
     let categoryValues: string[] = [];
     if (cField) {
       const cSql = `trim(CAST(${identifier(cField.name)} AS VARCHAR))`;
-      const cr = await query(active, `SELECT ${cSql} FROM ${table(active.id)} WHERE ${identifier(cField.name)} IS NOT NULL AND ${cSql} <> '' GROUP BY 1 ORDER BY count(*) DESC LIMIT 25`).catch(() => undefined);
+      const cr = await query(primaryTarget, `SELECT ${cSql} FROM ${table(primaryTarget.id)} WHERE ${identifier(cField.name)} IS NOT NULL AND ${cSql} <> '' GROUP BY 1 ORDER BY count(*) DESC LIMIT 25`).catch(() => undefined);
       categoryValues = (cr?.rows ?? []).map(r => String(r[0] ?? "")).filter(Boolean);
     }
 
@@ -497,16 +529,26 @@ export async function computeWorkbookAnalysis(
         rawValue: Number(m.value) || 0,
         note: m.note,
         mapping: m.mapping,
+        sourceTable: targetLabel,
+        sourceVersion: targetVersion,
+        calculation: m.note,
       }));
       return {
-        primary: active,
+        primary: primaryTarget,
         tables,
         singleTable,
         kpis,
-        charts: singleTable.plots,
-        insights: singleTable.notes,
-        limitations: [],
+        charts: singleTable.plots.map(c => ({
+          ...c,
+          sourceTable: targetLabel,
+          sourceVersion: targetVersion,
+          calculation: c.note,
+        })),
+        insights: [...insights, ...singleTable.notes],
+        limitations,
         definitions: singleTable.definitions,
+        tableClassifications: classifications,
+        appendCandidates,
         reportingPeriod: dateMin && dateMax ? `${dateMin} to ${dateMax}` : undefined,
         isBusinessModel: false,
         filterOptions,
@@ -514,7 +556,7 @@ export async function computeWorkbookAnalysis(
     }
 
     const where = ` WHERE ${clauses.join(" AND ")}`;
-    const cntRes = await query(active, `SELECT count(*) FROM ${table(active.id)}${where}`);
+    const cntRes = await query(primaryTarget, `SELECT count(*) FROM ${table(primaryTarget.id)}${where}`);
     const filteredCount = Number(cntRes.rows[0]?.[0] ?? 0);
     const kpis: WorkbookKpi[] = [
       {
@@ -522,12 +564,15 @@ export async function computeWorkbookAnalysis(
         value: filteredCount.toLocaleString(),
         rawValue: filteredCount,
         note: "Filtered rows",
+        sourceTable: targetLabel,
+        sourceVersion: targetVersion,
+        calculation: "Count of matching records",
       },
     ];
 
     for (const field of activeSem.additiveFields.slice(0, 4)) {
       const col = identifier(field.name);
-      const sumRes = await query(active, `SELECT sum(CAST(${col} AS DOUBLE)) FROM ${table(active.id)}${where}`);
+      const sumRes = await query(primaryTarget, `SELECT sum(CAST(${col} AS DOUBLE)) FROM ${table(primaryTarget.id)}${where}`);
       const val = Number(sumRes.rows[0]?.[0]);
       if (!Number.isFinite(val)) continue;
       kpis.push({
@@ -535,6 +580,9 @@ export async function computeWorkbookAnalysis(
         value: field.currency ? formatMoney(val, field.currency) : formatNumber(val),
         rawValue: val,
         note: "Recalculated from active filters",
+        sourceTable: targetLabel,
+        sourceVersion: targetVersion,
+        calculation: `Sum of ${field.name}`,
       });
     }
 
@@ -542,35 +590,37 @@ export async function computeWorkbookAnalysis(
     for (const c of singleTable.plots) {
       const dim = c.mapping.dimension;
       const mea = c.mapping.measure;
-      const dMeta = active.columns.find(col => col.name === dim);
+      const dMeta = primaryTarget.columns.find(col => col.name === dim);
       if (!dMeta) continue;
       if (c.mapping.kind === "line" && dField) {
         const dSql = safeDateSql(identifier(dField.name), dField.type);
         const aggExpr = c.mapping.aggregation === "sum" ? `ROUND(sum(COALESCE(CAST(${identifier(mea)} AS DOUBLE), 0)), 2)` : `count(*)`;
-        const res = await query(active, `SELECT strftime(${dSql}, '%Y-%m') AS month, ${aggExpr} AS val FROM ${table(active.id)}${where} AND ${dSql} IS NOT NULL GROUP BY 1 ORDER BY 1 ASC`);
-        filteredCharts.push({ ...c, result: { columns: c.result.columns, rows: res.rows.map(r => [r[0], r[1]]) } });
+        const res = await query(primaryTarget, `SELECT strftime(${dSql}, '%Y-%m') AS month, ${aggExpr} AS val FROM ${table(primaryTarget.id)}${where} AND ${dSql} IS NOT NULL GROUP BY 1 ORDER BY 1 ASC`);
+        filteredCharts.push({ ...c, sourceTable: targetLabel, sourceVersion: targetVersion, result: { columns: c.result.columns, rows: res.rows.map(r => [r[0], r[1]]) } });
       } else if (c.mapping.kind === "bar") {
         const aggExpr = c.mapping.aggregation === "sum"
           ? `ROUND(sum(COALESCE(CAST(${identifier(mea)} AS DOUBLE), 0)), 2)`
           : c.mapping.aggregation === "avg"
             ? `ROUND(avg(CAST(${identifier(mea)} AS DOUBLE)), 2)`
             : `count(*)`;
-        const res = await query(active, `SELECT trim(CAST(${identifier(dim)} AS VARCHAR)) AS grp, ${aggExpr} AS val FROM ${table(active.id)}${where} AND ${identifier(dim)} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 12`);
-        filteredCharts.push({ ...c, result: { columns: c.result.columns, rows: res.rows.map(r => [r[0], r[1]]) } });
+        const res = await query(primaryTarget, `SELECT trim(CAST(${identifier(dim)} AS VARCHAR)) AS grp, ${aggExpr} AS val FROM ${table(primaryTarget.id)}${where} AND ${identifier(dim)} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 12`);
+        filteredCharts.push({ ...c, sourceTable: targetLabel, sourceVersion: targetVersion, result: { columns: c.result.columns, rows: res.rows.map(r => [r[0], r[1]]) } });
       } else {
-        filteredCharts.push(c);
+        filteredCharts.push({ ...c, sourceTable: targetLabel, sourceVersion: targetVersion });
       }
     }
 
     return {
-      primary: active,
+      primary: primaryTarget,
       tables,
       singleTable,
       kpis: kpis.slice(0, 6),
       charts: filteredCharts,
-      insights: singleTable.notes,
-      limitations: [],
+      insights: [...insights, ...singleTable.notes],
+      limitations,
       definitions: singleTable.definitions,
+      tableClassifications: classifications,
+      appendCandidates,
       reportingPeriod: filters?.dateFrom || filters?.dateTo
         ? `${filters?.dateFrom || dateMin || "Start"} to ${filters?.dateTo || dateMax || "End"}`
         : (dateMin && dateMax ? `${dateMin} to ${dateMax}` : undefined),
@@ -580,6 +630,8 @@ export async function computeWorkbookAnalysis(
   }
 
   const sales = salesEntry.dataset;
+  const salesLabel = sales.workbookTableName ?? sales.sheet ?? sales.name;
+  const salesVersion = sales.step?.label ?? "Original";
   const salesFields = salesEntry.semantic.fields;
   const qtyCol = findColumn(salesFields, /\b(qty|quantity|units)\b/, true)!;
   const priceCol = findColumn(salesFields, /\b(unit price|price|rate)\b/, true)!;
@@ -654,12 +706,18 @@ export async function computeWorkbookAnalysis(
       value: formatMoney(netSales, currency),
       rawValue: netSales,
       note: `${orders.toLocaleString()} orders · ${unitsSold.toLocaleString()} units`,
+      sourceTable: salesLabel,
+      sourceVersion: salesVersion,
+      calculation: discountCol ? `SUM(${qtyCol.name} × ${priceCol.name} − ${discountCol.name})` : `SUM(${qtyCol.name} × ${priceCol.name})`,
     },
     {
       title: "Orders",
       value: orders.toLocaleString(),
       rawValue: orders,
       note: `${unitsSold.toLocaleString()} units sold`,
+      sourceTable: salesLabel,
+      sourceVersion: salesVersion,
+      calculation: "Count of transactional order rows",
     },
   ];
   definitions.push({
@@ -740,6 +798,9 @@ export async function computeWorkbookAnalysis(
         value: formatMoney(grossProfit, currency),
         rawValue: grossProfit,
         note: `Net sales minus ${formatMoney(cogs, currency)} product cost`,
+        sourceTable: `${salesLabel} + ${prod.workbookTableName ?? prod.sheet ?? prod.name}`,
+        sourceVersion: salesVersion,
+        calculation: "Net sales − SUM(Quantity × Product Unit Cost)",
       });
       definitions.push({
         term: "Gross profit",
@@ -1007,12 +1068,17 @@ export async function computeWorkbookAnalysis(
   return {
     primary: sales,
     tables,
-    singleTable,
     kpis: kpis.slice(0, 6),
-    charts,
+    charts: charts.map(c => ({
+      ...c,
+      sourceTable: c.sourceTable ?? salesLabel,
+      sourceVersion: c.sourceVersion ?? salesVersion,
+    })),
     insights,
     limitations,
     definitions,
+    tableClassifications: classifications,
+    appendCandidates,
     currency,
     reportingPeriod: salesStart && salesEnd ? `${salesStart} to ${salesEnd}` : undefined,
     isBusinessModel: true,

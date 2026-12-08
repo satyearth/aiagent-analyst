@@ -432,3 +432,11 @@ Added the default Beginner experience alongside every existing professional modu
 - Upgraded `Download cleaned Excel` inside `WorkbookWorkspace` (`mode="cleaned"`) to package multi-sheet `.xlsx` workbooks cleanly using `multiSheetWorkbookExport`.
 - Added strict `tablesSignature` invalidation in `src/features/dashboard/dashboard-view.tsx` so manual cell edits or cleaning versions immediately recompute dashboard KPIs and charts.
 - Verified `npx tsc --noEmit`, `npm run lint`, and `npm run build`.
+
+
+## 2026-12-08 — Milestone 7: Validated Multi-Sheet Relationships & Deduplication
+
+- Extracted `classifyWorkbookTables()` (`src/lib/analytics/table-classification.ts`) and wired it into `computeWorkbookAnalysis()` (`src/lib/analytics/workbook-analytics.ts`) to exclude duplicate representations (`Clean Reference`, raw copies, etc.), isolate helper/exercise/summary tables from KPI selection, identify potential append tables, and attach `sourceTable`, `sourceVersion`, and `calculation` metadata to KPIs and charts.
+- Removed redundant full-table `analyzeBeginner()` passes during multi-sheet business model computation to accelerate large-workbook dashboard generation.
+- Added unit tests (`tests/unit/workbook-analytics.test.mjs`) verifying duplicate suppression, helper exclusion, and lookup role detection.
+- Verified `npx tsc --noEmit`, `npm run lint`, `npm run build`, and `npm run test:unit`.
