@@ -200,23 +200,24 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
         doc.text(String(section.result.rows[0]?.[0] ?? "—"), m.left + 5, y + 14);
         y += 23;
       } else if (section.result && (section.kind === "table" || section.kind === "audit" || section.kind === "pivot")) {
-        const cols = section.result.columns.slice(0, 8);
+        const cols = section.result.columns.slice(0, 6);
         const colW = width / Math.max(1, cols.length);
         const rows = section.result.rows.slice(0, 100);
         const drawHeader = () => {
           ensureSpace(12);
-          doc.setFillColor(238, 237, 255);
+          doc.setFillColor(242, 239, 233);
           doc.rect(m.left, y, width, 6.5, "F");
           doc.setFont(fontFamily, "bold");
           doc.setFontSize(8);
-          doc.setTextColor(23, 32, 56);
-          cols.forEach((c, idx) => doc.text(c.slice(0, 22), m.left + idx * colW + 1.5, y + 4.4, { maxWidth: colW - 3 }));
+          doc.setTextColor(28, 25, 23);
+          cols.forEach((c, idx) => doc.text(c.slice(0, 28), m.left + idx * colW + 1.5, y + 4.4, { maxWidth: colW - 3 }));
           y += 6.5;
         };
         drawHeader();
         doc.setFont(fontFamily, "normal");
         doc.setFontSize(8);
-        for (const row of rows) {
+        for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+          const row = rows[rIdx];
           if (y + 6 > bottom) {
             doc.addPage();
             y = m.top + 3;
@@ -224,12 +225,17 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
             doc.setFont(fontFamily, "normal");
             doc.setFontSize(8);
           }
-          doc.setTextColor(56, 67, 89);
+          if (rIdx % 2 === 1) {
+            doc.setFillColor(250, 249, 246);
+            doc.rect(m.left, y, width, 5.8, "F");
+          }
+          doc.setTextColor(60, 56, 52);
           cols.forEach((_, idx) => {
-            const val = String(row[idx] ?? "NULL").slice(0, 26);
-            doc.text(val, m.left + idx * colW + 1.5, y + 4.2, { maxWidth: colW - 3 });
+            const raw = row[idx];
+            const val = (raw === null || raw === undefined || raw === "" ? "—" : String(raw)).slice(0, 38);
+            doc.text(val, m.left + idx * colW + 1.5, y + 4.1, { maxWidth: colW - 3 });
           });
-          doc.setDrawColor(235, 238, 245);
+          doc.setDrawColor(232, 228, 220);
           doc.line(m.left, y + 5.8, m.left + width, y + 5.8);
           y += 6;
         }
@@ -262,12 +268,12 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
   }
 
   if (report.assumptions?.trim() || report.freshnessNote?.trim()) {
-    ensureSpace(16);
+    ensureSpace(14);
     doc.setFont(fontFamily, "normal");
     doc.setFontSize(8);
-    doc.setTextColor(89, 100, 121);
-    const note = [report.freshnessNote, report.assumptions].filter(Boolean).join(" · ");
-    const lines = doc.splitTextToSize(note, width) as string[];
+    doc.setTextColor(92, 86, 80);
+    const note = report.freshnessNote?.trim() || report.assumptions?.trim() || "";
+    const lines = (doc.splitTextToSize(note, width) as string[]).slice(0, 4);
     doc.text(lines, m.left, y);
   }
 

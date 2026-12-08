@@ -1,0 +1,337 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import type { Dataset } from "@/lib/storage/catalog";
+import {
+  activeProjectTables,
+  buildWorkbookReport,
+  computeWorkbookAnalysis,
+  type WorkbookAnalysis,
+} from "@/lib/analytics/workbook-analytics";
+import { checkQuality } from "@/lib/analytics/data-analysis";
+import { download } from "@/lib/exports/download";
+import { exportReportPdf } from "@/lib/exports/pdf";
+import { getReportPages } from "@/lib/exports/report-model";
+import { downloadCleanedWorkbook, downloadOriginalWorkbook } from "@/lib/exports/workbook-download";
+import { Chart } from "@/components/ui/chart";
+import { PageHeader, PendingState } from "@/components/ui/page-header";
+import { shortDatasetLabel } from "@/components/ui/workbook-tabs";
+import { errorText } from "@/hooks/use-async-resource";
+import { requestGroundedReportSummary, useLocalAiState } from "@/lib/intelligence/local-ai";
+import { useDatasets } from "@/providers/dataset-provider";
+
+function safeFilePart(name: string): string {
+  return name.replace(/[<>:"/\\|?*\p{Cc}]/gu, "-").slice(0, 120) || "Cleanlytics";
+}
+
+export function ReportView({ data }: { data: Dataset }) {
+  const { datasets, project } = useDatasets();
+  const aiState = useLocalAiState();
+
+  const [analysis, setAnalysis] = useState<WorkbookAnalysis>();
+  const [unresolvedCount, setUnresolvedCount] = useState<number>();
+  const [aiNote, setAiNote] = useState<{ summary: string; modelId?: string }>();
+  const [loadError, setLoadError] = useState("");
+  const [reloadTick, setReloadTick] = useState(0);
+  const [busy, setBusy] = useState("");
+  const [notice, setNotice] = useState("");
+  const [actionError, setActionError] = useState("");
+
+  const activeTables = useMemo(() => activeProjectTables(data, datasets), [data, datasets]);
+  const tablesSignature = useMemo(
+    () => activeTables.map(t => `${t.id}:${t.storageKey ?? ""}:${t.rowCount}:${t.step?.at ?? 0}`).join("|"),
+    [activeTables],
+  );
+  const relKey = useMemo(
+    () => (project?.model?.relationships ?? []).map(r => `${r.id}:${r.active}`).join(","),
+    [project?.model?.relationships],
+  );
+
+  useEffect(() => {
+    let live = true;
+    const savedFilters = data.beginnerDashboard?.filters;
+    void computeWorkbookAnalysis(
+      data,
+      datasets,
+      project?.model?.relationships ?? [],
+      undefined,
+      savedFilters,
+    ).then(
+      res => {
+        if (!live) return;
+        setLoadError("");
+        setAnalysis(res);
+      },
+      err => {
+        if (live) setLoadError(errorText(err));
+      },
+    );
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.id, tablesSignature, relKey, reloadTick]);
+
+  useEffect(() => {
+    let live = true;
+    if (!activeTables.length) {
+      queueMicrotask(() => { if (live) setUnresolvedCount(0); });
+      return;
+    }
+    void Promise.all(
+      activeTables.map(async ds => {
+        try {
+          const q = await checkQuality(ds);
+          return q.items.length;
+        } catch {
+          return 0;
+        }
+      }),
+    ).then(counts => {
+      if (live) setUnresolvedCount(counts.reduce((sum, n) => sum + n, 0));
+    });
+    return () => { live = false; };
+  }, [activeTables, tablesSignature]);
+
+  useEffect(() => {
+    if (!analysis || aiState.status !== "ready" || !analysis.insights.length) {
+      queueMicrotask(() => setAiNote(undefined));
+      return;
+    }
+    let live = true;
+    const facts = [
+      ...analysis.kpis.map(k => `${k.title}: ${k.value} (${k.note})`),
+      ...analysis.insights,
+    ];
+    void requestGroundedReportSummary(facts, analysis.insights[0] ?? "").then(res => {
+      if (live && res.source === "local-model") {
+        setAiNote({ summary: res.summary, modelId: res.modelId });
+      }
+    });
+    return () => { live = false; };
+  }, [analysis, aiState.status]);
+
+  const cleanedSheetsCount = useMemo(
+    () => (analysis?.tables ?? activeTables).filter(t => Boolean(t.parentId)).length,
+    [analysis?.tables, activeTables],
+  );
+
+  const report = useMemo(() => {
+    if (!analysis) return undefined;
+    return buildWorkbookReport(data, analysis, {
+      aiSummary: aiNote?.summary,
+      cleanedSheetsCount,
+      unresolvedIssuesCount: unresolvedCount,
+    });
+  }, [analysis, data, aiNote?.summary, cleanedSheetsCount, unresolvedCount]);
+
+  if (loadError || !analysis || !report) {
+    return (
+      <div className="bn-page">
+        <PageHeader
+          title="Your analysis is complete"
+          description="Preparing paginated executive PDF summary and metrics…"
+          data={data}
+        />
+        <PendingState
+          error={loadError}
+          retry={() => { setLoadError(""); setReloadTick(t => t + 1); }}
+          busy="Formatting executive report locally…"
+        />
+      </div>
+    );
+  }
+
+  const bookLabel = (data.workbookName ?? shortDatasetLabel(data)).replace(/\.[^.]+$/, "");
+  const pages = getReportPages(report);
+  const totalAnalyzedRows = analysis.tables.reduce((sum, d) => sum + d.rowCount, 0);
+  const todayStr = new Date().toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  const chartLookup = new Map(analysis.charts.map(c => [c.title, c]));
+
+  async function runAction(label: string, fn: () => Promise<string>) {
+    if (busy) return;
+    setBusy(label);
+    setNotice("");
+    setActionError("");
+    try {
+      setNotice(await fn());
+    } catch (err) {
+      setActionError(errorText(err));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function handleDownloadPdf(): Promise<string> {
+    if (!report) throw new Error("Report is still loading.");
+    const blob = await exportReportPdf(data, report, { quality: "high" });
+    const filename = `${safeFilePart(bookLabel)}-executive-report.pdf`;
+    download(blob, filename);
+    return `Downloaded ${filename} (${pages.length} ${pages.length === 1 ? "section page" : "report sections"}).`;
+  }
+
+  async function handleDownloadCleaned() {
+    const filename = await downloadCleanedWorkbook(data, datasets, { preferCleanedName: true });
+    return `Downloaded ${filename}.`;
+  }
+
+  async function handleDownloadOriginal() {
+    const filename = await downloadOriginalWorkbook(data, datasets);
+    return `Downloaded ${filename}.`;
+  }
+
+  return (
+    <div className="bn-page">
+      <PageHeader
+        title="Your analysis is complete"
+        description={`${data.workbookName ?? shortDatasetLabel(data)} · ${analysis.reportingPeriod ?? `${totalAnalyzedRows.toLocaleString()} analyzed rows`} · Ready to save and share.`}
+        data={data}
+      >
+        <button
+          type="button"
+          className="ws-primary"
+          disabled={Boolean(busy)}
+          onClick={() => void runAction("Generating PDF report…", handleDownloadPdf)}
+        >
+          {busy.startsWith("Generating PDF") ? "Generating PDF…" : "Download PDF Report"}
+        </button>
+        <button
+          type="button"
+          className="ws-tool"
+          disabled={Boolean(busy)}
+          onClick={() => void runAction("Preparing cleaned Excel…", handleDownloadCleaned)}
+        >
+          Download cleaned Excel
+        </button>
+        <button
+          type="button"
+          className="ws-tool"
+          disabled={Boolean(busy)}
+          onClick={() => void runAction("Preparing original workbook…", handleDownloadOriginal)}
+        >
+          Download original workbook
+        </button>
+        <Link className="ws-tool" href="/dashboard">Back to Dashboard</Link>
+        <Link className="ws-tool" href="/sources">Start new analysis</Link>
+      </PageHeader>
+
+      {busy && <p role="status" className="bn-message">{busy}</p>}
+      {notice && <p role="status" className="bn-message">{notice}</p>}
+      {actionError && <p role="alert" className="bn-message">{actionError}</p>}
+
+      <div className="rp-pages" aria-label="Paginated executive PDF preview">
+        {pages.map((pg, pageIdx) => (
+          <article key={pg.id} className="rp-sheet">
+            <div className="rp-accent-bar" aria-hidden="true" />
+            <header className="rp-sheet-head">
+              <span className="rp-sheet-brand">CLEANLYTICS · EXECUTIVE ANALYSIS</span>
+              <span className="rp-sheet-meta">{data.workbookName ?? shortDatasetLabel(data)} · {todayStr}</span>
+            </header>
+
+            {pageIdx === 0 && (
+              <div className="rp-cover-intro">
+                <div className="rp-title-row">
+                  <h2 className="rp-doc-title">{report.title}</h2>
+                  <span className={cleanedSheetsCount > 0 ? "wb-state-pill wb-state-cleaned" : "wb-state-pill"}>
+                    {cleanedSheetsCount > 0
+                      ? (unresolvedCount ? "Partially cleaned" : "Cleaned")
+                      : "Original (Unchanged)"}
+                  </span>
+                </div>
+                <p className="rp-doc-sub">
+                  {analysis.reportingPeriod
+                    ? `Reporting period: ${analysis.reportingPeriod}`
+                    : `${totalAnalyzedRows.toLocaleString()} verified rows across ${analysis.tables.length} active worksheets`}
+                  {aiNote && ` · Includes Local AI narrative (${aiNote.modelId ?? "browser model"})`}
+                </p>
+              </div>
+            )}
+
+            {pages.length > 1 && <h3 className="rp-page-name">{pg.name}</h3>}
+
+            <div className="rp-sections">
+              {pg.sections.map(sec => {
+                const matchedChart = chartLookup.get(sec.title);
+                if (sec.kind === "narrative") {
+                  return (
+                    <section key={sec.id} className="rp-section">
+                      <h4 className="rp-sec-title">{sec.title}</h4>
+                      {sec.text.split("\n\n").map((para, pIdx) => (
+                        <p key={pIdx} className={para.startsWith("Local AI summary:") ? "rp-sec-ai" : "rp-sec-text"}>
+                          {para.split("\n").map((line, lIdx) => (
+                            <span key={lIdx} className="rp-sec-line">{line}</span>
+                          ))}
+                        </p>
+                      ))}
+                    </section>
+                  );
+                }
+
+                if (sec.kind === "table" && sec.result) {
+                  const showKpiHighlight = sec.title === "Key business figures" && analysis.kpis.length > 0;
+                  return (
+                    <section key={sec.id} className="rp-section">
+                      <h4 className="rp-sec-title">{sec.title}</h4>
+                      {sec.text && <p className="rp-sec-sub">{sec.text}</p>}
+                      {showKpiHighlight && (
+                        <div className="rp-kpi-grid">
+                          {analysis.kpis.map(k => (
+                            <div key={k.title} className="rp-kpi-card">
+                              <span className="rp-kpi-label">{k.title}</span>
+                              <strong className="rp-kpi-value">{k.value}</strong>
+                              <span className="rp-kpi-note">{k.note}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div className="rp-table-wrap">
+                        <table className="rp-table">
+                          <thead>
+                            <tr>
+                              {sec.result.columns.map(col => <th key={col} scope="col">{col}</th>)}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {sec.result.rows.map((row, rIdx) => (
+                              <tr key={rIdx}>
+                                {row.map((val, cIdx) => (
+                                  <td key={cIdx}>{val === null || val === "" ? "—" : val}</td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
+                  );
+                }
+
+                if (sec.result && sec.result.rows.length > 0) {
+                  return (
+                    <section key={sec.id} className="rp-section">
+                      <h4 className="rp-sec-title">{sec.title}</h4>
+                      {sec.text && <p className="rp-sec-sub">{sec.text}</p>}
+                      <div className="rp-chart-box">
+                        <Chart
+                          result={sec.result}
+                          kind={matchedChart?.mapping.kind ?? sec.kind}
+                          labels={false}
+                        />
+                      </div>
+                    </section>
+                  );
+                }
+
+                return null;
+              })}
+            </div>
+
+            <footer className="rp-sheet-foot">
+              <span>Cleanlytics · Processed 100% locally in your browser</span>
+              <span>Page {pageIdx + 1} of {pages.length}</span>
+            </footer>
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}

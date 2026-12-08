@@ -14,8 +14,8 @@ export default function DashboardPage() {
           description="Automatic key metrics, interactive charts, and plain-language insights."
         />
         <EmptyState
-          title="No spreadsheet loaded yet"
-          description="Upload an Excel workbook or CSV file first to generate an interactive dashboard."
+          title="No workbook loaded yet"
+          description="Upload an Excel workbook (.xlsx) first to generate an interactive dashboard."
         />
       </div>
     );

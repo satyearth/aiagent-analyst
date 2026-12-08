@@ -132,5 +132,5 @@ Legacy `/workspace` redirects to `/upload` so existing bookmarks recover cleanly
 - [x] **Milestone 6 — Cleaned Workbook & Comparison** (`/cleaned`): Original/Cleaned toggle, changed-cell highlights, removed-row & corrected-cell counts, manual edits + cache invalidation, `Generate Dashboard`.
 - [x] **Milestone 7 — Validated Multi-Sheet Relationships**: Deduplicate raw vs derived sheets, validate keys & join multiplication before dashboard aggregation.
 - [x] **Milestone 8 — Intelligent Dashboard Showcase** (`/dashboard`): Editorial hierarchy modeled after landing preview, scope & period metadata, rich KPI/trend/comparison/distribution charts, primary `Prepare PDF Report` CTA.
-- [ ] **Milestone 9 — Professional PDF Report** (`/report`): Complete paginated executive report preview with `Download PDF Report`, `Download cleaned Excel`, `Download original workbook`, and `Start new analysis`.
+- [x] **Milestone 9 — Professional PDF Report** (`/report`): Complete paginated executive report preview with `Download PDF Report`, `Download cleaned Excel`, `Download original workbook`, and `Start new analysis`.
 - [ ] **Milestone 10 — Acceptance, Multi-Browser, Benchmark & UX QA**: Verify fixtures, 15+ sheet workbooks, Chapter 4/6 synthetic/local workbooks, Edge/Chromium/Brave checks, screenshots, and `localhost:3000`.

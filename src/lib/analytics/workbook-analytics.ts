@@ -5,7 +5,7 @@ import type { Dataset } from "@/lib/storage/catalog";
 import type { Step } from "@/lib/cleaning/cleaning-options";
 import { ensureTable, identifier, literal, table } from "@/lib/database/engine";
 import { inspectRelationship } from "@/lib/analytics/modeling";
-import { freshReport, withActiveReportPage, type Report, type Section } from "@/lib/exports/report-model";
+import { freshReport, syncTopSections, type Report, type ReportPage, type Section } from "@/lib/exports/report-model";
 import {
   classifyWorkbookTables,
   type TableClassification,
@@ -1086,40 +1086,137 @@ export async function computeWorkbookAnalysis(
   };
 }
 
-export function buildWorkbookReport(data: Dataset, analysis: WorkbookAnalysis): Report {
-  const section = (part: Pick<Section, "kind" | "title" | "text" | "result">): Section => ({
+export function buildWorkbookReport(
+  data: Dataset,
+  analysis: WorkbookAnalysis,
+  opts?: { aiSummary?: string; cleanedSheetsCount?: number; unresolvedIssuesCount?: number },
+): Report {
+  const section = (part: Pick<Section, "kind" | "title" | "text"> & { result?: Result }): Section => ({
     ...part,
     id: crypto.randomUUID(),
     title: part.title.slice(0, 240),
   });
   const bookTitle = data.workbookName?.replace(/\.[^.]+$/, "") ?? data.workbookTableName ?? data.name;
-  const report = {
-    ...freshReport(analysis.primary),
-    title: `${bookTitle} summary report`.slice(0, 240),
+  const totalAnalyzedRows = analysis.tables.reduce((s, d) => s + d.rowCount, 0);
+  const cleaningNote = opts?.cleanedSheetsCount !== undefined
+    ? `${opts.cleanedSheetsCount} of ${analysis.tables.length} active sheets cleaned${opts.unresolvedIssuesCount ? ` · ${opts.unresolvedIssuesCount} items still require manual review` : " · 0 unresolved issues"}`
+    : `${analysis.tables.filter(d => Boolean(d.parentId)).length} of ${analysis.tables.length} active sheets cleaned`;
+
+  const execSummaryText = [
+    analysis.insights[0] ?? "Summary computed locally from the active project data.",
+    opts?.aiSummary ? `Local AI summary: ${opts.aiSummary}` : "",
+  ].filter(Boolean).join("\n\n");
+
+  const overviewRows = (analysis.tableClassifications ?? analysis.tables.map(d => ({
+    dataset: d,
+    label: d.workbookTableName ?? d.name,
+    version: d.step?.label ?? "Original",
+    role: "primary" as const,
+    reason: "Included in active workbook analysis.",
+  }))).map(entry => [
+    entry.label,
+    entry.role.replace("_", " "),
+    `${entry.dataset.rowCount.toLocaleString()} × ${entry.dataset.columns.length}`,
+    entry.version,
+    entry.reason,
+  ]);
+
+  const page1Sections: Section[] = [
+    section({
+      kind: "narrative",
+      title: "Executive summary",
+      text: execSummaryText,
+    }),
+    section({
+      kind: "table",
+      title: "Data overview & scope",
+      text: `Workbook: ${data.workbookName ?? data.name} · ${analysis.reportingPeriod ? `Period: ${analysis.reportingPeriod} · ` : ""}${totalAnalyzedRows.toLocaleString()} analyzed rows · ${cleaningNote}.`,
+      result: {
+        columns: ["Worksheet", "Classification", "Rows × Cols", "State", "Scope note"],
+        rows: overviewRows,
+      },
+    }),
+    section({
+      kind: "table",
+      title: "Key business figures",
+      text: analysis.reportingPeriod ? `Reporting period: ${analysis.reportingPeriod}` : "Computed locally from verified workbook tables.",
+      result: {
+        columns: ["Metric", "Value", "Basis", "Source"],
+        rows: analysis.kpis.map(k => [k.title, k.value, k.note, k.sourceTable ? `${k.sourceTable} (${k.sourceVersion ?? "Original"})` : "Workbook"]),
+      },
+    }),
+  ];
+
+  const chartPages: ReportPage[] = [];
+  for (let i = 0; i < analysis.charts.length; i += 2) {
+    const chunk = analysis.charts.slice(i, i + 2);
+    chartPages.push({
+      id: crypto.randomUUID(),
+      name: `Analysis & Visuals${analysis.charts.length > 2 ? ` (${Math.floor(i / 2) + 1})` : ""}`,
+      sections: chunk.map(c => section({
+        kind: c.mapping.kind,
+        title: c.title,
+        text: [
+          c.sourceTable ? `${c.sourceTable} (${c.sourceVersion ?? "Original"}) · ${c.note}` : c.note,
+          c.finding,
+        ].filter(Boolean).join(" — "),
+        result: c.result,
+      })),
+    });
+  }
+
+  const closingSections: Section[] = [
+    section({
+      kind: "narrative",
+      title: "Trend analysis & key findings",
+      text: analysis.insights.length
+        ? analysis.insights.map(item => `• ${item}`).join("\n")
+        : "No secondary findings generated for the active selection.",
+    }),
+    ...(analysis.definitions.length
+      ? [section({
+        kind: "table",
+        title: "Calculation methodology & definitions",
+        text: "All metrics below were calculated deterministically from local workbook records without fabricated estimates.",
+        result: {
+          columns: ["Metric", "Definition / Formula"],
+          rows: analysis.definitions.map(d => [d.term, d.meaning]),
+        },
+      })]
+      : []),
+    section({
+      kind: "narrative",
+      title: "Data quality & limitations",
+      text: analysis.limitations.length
+        ? analysis.limitations.map(item => `• ${item}`).join("\n")
+        : "No conflicting currencies, missing calculation prerequisites, or unverified joins detected across the analyzed worksheets.",
+    }),
+  ];
+
+  const pages: ReportPage[] = [
+    { id: crypto.randomUUID(), name: "Executive Summary", sections: page1Sections },
+    ...chartPages,
+    { id: crypto.randomUUID(), name: "Findings & Methodology", sections: closingSections },
+  ];
+
+  const base = freshReport(analysis.primary);
+  const report: Report = {
+    ...base,
+    title: `${bookTitle} Executive Report`.slice(0, 240),
     reportingPeriod: analysis.reportingPeriod,
-    description: analysis.insights[0] ?? "Summary computed locally from the active project data.",
+    description: `${data.workbookName ?? data.name} · ${analysis.reportingPeriod ?? `${totalAnalyzedRows.toLocaleString()} analyzed rows`}`,
+    headerText: "CLEANLYTICS · EXECUTIVE ANALYSIS",
+    footerText: "Cleanlytics · Processed 100% locally in your browser",
+    theme: {
+      name: "Cleanlytics Editorial",
+      palette: ["#C85A2E", "#2C5E8A", "#4A7C59", "#B45309", "#6D4C7D"],
+      font: "sans-serif",
+    },
     assumptions: [
-      ...analysis.insights,
       ...analysis.limitations,
       ...analysis.definitions.map(d => `${d.term}: ${d.meaning}`),
     ].join("\n").slice(0, 3000),
   };
-  const sections: Section[] = [
-    section({
-      kind: "table",
-      title: "Key business figures",
-      text: analysis.reportingPeriod ? `Reporting period: ${analysis.reportingPeriod}` : "Computed locally from active data.",
-      result: {
-        columns: ["Metric", "Value", "Basis"],
-        rows: analysis.kpis.map(k => [k.title, k.value, k.note]),
-      },
-    }),
-    ...analysis.charts.map(c => section({
-      kind: c.mapping.kind,
-      title: c.title,
-      text: [c.note, c.finding].filter(Boolean).join("\n"),
-      result: c.result,
-    })),
-  ];
-  return withActiveReportPage(report, current => ({ ...current, sections }));
+
+  return syncTopSections(report, pages, pages[0].id);
 }

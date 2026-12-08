@@ -1839,3 +1839,183 @@ a.app-stage-link:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Executive PDF Report Preview (/report) */
+.rp-pages {
+  display: grid;
+  gap: var(--space-5);
+  max-width: 940px;
+}
+.rp-sheet {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-subtle);
+  padding: 24px 28px 20px;
+  display: grid;
+  gap: 14px;
+}
+.rp-accent-bar {
+  height: 3px;
+  width: 100%;
+  border-radius: 99px;
+  background: var(--brand);
+}
+.rp-sheet-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  color: var(--soft);
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.rp-sheet-brand {
+  font-weight: 700;
+  color: var(--brand-fg);
+}
+.rp-cover-intro {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 6px;
+}
+.rp-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.rp-doc-title {
+  font-size: clamp(1.25rem, 2.2vw, 1.65rem);
+  font-weight: 750;
+  letter-spacing: -0.025em;
+  color: var(--text);
+}
+.rp-doc-sub {
+  font-size: 0.86rem;
+  color: var(--soft);
+}
+.rp-page-name {
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--brand-fg);
+}
+.rp-sections {
+  display: grid;
+  gap: 18px;
+}
+.rp-section {
+  display: grid;
+  gap: 8px;
+}
+.rp-sec-title {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.rp-sec-sub {
+  font-size: 0.82rem;
+  color: var(--soft);
+  line-height: 1.45;
+}
+.rp-sec-text,
+.rp-sec-ai {
+  display: grid;
+  gap: 4px;
+  font-size: 0.86rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+.rp-sec-ai {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--tint-blue);
+}
+.rp-sec-line {
+  display: block;
+}
+.rp-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.rp-kpi-card {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: grid;
+  gap: 2px;
+}
+.rp-kpi-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--soft);
+}
+.rp-kpi-value {
+  font-size: 1.1rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.rp-kpi-note {
+  font-size: 0.7rem;
+  color: var(--subtle);
+}
+.rp-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.rp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+.rp-table th {
+  text-align: left;
+  padding: 7px 10px;
+  font-weight: 650;
+  color: var(--text);
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--line);
+}
+.rp-table td {
+  padding: 7px 10px;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.rp-table tr:last-child td {
+  border-bottom: 0;
+}
+.rp-chart-box {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  background: var(--bg);
+}
+.rp-chart-box .ws-chart {
+  min-height: 240px;
+}
+.rp-sheet-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 0.74rem;
+  color: var(--subtle);
+}
+@media (max-width: 640px) {
+  .rp-sheet {
+    padding: 16px;
+  }
+}

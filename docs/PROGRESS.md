@@ -447,3 +447,10 @@ Added the default Beginner experience alongside every existing professional modu
 - Upgraded `src/features/dashboard/dashboard-view.tsx` and `src/features/dashboard/chart-card.tsx` with landing-preview-inspired visual hierarchy: data scope & version attribution on header, KPI strip, and chart cards; full-width featured trend chart; summary breakdown & workbook table classification tables; optional 1-click confirmed relationship connection banner; local AI summary badge when enabled; and `Prepare PDF Report` primary CTA routing to `/report`.
 - Added `.db-*` responsive styles in `src/styles/app.css`.
 - Verified `npx tsc --noEmit`, `npm run lint`, and `npm run build`.
+
+
+## 2026-12-08 — Milestone 9: Professional PDF Report & Exports
+
+- Built `src/features/report/report-view.tsx` and wired `/report` (`src/app/(app)/report/page.tsx`) with paginated A4-style preview sheets, executive summary (with optional grounded Local AI takeaway when enabled), data overview & cleaning scope, KPI cards & table, embedded ECharts figures, methodology definitions, data-quality limitations, and browser-local footers.
+- Extracted shared `downloadCleanedWorkbook` & `downloadOriginalWorkbook` helpers into `src/lib/exports/workbook-download.ts`, upgraded `buildWorkbookReport()` (`src/lib/analytics/workbook-analytics.ts`) into structured multi-page executive sections, and polished `exportReportPdf()` (`src/lib/exports/pdf.ts`) with Warm Stone table styling and clean `—` missing-value display.
+- Added `.rp-*` report layout styles in `src/styles/app.css`.

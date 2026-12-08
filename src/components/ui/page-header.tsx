@@ -36,7 +36,7 @@ export function EmptyState({ title, description }: { title: string; description:
         <h2>{title}</h2>
         <p>{description}</p>
       </div>
-      <Link className="ws-primary" href="/upload">Upload Excel or CSV</Link>
+      <Link className="ws-primary" href="/sources">Upload Excel workbook</Link>
     </section>
   );
 }
