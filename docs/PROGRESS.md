@@ -393,3 +393,12 @@ Added the default Beginner experience alongside every existing professional modu
 - Updated `src/components/layout/app-shell.tsx` to display the 5-stage workflow bar (`Upload → Preview → Clean → Dashboard → Report`), map `/cleaned` cleanly under `Clean`, enable full-viewport workbook sizing on `/preview`, `/clean`, and `/cleaned`, and scaffold `/cleaned` and `/report`.
 - Verified `npx tsc --noEmit`, `npm run lint`, and `npm run build` (14 static page outputs across 13 App Router routes).
 
+
+## 2026-12-08 — Milestone 2: Dedicated Excel Upload Experience
+
+- Added OOXML `.xlsx` formula expression & missing cache extraction (`src/lib/parsing/xlsx-meta.ts`) mapped directly onto `Dataset` coordinates (`workbookFormulas`, `workbookFormulaCount`, `workbookMissingCacheCount`, `workbookTotalSheets`).
+- Updated `src/lib/parsing/file-import.ts` (`excelAccept = ".xlsx"`, `excelOnly: true` option) so `/upload` enforces `.xlsx` workbooks cleanly with descriptive non-fallback errors while preserving internal CSV parsers.
+- Updated `src/lib/storage/sample-project.ts` to construct a real multi-sheet `.xlsx` example workbook (`Sample_Retail_Workbook.xlsx`) locally for `Try an example workbook`.
+- Updated `src/features/upload/upload-view.tsx` (`Upload your Excel workbook` with `Choose workbook`, `Try an example workbook`, `Resume saved work`, immediate auto-inspection, ambiguity-only review, and automatic navigation to `/preview`).
+- Verified `npx tsc --noEmit`, `npm run lint`, and `npm run build`.
+

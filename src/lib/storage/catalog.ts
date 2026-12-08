@@ -46,6 +46,10 @@ export interface Dataset {
   workbookTableName?: string;
   workbookTableRole?: import("@/lib/parsing/workbook-structure").DetectedRegionRole;
   workbookSummaryNote?: string;
+  workbookFormulas?: Record<string, string>;
+  workbookFormulaCount?: number;
+  workbookMissingCacheCount?: number;
+  workbookTotalSheets?: number;
   workbookImportOptions?: {
     headerRow?: number;
     startRow?: number;

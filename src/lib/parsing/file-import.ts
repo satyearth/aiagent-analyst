@@ -7,7 +7,9 @@ import {
   type DetectedRegion,
   type DetectedRegionRole,
 } from "@/lib/parsing/workbook-structure";
+import { extractXlsxFormulaMeta, type SheetFormulaMeta } from "@/lib/parsing/xlsx-meta";
 
+export const excelAccept = ".xlsx";
 export const beginnerAccept = ".xlsx,.csv";
 
 export interface UploadTable {
@@ -41,6 +43,10 @@ export interface UploadTable {
   ambiguous?: boolean;
   ambiguityReason?: string;
   defaultSelected: boolean;
+  formulas?: Record<string, string>;
+  formulaCount?: number;
+  missingCacheCount?: number;
+  totalSheets?: number;
 }
 
 const cellText = (v: unknown) => {
@@ -141,6 +147,10 @@ export async function inspectUploadTable(item: UploadTable, manualHeader?: numbe
       workbookTableName: shortTable,
       workbookTableRole: item.tableRole,
       workbookSummaryNote: item.summaryNote,
+      workbookFormulas: item.formulas,
+      workbookFormulaCount: item.formulaCount,
+      workbookMissingCacheCount: item.missingCacheCount,
+      workbookTotalSheets: item.totalSheets,
       workbookImportOptions: options ? {
         headerRow: options.headerRow,
         startRow: options.startRow,
@@ -180,6 +190,40 @@ export async function inspectUploadTable(item: UploadTable, manualHeader?: numbe
   }
 }
 
+function mapRegionFormulas(
+  meta: SheetFormulaMeta | undefined,
+  region: DetectedRegion,
+): { formulas?: Record<string, string>; formulaCount: number; missingCacheCount: number } {
+  if (!meta || meta.formulaCount === 0) {
+    return { formulaCount: 0, missingCacheCount: 0 };
+  }
+  const excluded = new Set(region.excludedRows);
+  const excelRowToDataIdx = new Map<number, number>();
+  let dataIdx = 0;
+  for (let r = region.dataStartRow; r <= region.dataEndRow; r++) {
+    if (excluded.has(r)) continue;
+    excelRowToDataIdx.set(r, dataIdx++);
+  }
+  const mapped: Record<string, string> = {};
+  let regionFormulaCount = 0;
+  for (const [key, expr] of Object.entries(meta.formulas)) {
+    const [rStr, cStr] = key.split(":");
+    const r = Number(rStr);
+    const c = Number(cStr);
+    if (c < region.colStart || c > region.colEnd) continue;
+    const mappedRow = excelRowToDataIdx.get(r);
+    if (mappedRow !== undefined) {
+      mapped[`${mappedRow}:${c - region.colStart}`] = expr;
+      regionFormulaCount++;
+    }
+  }
+  return {
+    formulas: Object.keys(mapped).length ? mapped : undefined,
+    formulaCount: regionFormulaCount || meta.formulaCount,
+    missingCacheCount: meta.missingCacheCount,
+  };
+}
+
 function buildRegionItem(
   file: File,
   key: string,
@@ -189,6 +233,8 @@ function buildRegionItem(
   totalUsable: number,
   ambiguous: boolean,
   ambiguityReason?: string,
+  formulaMeta?: SheetFormulaMeta,
+  totalSheets?: number,
 ): UploadTable {
   const shortTable = totalUsable > 1 && region.role !== "primary"
     ? `${sheet?.sheet ?? file.name} · ${region.role === "exercise" ? "Helper / exercise" : region.role === "note" ? "Notes" : region.range}`
@@ -237,16 +283,19 @@ function buildRegionItem(
     ambiguous,
     ambiguityReason,
     defaultSelected: region.selected,
+    ...mapRegionFormulas(formulaMeta, region),
+    totalSheets,
   };
 }
 
 export async function inspectUploads(
   files: File[],
-  options?: { signal?: AbortSignal; onProgress?: (message: string) => void },
+  options?: { signal?: AbortSignal; onProgress?: (message: string) => void; excelOnly?: boolean },
 ): Promise<UploadTable[]> {
   const tables: UploadTable[] = [];
   const signal = options?.signal;
   const report = options?.onProgress;
+  const excelOnly = options?.excelOnly ?? false;
 
   for (const file of files) {
     signal?.throwIfAborted();
@@ -276,7 +325,24 @@ export async function inspectUploads(
         blanks: 0,
         blankColumns: 0,
         duplicateHeaders: 0,
-        error: "Legacy .xls files are not supported directly. Save as Excel (.xlsx) or CSV (.csv) and upload again.",
+        error: "Legacy .xls workbooks are not supported directly. Save as Microsoft Excel (.xlsx) and upload again.",
+        defaultSelected: false,
+      });
+      continue;
+    }
+
+    if (excelOnly && ext !== "xlsx") {
+      tables.push({
+        key: `${file.name}:unsupported`,
+        title: file.name,
+        file,
+        sheetIndex: 0,
+        blanks: 0,
+        blankColumns: 0,
+        duplicateHeaders: 0,
+        error: ext === "csv"
+          ? "CSV upload is coming soon in Choose Data Source. Upload a Microsoft Excel (.xlsx) workbook here."
+          : `Unsupported file format (.${ext || "unknown"}). Please upload a Microsoft Excel (.xlsx) workbook.`,
         defaultSelected: false,
       });
       continue;
@@ -300,8 +366,12 @@ export async function inspectUploads(
     if (ext === "xlsx") {
       report?.(`Reading "${file.name}"…`);
       let sheets: WorkbookSheet[];
+      let formulaMap: Map<string, SheetFormulaMeta> = new Map();
       try {
-        sheets = await workbook(file);
+        [sheets, formulaMap] = await Promise.all([
+          workbook(file),
+          extractXlsxFormulaMeta(file).catch(() => new Map<string, SheetFormulaMeta>()),
+        ]);
       } catch {
         tables.push({
           key: `${file.name}:error`,
@@ -359,6 +429,8 @@ export async function inspectUploads(
             ordered.length,
             structure.ambiguous,
             structure.ambiguityReason,
+            formulaMap.get(sheet.sheet),
+            sheets.length,
           );
           tables.push(await inspectUploadTable(baseItem));
         }

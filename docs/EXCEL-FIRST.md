@@ -125,7 +125,7 @@ Legacy `/workspace` redirects to `/upload` so existing bookmarks recover cleanly
 ## 5. Intelligent Excel Analysis Milestones (v2 Experience)
 
 - [x] **Milestone 1 — Data-Source Selection & 5-Stage Shell**: Preserved approved homepage (`/`), routed primary CTAs to `/sources` (`Choose your data source` with Excel active & CSV/Google Sheets/ODS/Databases clearly marked Coming Soon), updated `AppShell` stage bar to `Upload → Preview → Clean → Dashboard → Report`, and added `/cleaned` and `/report` routes.
-- [ ] **Milestone 2 — Dedicated Excel Upload Experience** (`/upload`): Strictly `.xlsx` acceptance (`Drag & drop`, `Choose workbook`, `Try an example workbook`, `Resume saved work`), auto-resolve reliable decisions, ask only on ambiguity, auto-open Original Workbook (`/preview`).
+- [x] **Milestone 2 — Dedicated Excel Upload Experience** (`/upload`): Strictly `.xlsx` acceptance (`Drag & drop`, `Choose workbook`, `Try an example workbook`, `Resume saved work`), auto-resolve reliable decisions, ask only on ambiguity, auto-open Original Workbook (`/preview`).
 - [ ] **Milestone 3 — Full-Screen Original Workbook** (`/preview`): Full-viewport spreadsheet workspace with bottom worksheet tab strip, formula/value bar, cell/range selection, compact toolbar, primary `Clean workbook` CTA.
 - [ ] **Milestone 4 — Integrated Smart Cleaning** (`/clean`): In-workbook scanning across all selected sheets, cell highlights, tab badges, clickable references, collapsible panel, `Review & Apply Fixes`.
 - [ ] **Milestone 5 — Optional Browser-Local AI**: Consent-gated `"Enable enhanced local intelligence"` via `@mlc-ai/web-llm` in Web Worker with structured schema validation and deterministic fallback.

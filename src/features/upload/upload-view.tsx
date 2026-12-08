@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { beginnerAccept, inspectUploads, inspectUploadTable, type UploadTable } from "@/lib/parsing/file-import";
+import { excelAccept, inspectUploads, inspectUploadTable, type UploadTable } from "@/lib/parsing/file-import";
 import { discard } from "@/lib/database/engine";
 import {
   readBeginnerUpload,
@@ -38,6 +38,7 @@ function SheetPreviewCard({ item, checked, toggle, update, disabled }: {
   const metaParts = [
     item.data ? `${item.data.rowCount.toLocaleString()} rows · ${item.data.columns.length} columns` : item.error,
     item.range ? `Range ${item.range}` : "",
+    item.formulaCount ? `${item.formulaCount} formula${item.formulaCount === 1 ? "" : "s"}` : "",
   ].filter(Boolean).join(" · ");
 
   return (
@@ -50,6 +51,11 @@ function SheetPreviewCard({ item, checked, toggle, update, disabled }: {
         <span className="ws-badge">{roleBadge(item)}</span>
       </div>
       {item.summaryNote && <p className="bn-soft">{item.summaryNote}</p>}
+      {Boolean(item.missingCacheCount) && (
+        <p className="bn-soft">
+          Note: {item.missingCacheCount} formula cell{item.missingCacheCount === 1 ? "" : "s"} had no saved cached result in Excel.
+        </p>
+      )}
       {(item.preview || (item.sheet && item.sheet.data.some(row => row.length))) && (
         <details open={Boolean(item.ambiguous && item.data)}>
           <summary>Preview rows and header row</summary>
@@ -115,7 +121,29 @@ export function UploadView() {
     inspectorAbort.current?.abort();
     inspectorAbort.current = null;
     setBusy("");
-    setError("Upload inspection cancelled.");
+    setError("Workbook inspection cancelled.");
+  }
+
+  async function commitSelectedTables(allItems: UploadTable[], keysToSave: string[]) {
+    const tables = allItems.filter(item => item.data && keysToSave.includes(item.key));
+    if (!tables.length) return;
+    setBusy("Opening Original Workbook…");
+    const prepared = tables.map(item => ({
+      dataset: {
+        ...item.data!,
+        retailDemo: false,
+        beginnerGoal: "complete" as const,
+        beginnerImportKey: item.key,
+      } satisfies Dataset,
+      file: item.file,
+    }));
+
+    const title = tables[0].file.name;
+    await saveUpload(title, prepared);
+    for (const item of prepared) temporary.current.delete(item.dataset.id);
+    draft.current = { files: [], headers: {}, excluded: [], included: [], goal: "complete", stage: "upload" };
+    if (!mounted.current) return;
+    router.push("/preview");
   }
 
   async function runInspection(files: File[], resume = false) {
@@ -124,7 +152,7 @@ export function UploadView() {
     inspectorAbort.current?.abort();
     const controller = new AbortController();
     inspectorAbort.current = controller;
-    setBusy("Reading your spreadsheet locally…");
+    setBusy("Inspecting Excel workbook locally…");
     const createdIds: string[] = [];
 
     try {
@@ -141,6 +169,7 @@ export function UploadView() {
       for (const entry of entries) {
         controller.signal.throwIfAborted();
         const parsed = await inspectUploads([entry.file], {
+          excelOnly: true,
           signal: controller.signal,
           onProgress: msg => { if (mounted.current) setBusy(msg); },
         });
@@ -202,13 +231,20 @@ export function UploadView() {
         if (item.defaultSelected || includedSet.has(item.key)) return [item.key];
         return [];
       });
+
+      const needsDisambiguation = next.some(i => i.ambiguous);
+      if (!resume && !needsDisambiguation && autoKeys.length > 0) {
+        await commitSelectedTables(next, autoKeys);
+        return;
+      }
+
       setSelected(autoKeys);
       setStep("select");
     } catch (failure) {
       for (const id of createdIds) void discard(id).catch(() => {});
       if (!mounted.current) return;
       if (failure instanceof Error && failure.name === "AbortError") {
-        setError("Upload inspection cancelled.");
+        setError("Workbook inspection cancelled.");
       } else {
         setError(errorText(failure));
       }
@@ -255,13 +291,13 @@ export function UploadView() {
   }
 
   async function handleSample() {
-    setBusy("Loading sample spreadsheet…");
+    setBusy("Preparing example Excel workbook…");
     setError("");
     try {
       const { launchGuidedSampleProject } = await import("@/lib/storage/sample-project");
       await launchGuidedSampleProject();
       await refreshAll();
-      router.push("/clean");
+      router.push("/preview");
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -269,28 +305,11 @@ export function UploadView() {
     }
   }
 
-  async function handleProceedToClean() {
-    const tables = items.filter(item => item.data && selected.includes(item.key));
-    if (!tables.length || busy) return;
+  async function handleOpenOriginalWorkbook() {
+    if (!selected.length || busy) return;
     setError("");
-    setBusy("Saving selected tables locally…");
     try {
-      const prepared = tables.map(item => ({
-        dataset: {
-          ...item.data!,
-          retailDemo: false,
-          beginnerGoal: "complete" as const,
-          beginnerImportKey: item.key,
-        } satisfies Dataset,
-        file: item.file,
-      }));
-
-      const title = tables[0].file.name;
-      await saveUpload(title, prepared);
-      for (const item of prepared) temporary.current.delete(item.dataset.id);
-      draft.current = { files: [], headers: {}, excluded: [], included: [], goal: "complete", stage: "upload" };
-      if (!mounted.current) return;
-      router.push("/clean");
+      await commitSelectedTables(items, selected);
     } catch (failure) {
       if (mounted.current) setError(errorText(failure));
     } finally {
@@ -330,18 +349,20 @@ export function UploadView() {
     return (
       <div className="bn-page">
         <PageHeader
-          title="Upload an Excel or CSV file"
-          description="Drop a workbook (.xlsx) or CSV (.csv) spreadsheet to inspect sheets, clean issues, and build a dashboard locally."
-        />
+          title="Upload your Excel workbook"
+          description="Drop a Microsoft Excel (.xlsx) workbook to automatically inspect worksheets, headers, formulas, and table structure locally."
+        >
+          <Link href="/sources" className="ws-tool">All data sources</Link>
+        </PageHeader>
 
         {hasDraft && (
           <section className="bn-panel bn-line">
             <div>
               <h2>Unfinished upload ready</h2>
-              <p className="bn-soft">Resume inspecting your previously uploaded spreadsheet or start with a new file.</p>
+              <p className="bn-soft">Resume inspecting your previously selected workbook or upload a new file.</p>
             </div>
             <div className="bn-actions">
-              <button className="ws-primary" disabled={Boolean(busy)} onClick={() => void runInspection([], true)}>Resume upload</button>
+              <button className="ws-primary" disabled={Boolean(busy)} onClick={() => void runInspection([], true)}>Resume saved work</button>
               <button className="ws-tool" disabled={Boolean(busy)} onClick={resetAll}>Discard draft</button>
             </div>
           </section>
@@ -351,14 +372,14 @@ export function UploadView() {
           <section className="bn-panel bn-line">
             <div>
               <h2>
-                {active.retailDemo ? "Resume sample data: " : "Resume recent work: "}
+                {active.retailDemo ? "Resume example workbook: " : "Resume saved work: "}
                 {active.workbookName ?? shortDatasetLabel(active)}
               </h2>
-              <p className="bn-soft">{active.rowCount.toLocaleString()} rows · {active.columns.length} columns saved in your browser.</p>
+              <p className="bn-soft">{active.rowCount.toLocaleString()} rows · {active.columns.length} columns stored locally in your browser.</p>
             </div>
             <div className="bn-actions">
-              <Link className="ws-tool" href="/clean">Continue to Clean</Link>
-              <Link className="ws-tool" href="/preview">Cleaned Data</Link>
+              <Link className="ws-tool" href="/preview">Original Workbook</Link>
+              <Link className="ws-tool" href="/clean">Smart Cleaning</Link>
               <Link className="ws-tool" href="/dashboard">Dashboard</Link>
             </div>
           </section>
@@ -368,27 +389,26 @@ export function UploadView() {
           <section
             className="bn-upload"
             data-dragged={dragged}
-            aria-label="Excel or CSV upload"
+            aria-label="Excel workbook upload"
             onDragOver={event => { event.preventDefault(); if (!busy) setDragged(true); }}
             onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragged(false); }}
             onDrop={event => { event.preventDefault(); setDragged(false); void runInspection(Array.from(event.dataTransfer.files)); }}
           >
-            <div className="bn-upload-icon"><Glyph name="upload" /></div>
-            <h2>Drop your Excel or CSV file here</h2>
-            <p className="bn-soft">Supports .xlsx workbooks and .csv files. Processing stays 100% inside your browser.</p>
+            <div className="bn-upload-icon"><Glyph name="spreadsheet" /></div>
+            <h2>Drop your Excel workbook here</h2>
+            <p className="bn-soft">Supports .xlsx workbooks. Worksheets, headers, formulas, lookup tables, and relationships are analyzed in your browser.</p>
             <input
               ref={input}
               className="sr-only"
               tabIndex={-1}
-              aria-label="Choose Excel or CSV files"
+              aria-label="Choose Excel workbook"
               type="file"
-              multiple
-              accept={beginnerAccept}
+              accept={excelAccept}
               onChange={event => { void runInspection(Array.from(event.target.files ?? [])); event.target.value = ""; }}
             />
             <div className="bn-actions">
-              <button className="ws-primary" disabled={Boolean(busy) || loadingDraft} onClick={() => input.current?.click()}>Choose file</button>
-              <button className="ws-tool" disabled={Boolean(busy)} onClick={() => void handleSample()}>Try sample data</button>
+              <button className="ws-primary" disabled={Boolean(busy) || loadingDraft} onClick={() => input.current?.click()}>Choose workbook</button>
+              <button className="ws-tool" disabled={Boolean(busy)} onClick={() => void handleSample()}>Try an example workbook</button>
             </div>
           </section>
         )}
@@ -407,12 +427,12 @@ export function UploadView() {
   return (
     <div className="bn-page">
       <PageHeader
-        title="Review sheets before cleaning"
+        title="Confirm detected tables"
         description={selectedTables.length
           ? `${selectedTables.length} ${selectedTables.length === 1 ? "table" : "tables"} selected · ${totalSelectedRecords.toLocaleString()} total rows.`
-          : "Select at least one table to continue."}
+          : "Select at least one table to open the workbook."}
       >
-        <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={resetAll}>Choose another file</button>
+        <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={resetAll}>Choose another workbook</button>
       </PageHeader>
 
       {busy && (
@@ -433,7 +453,7 @@ export function UploadView() {
                 <h2 id="bn-upload-review">{group.fileName}</h2>
                 <p className="bn-soft">
                   {anyAmbiguous
-                    ? "Multiple blocks were detected on a worksheet. Confirm which tables belong in your cleanup."
+                    ? "Multiple blocks were detected on a worksheet. Confirm which tables belong in your analysis."
                     : "Data tables are selected automatically. Notes, summary footers, and helper blocks stay separate."}
                 </p>
               </div>
@@ -481,8 +501,8 @@ export function UploadView() {
 
       {selected.length > 0 && (
         <div className="bn-actions">
-          <button className="ws-primary" disabled={Boolean(busy)} onClick={() => void handleProceedToClean()}>
-            Continue to clean
+          <button className="ws-primary" disabled={Boolean(busy)} onClick={() => void handleOpenOriginalWorkbook()}>
+            Open Original Workbook
           </button>
         </div>
       )}
