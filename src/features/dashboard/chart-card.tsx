@@ -10,6 +10,7 @@ export function safeName(name: string) {
 
 export function DashboardChartCard({
   chart,
+  featured = false,
   style,
   canMoveLeft,
   canMoveRight,
@@ -21,6 +22,7 @@ export function DashboardChartCard({
   busy,
 }: {
   chart: WorkbookChartCard;
+  featured?: boolean;
   style: { kind: string; color: string };
   canMoveLeft: boolean;
   canMoveRight: boolean;
@@ -45,11 +47,14 @@ export function DashboardChartCard({
       : [["histogram", "Distribution"]];
 
   return (
-    <section className="bn-panel bn-stack">
+    <section className={featured ? "bn-panel bn-stack db-card-featured" : "bn-panel bn-stack"}>
       <div className="bn-line">
         <div>
           <h2>{chart.title}</h2>
-          <p className="bn-soft">{chart.note}</p>
+          <p className="bn-soft">
+            {chart.note}
+            {chart.sourceTable && ` · ${chart.sourceTable} (${chart.sourceVersion ?? "Original"})`}
+          </p>
         </div>
         <div className="ss-toolbar-group">
           {canMoveLeft && (
@@ -70,7 +75,7 @@ export function DashboardChartCard({
         integerTicks={chart.mapping.aggregation === "count"}
         smoothLines={false}
       />
-      {chart.finding && <p>{chart.finding}</p>}
+      {chart.finding && <p className="db-card-finding">{chart.finding}</p>}
 
       <details>
         <summary>Customize style &amp; inspect values</summary>

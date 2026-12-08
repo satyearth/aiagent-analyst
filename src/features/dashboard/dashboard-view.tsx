@@ -6,23 +6,28 @@ import type { Dataset } from "@/lib/storage/catalog";
 import { editDataset, original } from "@/lib/storage/catalog";
 import { download } from "@/lib/exports/download";
 import { page } from "@/lib/database/engine";
+import { emptyModel, validateModel } from "@/lib/analytics/modeling";
 import {
   activeProjectTables,
-  buildWorkbookReport,
   computeWorkbookAnalysis,
+  proposeWorkbookImprovements,
+  type ConnectionProposal,
   type DashboardFilters,
   type WorkbookChartCard,
 } from "@/lib/analytics/workbook-analytics";
 import { PendingState } from "@/components/ui/page-header";
 import { WorkbookTabs, shortDatasetLabel } from "@/components/ui/workbook-tabs";
 import { errorText } from "@/hooks/use-async-resource";
-import { Chart } from "@/components/ui/chart";
+import { Chart, ResultTable } from "@/components/ui/chart";
 import { useDatasets } from "@/providers/dataset-provider";
 import { Glyph } from "@/components/ui/glyph";
+import { LocalIntelligenceControl } from "@/components/ui/local-ai-toggle";
+import { requestGroundedReportSummary, useLocalAiState } from "@/lib/intelligence/local-ai";
 import { DashboardChartCard, safeName } from "./chart-card";
 
 export function DashboardView({ data }: { data: Dataset }) {
-  const { datasets, project, refreshAll } = useDatasets();
+  const { datasets, project, updateProject, refreshAll } = useDatasets();
+  const aiState = useLocalAiState();
 
   const savedConfig = data.beginnerDashboard;
   const [filters, setFilters] = useState<DashboardFilters>(() => savedConfig?.filters ?? {});
@@ -33,6 +38,8 @@ export function DashboardView({ data }: { data: Dataset }) {
   );
 
   const [analysis, setAnalysis] = useState<Awaited<ReturnType<typeof computeWorkbookAnalysis>>>();
+  const [pendingLinks, setPendingLinks] = useState<ConnectionProposal[]>([]);
+  const [aiNote, setAiNote] = useState<{ summary: string; modelId?: string }>();
   const [loadError, setLoadError] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
   const [busy, setBusy] = useState("");
@@ -72,6 +79,41 @@ export function DashboardView({ data }: { data: Dataset }) {
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.id, tablesSignature, relKey, filters.dateFrom, filters.dateTo, filters.categoryValue, reloadTick]);
+
+  // Surface safe optional multi-sheet connections when relevant and unconfirmed
+  useEffect(() => {
+    let live = true;
+    if (activeTables.length < 2) {
+      queueMicrotask(() => { if (live) setPendingLinks([]); });
+      return;
+    }
+    void proposeWorkbookImprovements(activeTables, project?.model?.relationships ?? [])
+      .then(res => {
+        if (!live) return;
+        setPendingLinks(res.connections.filter(c => c.safe && !c.alreadySaved));
+      })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [activeTables, project?.model?.relationships]);
+
+  // Optional grounded narrative when Local AI is already loaded by explicit consent
+  useEffect(() => {
+    let live = true;
+    if (aiState.status !== "ready" || !analysis?.insights.length) {
+      queueMicrotask(() => { if (live) setAiNote(undefined); });
+      return;
+    }
+    const facts = [
+      ...analysis.kpis.map(k => `${k.title}: ${k.value} (${k.note})`),
+      ...analysis.insights,
+    ];
+    void requestGroundedReportSummary(facts, analysis.insights[0] ?? "").then(res => {
+      if (live && res.source === "local-model") {
+        setAiNote({ summary: res.summary, modelId: res.modelId });
+      }
+    });
+    return () => { live = false; };
+  }, [aiState.status, analysis]);
 
   useEffect(() => {
     const dlg = modalRef.current;
@@ -123,6 +165,42 @@ export function DashboardView({ data }: { data: Dataset }) {
     void persistDashboard({ filters: {}, hiddenCharts: [], chartOrder: [], chartStyles: {} });
   }
 
+  async function confirmConnection(link: ConnectionProposal) {
+    if (busy) return;
+    setBusy(`Connecting ${shortDatasetLabel(link.left)} ↔ ${shortDatasetLabel(link.right)}…`);
+    setActionError("");
+    try {
+      await updateProject(current => {
+        const base = current.model ?? emptyModel;
+        const nextModel = {
+          ...base,
+          relationships: [
+            ...base.relationships,
+            {
+              id: crypto.randomUUID(),
+              fromDatasetId: link.left.id,
+              fromColumns: [link.leftColumn],
+              toDatasetId: link.right.id,
+              toColumns: [link.rightColumn],
+              cardinality: link.cardinality,
+              direction: "single" as const,
+              active: true,
+            },
+          ],
+        };
+        const errs = validateModel(nextModel, activeTables);
+        if (errs.length) throw new Error(errs.join(" "));
+        return { model: nextModel };
+      });
+      await refreshAll();
+      setNotice(`Connected ${shortDatasetLabel(link.left)} ↔ ${shortDatasetLabel(link.right)}. Dashboard recalculated.`);
+    } catch (err) {
+      setActionError(errorText(err));
+    } finally {
+      setBusy("");
+    }
+  }
+
   const orderedCharts = useMemo(() => {
     const raw = analysis?.charts ?? [];
     if (!chartOrder.length) return raw;
@@ -165,14 +243,6 @@ export function DashboardView({ data }: { data: Dataset }) {
     }
   }
 
-  async function downloadPdf() {
-    if (!analysis) return "";
-    const report = buildWorkbookReport(analysis.primary, analysis);
-    const { exportReportPdf } = await import("@/lib/exports/pdf");
-    download(await exportReportPdf(analysis.primary, report), `${safeName(bookLabel)}-dashboard.pdf`);
-    return "Dashboard PDF downloaded.";
-  }
-
   async function downloadExcel() {
     const multi = activeTables.length > 1 && Boolean(data.workbookName);
     if (multi) {
@@ -209,8 +279,8 @@ export function DashboardView({ data }: { data: Dataset }) {
 
   async function downloadOriginalFile() {
     const blob = await original(data);
-    download(blob, data.workbookName ?? `${safeName(bookLabel)}-original.${data.format || "csv"}`);
-    return "Original file downloaded.";
+    download(blob, data.workbookName ?? `${safeName(bookLabel)}-original.${data.format || "xlsx"}`);
+    return "Original workbook downloaded.";
   }
 
   async function downloadChartPng(chart: WorkbookChartCard) {
@@ -254,18 +324,21 @@ export function DashboardView({ data }: { data: Dataset }) {
   const matchesActive = Boolean(
     analysis
     && (analysis.primary.id === data.id || analysis.tables.some(t => t.id === data.id))
-    && analysis.tables.map(t => `${t.id}:${t.storageKey ?? ""}:${t.rowCount}:${t.step?.at ?? 0}`).join("|") === tablesSignature,
+    && analysis.tables.map(t => `${t.id}:${t.storageKey ?? ""}:${t.rowCount}:${t.step?.at ?? 0}`).join("|")
+      === tablesSignature,
   );
   if (!analysis || !matchesActive) {
     return (
       <div className="bn-page">
-        <PendingState error={loadError} retry={() => { setLoadError(""); setReloadTick(t => t + 1); }} busy="Building your dashboard locally…" />
+        <PendingState error={loadError} retry={() => { setLoadError(""); setReloadTick(t => t + 1); }} busy="Computing verified KPIs and charts locally…" />
       </div>
     );
   }
 
   const fOpts = analysis.filterOptions;
   const hasFilters = Boolean(fOpts?.dateMin || fOpts?.categoryColumn);
+  const summaryChart = visibleCharts.find(c => c.mapping.kind === "bar" && c.result.rows.length > 0);
+  const leadTrendIdx = visibleCharts.findIndex(c => c.mapping.kind === "line");
 
   return (
     <div className="bn-page">
@@ -273,13 +346,14 @@ export function DashboardView({ data }: { data: Dataset }) {
         <div className="ss-head-title">
           <h1>{bookLabel}</h1>
           <p className="ss-head-meta">
-            {analysis.reportingPeriod ? `${analysis.reportingPeriod} · ` : ""}
-            {activeTables.length} {activeTables.length === 1 ? "table" : "tables"} · Computed in your browser
+            Scope: {shortDatasetLabel(analysis.primary)} ({analysis.primary.step?.label ?? "Original"} · {analysis.primary.rowCount.toLocaleString()} rows)
+            {analysis.reportingPeriod ? ` · ${analysis.reportingPeriod}` : ""}
+            {` · ${analysis.tables.length} active ${analysis.tables.length === 1 ? "table" : "tables"} · Computed in your browser`}
           </p>
         </div>
 
         <div className="ss-head-actions">
-          <Link className="ws-tool" href="/cleaned">Back to Cleaned Workbook</Link>
+          <Link className="ws-tool" href="/cleaned">Cleaned Workbook</Link>
           <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void runAction("Preparing Excel…", downloadExcel)}>
             Download Excel
           </button>
@@ -289,13 +363,30 @@ export function DashboardView({ data }: { data: Dataset }) {
           <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void runAction("Fetching original…", downloadOriginalFile)}>
             Original file
           </button>
-          <button type="button" className="ws-primary" disabled={Boolean(busy)} onClick={() => void runAction("Generating PDF…", downloadPdf)}>
-            Download PDF
-          </button>
+          <Link className="ws-primary" href="/report">
+            Prepare PDF Report
+          </Link>
         </div>
       </header>
 
       <WorkbookTabs data={data} />
+
+      {pendingLinks.length > 0 && (
+        <section className="db-connect-banner" aria-label="Suggested sheet connection">
+          <div>
+            <strong>Optional sheet connection detected:</strong>{" "}
+            <span>{pendingLinks[0].explanation}</span>
+          </div>
+          <button
+            type="button"
+            className="ws-tool"
+            disabled={Boolean(busy)}
+            onClick={() => void confirmConnection(pendingLinks[0])}
+          >
+            Connect {shortDatasetLabel(pendingLinks[0].left)} ↔ {shortDatasetLabel(pendingLinks[0].right)}
+          </button>
+        </section>
+      )}
 
       {hasFilters && (
         <section className="ss-toolbar" aria-label="Dashboard filters">
@@ -368,15 +459,20 @@ export function DashboardView({ data }: { data: Dataset }) {
       {notice && <p role="status" className="bn-message">{notice}</p>}
       {(actionError || loadError) && <p role="alert" className="bn-message">{actionError || loadError}</p>}
 
-      <section className="bn-metrics" aria-label="Key numbers">
-        {analysis.kpis.map(k => (
-          <div className="bn-metric" key={k.title}>
-            <span>{k.title}</span>
-            <strong>{k.value}</strong>
-            <small>{k.note}</small>
-          </div>
-        ))}
-      </section>
+      {analysis.kpis.length > 0 && (
+        <section className="bn-metrics db-kpis-strip" aria-label="Key numbers">
+          {analysis.kpis.map(k => (
+            <div className="bn-metric db-kpi-cell" key={k.title}>
+              <span className="db-kpi-label">{k.title}</span>
+              <strong className="db-kpi-val">{k.value}</strong>
+              <small>{k.note}</small>
+              {k.sourceTable && (
+                <em className="db-kpi-source">{k.sourceTable} · {k.sourceVersion ?? "Original"}</em>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
 
       {visibleCharts.length > 0 && (
         <div className="bn-plots">
@@ -384,6 +480,7 @@ export function DashboardView({ data }: { data: Dataset }) {
             <DashboardChartCard
               key={chart.title}
               chart={chart}
+              featured={idx === leadTrendIdx || (leadTrendIdx === -1 && idx === 0 && visibleCharts.length % 2 === 1)}
               style={chartStyles[chart.title] ?? { kind: chart.mapping.kind, color: "" }}
               canMoveLeft={idx > 0}
               canMoveRight={idx < visibleCharts.length - 1}
@@ -398,34 +495,88 @@ export function DashboardView({ data }: { data: Dataset }) {
         </div>
       )}
 
-      {(analysis.insights.length > 0 || analysis.limitations.length > 0 || analysis.definitions.length > 0) && (
-        <section className="bn-panel bn-stack" aria-label="Plain-language findings">
-          <h2>Key findings &amp; notes</h2>
-          {analysis.insights.length > 0 && (
-            <ul className="bn-bullets">
-              {analysis.insights.map(line => <li key={line}>{line}</li>)}
-            </ul>
-          )}
-          {analysis.limitations.length > 0 && (
-            <>
-              <h3>Data scope &amp; notes</h3>
-              <ul className="bn-bullets">
-                {analysis.limitations.map(line => <li key={line}>{line}</li>)}
-              </ul>
-            </>
-          )}
-          {analysis.definitions.length > 0 && (
-            <details>
-              <summary>How these numbers are calculated</summary>
-              <dl className="bn-defs">
-                {analysis.definitions.map(d => (
-                  <div key={d.term}><dt>{d.term}</dt><dd>{d.meaning}</dd></div>
-                ))}
-              </dl>
-            </details>
-          )}
+      <div className="db-summary-grid">
+        {summaryChart && (
+          <section className="bn-panel bn-stack" aria-label="Top breakdown summary table">
+            <div className="bn-line">
+              <div>
+                <h2>Summary table: {summaryChart.title}</h2>
+                <p className="bn-soft">
+                  Top entries computed directly from {summaryChart.sourceTable ?? shortDatasetLabel(analysis.primary)}
+                </p>
+              </div>
+            </div>
+            <div className="bn-preview">
+              <ResultTable
+                result={{
+                  columns: summaryChart.result.columns,
+                  rows: summaryChart.result.rows.slice(0, 8),
+                }}
+                nullLabel="—"
+              />
+            </div>
+          </section>
+        )}
+
+        <section className="bn-panel bn-stack" aria-label="Workbook tables and data scope">
+          <h2>Workbook tables &amp; sources</h2>
+          <div className="bn-preview">
+            <ResultTable
+              result={{
+                columns: ["Table", "Role", "Version", "Rows"],
+                rows: analysis.tableClassifications.map(tc => [
+                  tc.label,
+                  tc.role === "excluded_helper" ? "Excluded helper" : tc.role,
+                  tc.version,
+                  tc.dataset.rowCount.toLocaleString(),
+                ]),
+              }}
+              nullLabel="—"
+            />
+          </div>
         </section>
-      )}
+      </div>
+
+      <section className="bn-panel bn-stack" aria-label="Plain-language findings">
+        <div className="bn-line">
+          <h2>Key findings &amp; notes</h2>
+          <span className="ws-badge">
+            {aiNote ? `Enhanced by local AI (${aiNote.modelId ?? "WebLLM"})` : "Deterministic calculations"}
+          </span>
+        </div>
+
+        {aiNote && (
+          <p className="db-ai-summary">
+            <strong>Local AI overview:</strong> {aiNote.summary}
+          </p>
+        )}
+
+        {analysis.insights.length > 0 && (
+          <ul className="bn-bullets">
+            {analysis.insights.map(line => <li key={line}>{line}</li>)}
+          </ul>
+        )}
+        {analysis.limitations.length > 0 && (
+          <>
+            <h3>Data scope &amp; quality limitations</h3>
+            <ul className="bn-bullets">
+              {analysis.limitations.map(line => <li key={line}>{line}</li>)}
+            </ul>
+          </>
+        )}
+        {analysis.definitions.length > 0 && (
+          <details>
+            <summary>How these numbers are calculated</summary>
+            <dl className="bn-defs">
+              {analysis.definitions.map(d => (
+                <div key={d.term}><dt>{d.term}</dt><dd>{d.meaning}</dd></div>
+              ))}
+            </dl>
+          </details>
+        )}
+
+        <LocalIntelligenceControl compact />
+      </section>
 
       <dialog
         ref={modalRef}

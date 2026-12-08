@@ -440,3 +440,10 @@ Added the default Beginner experience alongside every existing professional modu
 - Removed redundant full-table `analyzeBeginner()` passes during multi-sheet business model computation to accelerate large-workbook dashboard generation.
 - Added unit tests (`tests/unit/workbook-analytics.test.mjs`) verifying duplicate suppression, helper exclusion, and lookup role detection.
 - Verified `npx tsc --noEmit`, `npm run lint`, `npm run build`, and `npm run test:unit`.
+
+
+## 2026-12-08 — Milestone 8: Intelligent Dashboard Showcase
+
+- Upgraded `src/features/dashboard/dashboard-view.tsx` and `src/features/dashboard/chart-card.tsx` with landing-preview-inspired visual hierarchy: data scope & version attribution on header, KPI strip, and chart cards; full-width featured trend chart; summary breakdown & workbook table classification tables; optional 1-click confirmed relationship connection banner; local AI summary badge when enabled; and `Prepare PDF Report` primary CTA routing to `/report`.
+- Added `.db-*` responsive styles in `src/styles/app.css`.
+- Verified `npx tsc --noEmit`, `npm run lint`, and `npm run build`.
