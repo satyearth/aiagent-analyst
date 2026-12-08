@@ -424,3 +424,11 @@ Added the default Beginner experience alongside every existing professional modu
 - Added `"Enable enhanced local intelligence"` control (`src/components/ui/local-ai-toggle.tsx`) to Smart Cleaning (`/clean`) and Settings (`/settings`) with one-time download disclosure and cache clearing.
 - Verified `npx tsc --noEmit`, `npm run lint`, `npm run build`, and `npm run test:unit` (including `tests/unit/intelligence.test.mjs`).
 
+
+
+## 2026-12-08 — Milestone 6: Cleaned Workbook & Version Comparison
+
+- Added multi-sheet cleaning summary strip (`wb-cleaned-bar`) and unresolved-issue check in `src/features/spreadsheet/spreadsheet-preview.tsx` so unmodified sheets show `Original (Unchanged)` and partially cleaned sheets display `Partially cleaned` with a quick review link back to `/clean`.
+- Upgraded `Download cleaned Excel` inside `WorkbookWorkspace` (`mode="cleaned"`) to package multi-sheet `.xlsx` workbooks cleanly using `multiSheetWorkbookExport`.
+- Added strict `tablesSignature` invalidation in `src/features/dashboard/dashboard-view.tsx` so manual cell edits or cleaning versions immediately recompute dashboard KPIs and charts.
+- Verified `npx tsc --noEmit`, `npm run lint`, and `npm run build`.

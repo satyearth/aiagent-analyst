@@ -1743,3 +1743,29 @@ a.app-stage-link:hover {
   margin: 0;
   padding-inline-start: 16px;
 }
+
+.wb-state-partial {
+  border-color: color-mix(in srgb, var(--warning) 40%, var(--line));
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.wb-cleaned-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 16px;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.wb-cleaned-fix-link {
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+}
+.wb-cleaned-fix-link:hover {
+  text-decoration: underline;
+}

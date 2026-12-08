@@ -41,6 +41,11 @@ export function DashboardView({ data }: { data: Dataset }) {
   const [fullscreenChart, setFullscreenChart] = useState<WorkbookChartCard>();
   const modalRef = useRef<HTMLDialogElement>(null);
 
+  const activeTables = useMemo(() => activeProjectTables(data, datasets), [data, datasets]);
+  const tablesSignature = useMemo(
+    () => activeTables.map(t => `${t.id}:${t.storageKey ?? ""}:${t.rowCount}:${t.step?.at ?? 0}`).join("|"),
+    [activeTables],
+  );
   const relKey = useMemo(
     () => (project?.model?.relationships ?? []).map(r => `${r.id}:${r.active}`).join(","),
     [project?.model?.relationships],
@@ -66,7 +71,7 @@ export function DashboardView({ data }: { data: Dataset }) {
     );
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data.id, data.rowCount, datasets.length, relKey, filters.dateFrom, filters.dateTo, filters.categoryValue, reloadTick]);
+  }, [data.id, tablesSignature, relKey, filters.dateFrom, filters.dateTo, filters.categoryValue, reloadTick]);
 
   useEffect(() => {
     const dlg = modalRef.current;
@@ -139,7 +144,6 @@ export function DashboardView({ data }: { data: Dataset }) {
     void persistDashboard({ filters, hiddenCharts, chartOrder: fullOrder, chartStyles });
   }
 
-  const activeTables = useMemo(() => activeProjectTables(data, datasets), [data, datasets]);
   const bookLabel = (data.workbookName ?? shortDatasetLabel(data)).replace(/\.[^.]+$/, "");
   const isCustomized =
     Boolean(filters.dateFrom || filters.dateTo || filters.categoryValue)
@@ -248,7 +252,9 @@ export function DashboardView({ data }: { data: Dataset }) {
   }
 
   const matchesActive = Boolean(
-    analysis && (analysis.primary.id === data.id || analysis.tables.some(t => t.id === data.id)),
+    analysis
+    && (analysis.primary.id === data.id || analysis.tables.some(t => t.id === data.id))
+    && analysis.tables.map(t => `${t.id}:${t.storageKey ?? ""}:${t.rowCount}:${t.step?.at ?? 0}`).join("|") === tablesSignature,
   );
   if (!analysis || !matchesActive) {
     return (
@@ -273,7 +279,7 @@ export function DashboardView({ data }: { data: Dataset }) {
         </div>
 
         <div className="ss-head-actions">
-          <Link className="ws-tool" href="/preview">Back to Cleaned Data</Link>
+          <Link className="ws-tool" href="/cleaned">Back to Cleaned Workbook</Link>
           <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void runAction("Preparing Excel…", downloadExcel)}>
             Download Excel
           </button>

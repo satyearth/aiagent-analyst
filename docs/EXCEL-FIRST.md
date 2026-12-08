@@ -129,7 +129,7 @@ Legacy `/workspace` redirects to `/upload` so existing bookmarks recover cleanly
 - [x] **Milestone 3 — Full-Screen Original Workbook** (`/preview`): Full-viewport spreadsheet workspace with bottom worksheet tab strip, formula/value bar, cell/range selection, compact toolbar, primary `Clean workbook` CTA.
 - [x] **Milestone 4 — Integrated Smart Cleaning** (`/clean`): In-workbook scanning across all selected sheets, cell highlights, tab badges, clickable references, collapsible panel, `Review & Apply Fixes`.
 - [x] **Milestone 5 — Optional Browser-Local AI**: Consent-gated `"Enable enhanced local intelligence"` via `@mlc-ai/web-llm` in Web Worker with structured schema validation and deterministic fallback.
-- [ ] **Milestone 6 — Cleaned Workbook & Comparison** (`/cleaned`): Original/Cleaned toggle, changed-cell highlights, removed-row & corrected-cell counts, manual edits + cache invalidation, `Generate Dashboard`.
+- [x] **Milestone 6 — Cleaned Workbook & Comparison** (`/cleaned`): Original/Cleaned toggle, changed-cell highlights, removed-row & corrected-cell counts, manual edits + cache invalidation, `Generate Dashboard`.
 - [ ] **Milestone 7 — Validated Multi-Sheet Relationships**: Deduplicate raw vs derived sheets, validate keys & join multiplication before dashboard aggregation.
 - [ ] **Milestone 8 — Intelligent Dashboard Showcase** (`/dashboard`): Editorial hierarchy modeled after landing preview, scope & period metadata, rich KPI/trend/comparison/distribution charts, primary `Prepare PDF Report` CTA.
 - [ ] **Milestone 9 — Professional PDF Report** (`/report`): Complete paginated executive report preview with `Download PDF Report`, `Download cleaned Excel`, `Download original workbook`, and `Start new analysis`.

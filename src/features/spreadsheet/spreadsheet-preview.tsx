@@ -9,6 +9,8 @@ import { page, type AdvancedFilterRule } from "@/lib/database/engine";
 import { exportRows } from "@/lib/exports/export";
 import { commitDataEdits, compareDatasets, type ComparisonReport } from "@/lib/cleaning/preview-ops";
 import { columnLetters } from "@/lib/parsing/workbook-structure";
+import { checkQuality } from "@/lib/analytics/data-analysis";
+import { activeProjectTables } from "@/lib/analytics/workbook-analytics";
 import { WorkbookBottomTabs, shortDatasetLabel } from "@/components/ui/workbook-tabs";
 import { errorText } from "@/hooks/use-async-resource";
 import { useDatasets } from "@/providers/dataset-provider";
@@ -97,6 +99,7 @@ export function WorkbookWorkspace({
 
   const [loading, setLoading] = useState(true);
   const [reloadTick, setReloadTick] = useState(0);
+  const [unresolvedCount, setUnresolvedCount] = useState<number>();
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -164,6 +167,16 @@ export function WorkbookWorkspace({
     );
     return () => { live = false; };
   }, [shownDataset, search, sorting, offset, advFilter, hasCleanedVersion, isReadOnlyOriginal, mode, rawRoot, data, reloadTick]);
+
+  // Check remaining unresolved quality recommendations on active cleaned sheet cleanly
+  useEffect(() => {
+    if (mode !== "cleaned") return;
+    let live = true;
+    void checkQuality(data)
+      .then(res => { if (live) setUnresolvedCount(res.items.length + res.genericHeaders.length); })
+      .catch(() => { if (live) setUnresolvedCount(undefined); });
+    return () => { live = false; };
+  }, [mode, data]);
 
   // Reset pagination cleanly when active dataset or filters change
   useEffect(() => {
@@ -324,8 +337,30 @@ export function WorkbookWorkspace({
     setNotice("");
     const ac = new AbortController();
     try {
-      const blob = await exportRows(shownDataset, format, ac.signal, msg => setBusy(msg));
       const baseName = (data.workbookName ?? shortDatasetLabel(data)).replace(/\.[^.]+$/, "");
+      const activeSheets = activeProjectTables(data, datasets);
+      if (format === "xlsx" && mode === "cleaned" && activeSheets.length > 1 && data.workbookName) {
+        const totalCells = activeSheets.reduce((s, d) => s + d.rowCount * d.columns.length, 0);
+        if (totalCells <= 200000 && !activeSheets.some(d => d.rowCount > 1048575 || d.columns.length > 16384)) {
+          const { multiSheetWorkbookExport } = await import("@/lib/exports/xlsx");
+          const sheets = [];
+          for (const ds of activeSheets) {
+            const res = await page(ds, { search: "", filters: [], sorting: [], offset: 0, limit: ds.rowCount });
+            sheets.push({
+              name: shortDatasetLabel(ds),
+              columns: ds.columns.map(c => c.name),
+              types: ds.columns.map(c => c.type),
+              rows: res.rows,
+              freezeHeader: true,
+              autoFilter: true,
+            });
+          }
+          download(multiSheetWorkbookExport(sheets), `${baseName}-cleaned.xlsx`);
+          setNotice(`Downloaded ${baseName}-cleaned.xlsx (values & headers only).`);
+          return;
+        }
+      }
+      const blob = await exportRows(shownDataset, format, ac.signal, msg => setBusy(msg));
       const suffix = shownDataset.parentId && !viewOriginal ? "cleaned" : "original";
       download(blob, `${baseName}-${suffix}.${format}`);
       setNotice(`Downloaded ${baseName}-${suffix}.${format}.`);
@@ -411,16 +446,30 @@ export function WorkbookWorkspace({
   const totalWindows = Math.max(1, Math.ceil(totalCount / WINDOW_SIZE));
   const currentWindow = Math.floor(offset / WINDOW_SIZE) + 1;
 
+  const activeTables = useMemo(() => activeProjectTables(data, datasets), [data, datasets]);
+  const cleanedSheets = activeTables.filter(t => Boolean(t.parentId));
+  const unchangedSheets = activeTables.filter(t => !t.parentId);
+
   const workbookTitle = data.workbookName ?? shortDatasetLabel(data);
   const sheetTitle = shortDatasetLabel(shownDataset);
+  const isPartiallyCleaned = hasCleanedVersion && (unresolvedCount ?? 0) > 0;
+  const isFullyCleaned = hasCleanedVersion && unresolvedCount === 0;
   const isShowingCleaned = mode === "cleaned" && !viewOriginal && hasCleanedVersion;
   const stateLabel = mode === "original"
     ? "Original"
     : viewOriginal
-      ? "Original (Read-only)"
-      : hasCleanedVersion
-        ? "Cleaned"
-        : "Original";
+      ? "Viewing Original"
+      : !hasCleanedVersion
+        ? "Original (Unchanged)"
+        : isPartiallyCleaned
+          ? "Partially cleaned"
+          : isFullyCleaned
+            ? "Cleaned"
+            : "Cleaned (Reviewing)";
+
+  const stateBadgeClass = isShowingCleaned
+    ? (isPartiallyCleaned ? "wb-state-pill wb-state-partial" : "wb-state-pill wb-state-cleaned")
+    : "wb-state-pill";
 
   const removedRowCount = comparison ? Math.max(0, comparison.rawRows - comparison.currentRows) : 0;
   const correctedCellCount = versionChain.reduce((sum, v) => sum + (v.step?.affected ?? 0), 0);
@@ -432,7 +481,7 @@ export function WorkbookWorkspace({
           <div className="wb-title-row">
             <h1 className="wb-book-name" title={workbookTitle}>{workbookTitle}</h1>
             <span className="wb-sheet-pill">{sheetTitle}</span>
-            <span className={isShowingCleaned ? "wb-state-pill wb-state-cleaned" : "wb-state-pill"}>
+            <span className={stateBadgeClass}>
               {stateLabel}
             </span>
           </div>
@@ -624,6 +673,29 @@ export function WorkbookWorkspace({
           }}
         />
       </div>
+
+      {mode === "cleaned" && (
+        <div className="wb-cleaned-bar" role="region" aria-label="Cleaning summary">
+          <span>
+            {cleanedSheets.length > 0
+              ? `Cleaned: ${cleanedSheets.map(shortDatasetLabel).join(", ")}`
+              : "No sheets modified yet"}
+            {unchangedSheets.length > 0 && ` · Unchanged: ${unchangedSheets.map(shortDatasetLabel).join(", ")}`}
+          </span>
+          <span>
+            {correctedCellCount > 0 ? `${correctedCellCount.toLocaleString()} corrected` : "0 cells auto-corrected"}
+            {removedRowCount > 0 ? ` · ${removedRowCount.toLocaleString()} rows removed` : ""}
+            {unresolvedCount !== undefined && unresolvedCount > 0
+              ? ` · ${unresolvedCount} remaining ${unresolvedCount === 1 ? "issue" : "issues"}`
+              : unresolvedCount === 0
+                ? " · 0 unresolved issues"
+                : ""}
+          </span>
+          {Boolean(unresolvedCount) && (
+            <Link href="/clean" className="wb-cleaned-fix-link">Review remaining →</Link>
+          )}
+        </div>
+      )}
 
       {statusBanner}
       {(busy || notice || error) && (
