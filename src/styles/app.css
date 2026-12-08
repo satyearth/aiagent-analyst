@@ -1629,3 +1629,117 @@ a.app-stage-link:hover {
 .sc-panel-foot .ws-primary {
   flex: 1;
 }
+
+/* Optional Enhanced Local Intelligence */
+.ai-box {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.ai-box-compact {
+  padding: 8px 10px;
+}
+.ai-box-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ai-box-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.ai-box-title strong {
+  font-size: 0.84rem;
+  font-weight: 640;
+}
+.ai-box-sub {
+  font-size: 0.75rem;
+  color: var(--soft);
+  margin-top: 2px;
+}
+.ai-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--tint-blue);
+  color: var(--accent);
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.ai-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.ai-box-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ai-progress-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ai-progress-track {
+  flex: 1;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-alt);
+  overflow: hidden;
+}
+.ai-progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 160ms ease;
+}
+.ai-progress-pct {
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--soft);
+}
+.ai-consent {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.ai-facts {
+  margin: 0;
+  padding-inline-start: 16px;
+  display: grid;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: var(--soft);
+}
+.ai-device-note {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+.ai-consent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sc-ai-notes {
+  margin: 8px 14px 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--tint-blue);
+  font-size: 0.76rem;
+  display: grid;
+  gap: 4px;
+}
+.sc-ai-notes ul {
+  margin: 0;
+  padding-inline-start: 16px;
+}

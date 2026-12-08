@@ -6,6 +6,7 @@ import { download } from "@/lib/exports/download";
 import { useDatasets } from "@/providers/dataset-provider";
 import { saveTheme, useThemeChoice } from "@/lib/storage/theme";
 import { useWorkspaceDialog } from "@/components/ui/dialogs";
+import { LocalIntelligenceControl } from "@/components/ui/local-ai-toggle";
 
 async function readDiagnostics() {
   const [inventory, estimate] = await Promise.all([
@@ -153,6 +154,16 @@ export function SettingsView() {
               <input hidden aria-label="Restore backup file" ref={backupInput} type="file" accept=".zip,.cleanlytics.zip" onChange={e => void importBackup(e.target.files?.[0])} />
             </div>
           </div>
+        </section>
+
+        <section className="ws-settings-section">
+          <div className="ws-bar">
+            <div>
+              <h2 style={{ border: 0, padding: 0 }}>Enhanced local intelligence</h2>
+              <p className="ws-card-sub">Optional browser-local language model with explicit consent and removable cache.</p>
+            </div>
+          </div>
+          <LocalIntelligenceControl showClearCache />
         </section>
 
         <section className="ws-settings-section">

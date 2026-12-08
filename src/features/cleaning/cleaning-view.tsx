@@ -17,6 +17,8 @@ import { errorText } from "@/hooks/use-async-resource";
 import { useDatasets } from "@/providers/dataset-provider";
 import { ResultTable } from "@/components/ui/chart";
 import { useWorkspaceDialog } from "@/components/ui/dialogs";
+import { LocalIntelligenceControl } from "@/components/ui/local-ai-toggle";
+import { requestWorkbookIntelligence, useLocalAiState } from "@/lib/intelligence/local-ai";
 import {
   WorkbookWorkspace,
   type CellIssueHighlight,
@@ -180,7 +182,9 @@ export function CleaningView({ data }: { data: Dataset }) {
   const [busy, setBusy] = useState("");
   const [failure, setFailure] = useState("");
   const [savedNotice, setSavedNotice] = useState("");
+  const [aiCleaningNotes, setAiCleaningNotes] = useState<{ column: string; operation: string; reason: string }[]>([]);
   const seededSig = useRef("");
+  const aiState = useLocalAiState();
 
   const childVersion = useMemo(() => {
     if (redoTargetId) {
@@ -267,6 +271,28 @@ export function CleaningView({ data }: { data: Dataset }) {
       .catch(() => {});
     return () => { live = false; };
   }, [siblings, project?.model?.relationships]);
+
+  // Optionally enrich active sheet advice via local AI only when model is ready (never downloads unasked)
+  useEffect(() => {
+    let live = true;
+    const scan = scanMap[data.id];
+    if (aiState.status !== "ready" || !scan) {
+      queueMicrotask(() => { if (live) setAiCleaningNotes([]); });
+      return;
+    }
+    void requestWorkbookIntelligence({
+      workbookName: data.workbookName ?? shortDatasetLabel(data),
+      domain: data.beginnerDomain ?? "General",
+      columns: data.columns,
+      cleaningTitles: scan.items.map(i => i.title),
+      topInsights: [],
+    }).then(advice => {
+      if (live && advice.source === "local-model") {
+        setAiCleaningNotes(advice.cleaningRecommendations);
+      }
+    });
+    return () => { live = false; };
+  }, [aiState.status, data, scanMap]);
 
   // Complete jump focus once active sheet switches
   useEffect(() => {
@@ -529,6 +555,23 @@ export function CleaningView({ data }: { data: Dataset }) {
       {failure && <p role="alert" className="bn-message">{failure}</p>}
       {savedNotice && <p role="status" className="bn-message">{savedNotice}</p>}
       {busy && <p role="status" className="bn-message">{busy}</p>}
+
+      <div style={{ padding: "10px 14px 0" }}>
+        <LocalIntelligenceControl compact />
+      </div>
+
+      {aiCleaningNotes.length > 0 && (
+        <div className="sc-ai-notes" aria-label="Local AI cleaning suggestions">
+          <strong>Local AI notes:</strong>
+          <ul>
+            {aiCleaningNotes.map((n, idx) => (
+              <li key={`${n.column}:${idx}`}>
+                <strong>{n.column}</strong> ({n.operation}): {n.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {!scanning && totalIssues === 0 && (
         <div className="sc-empty-clean">

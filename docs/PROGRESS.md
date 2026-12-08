@@ -413,8 +413,14 @@ Added the default Beginner experience alongside every existing professional modu
 
 ## 2026-12-08 — Milestone 4: Integrated Spreadsheet Smart Cleaning
 
-- Added `inspectIssueCellIndices()` (`src/lib/cleaning/profiling.ts`) to resolve exact affected `rowid` cell coordinates for in-grid issue highlighting and clickable cell jumps.
-- Rebuilt `src/features/cleaning/cleaning-view.tsx` around the live `WorkbookWorkspace` (`mode="clean"`) so users stay inside the spreadsheet while Cleanlytics scans all selected worksheets, renders subtle warning/issue highlights in-grid and counts on bottom worksheet tabs, offers clickable cell chips across worksheets, keeps destructive decisions opt-in, and applies multi-sheet fixes on confirmation into `/cleaned`.
-- Added `.sc-*` collapsible cleaning panel styling in `src/styles/app.css`.
-- Verified `npx tsc --noEmit`, `npm run lint`, and `npm run build`.
+- Added `inspectIssueCellIndices()` (`src/lib/cleaning/profiling.ts`) to resolve affected `rowid` coordinates for in-grid issue highlighting and clickable cell navigation.
+- Rebuilt `src/features/cleaning/cleaning-view.tsx` around `WorkbookWorkspace` (`mode="clean"`) with multi-sheet scanning, tab issue counts, collapsible smart-cleaning drawer, and confirmation-gated `Review & Apply Fixes` into `/cleaned`.
+
+
+## 2026-12-08 — Milestone 5: Optional Browser-Local AI Intelligence
+
+- Evaluated `@mlc-ai/web-llm@0.2.89` and added consent-gated local WebGPU inference (`SmolLM2-360M-Instruct-q4f16_1-MLC` ~210 MB / `q4f32_1` ~340 MB Apache-2.0) running in `src/lib/intelligence/model.worker.ts` with IndexedDB caching.
+- Added strict Zod schema validation (`src/lib/intelligence/schema.ts`), prompt-injection isolation (schema/workbook content marked untrusted data, zero SQL/JS execution), hardware/buffer capability detection, cancellation, and transparent deterministic fallback (`src/lib/intelligence/local-ai.ts`).
+- Added `"Enable enhanced local intelligence"` control (`src/components/ui/local-ai-toggle.tsx`) to Smart Cleaning (`/clean`) and Settings (`/settings`) with one-time download disclosure and cache clearing.
+- Verified `npx tsc --noEmit`, `npm run lint`, `npm run build`, and `npm run test:unit` (including `tests/unit/intelligence.test.mjs`).
 
