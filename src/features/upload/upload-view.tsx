@@ -228,7 +228,10 @@ export function UploadView() {
       const autoKeys = next.flatMap(item => {
         if (!item.data) return [];
         if (resume && draft.current.excluded.includes(item.key)) return [];
-        if (item.defaultSelected || includedSet.has(item.key)) return [item.key];
+        // Retain side lookups only when a main table actually references their key.
+        const lookup = item.tableRole === "reference" && item.data.columns.some(c=>
+          /\b(id|sku|code)$/i.test(c.name) && next.some(other=>other.defaultSelected && other.data?.columns.some(k=>k.name===c.name)));
+        if (lookup || item.defaultSelected || includedSet.has(item.key)) return [item.key];
         return [];
       });
 

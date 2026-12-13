@@ -450,10 +450,10 @@ function detectRegionHeader(rows: WorkbookCell[][], box: Box): HeaderDetection {
       const nextHeaderText = nextFilledIndices.filter(c => isHeaderTextCandidate(nextRow[c])).length;
       const row2Kinds = rowKinds(rows, r + 2, box.c1, box.c2);
       const row2NonText = row2Kinds.filter(k => k === "number" || k === "date" || k === "boolean" || k === "email" || k === "formula").length;
-      const hasMergedGaps = fillRatio < 0.78 && nextFilledIndices.length > filledIndices.length;
+      const hasMergedGaps = r === firstDenseRow && fillRatio < 0.78 && nextFilledIndices.length > filledIndices.length;
       const nextLooksSubheader = nextHeaderText >= nextFilledIndices.length * 0.75 && nextFilledIndices.length >= 2
         && (hasMergedGaps || nextFilledIndices.some(c => GENERIC_SUBHEADERS.has(cellText(nextRow[c]).toLowerCase())));
-      if (nextLooksSubheader && (row2NonText > 0 || hasMergedGaps)) {
+      if (nextLooksSubheader && (r === firstDenseRow || fillRatio === 1) && (row2NonText > 0 || hasMergedGaps)) {
         isTwoRowParent = true;
         effectiveHeaderCount = Math.max(headerTextCount, nextHeaderText);
         effectiveFill = Math.max(fillRatio, nextFilledIndices.length / width);
@@ -462,6 +462,8 @@ function detectRegionHeader(rows: WorkbookCell[][], box: Box): HeaderDetection {
     }
 
     let score = 0;
+    // One missing value under an explicit key header is not a merged title.
+    if (r === firstDenseRow && fillRatio === 1 && textLabels.some(label=>/\b(id|code|sku)$/.test(label))) score += 20;
     score += (effectiveHeaderCount / width) * 50;
     score += uniqueRatio * 20;
     score += effectiveFill * 15;

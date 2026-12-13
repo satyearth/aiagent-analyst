@@ -251,6 +251,24 @@ export async function checkQuality(data: Dataset) {
     verifiedCopies = Number(result.rows[0][0]) === data.rowCount - profile.duplicates;
   }
 
+  // Compare unusual prices and quantities with other observations of the same
+  // product. This is context for review, never authorization to rewrite a value.
+  const peers = new Map<string,string>();
+  const product = data.columns.find(c=>/^(product id|item id|sku|product code)$/.test(words(c.name)));
+  if (product) {
+    const key = identifier(product.name);
+    for (const issue of issues.filter(i=>i.kind==="outliers" && /\b(price|cost|quantity|qty|units)\b/.test(words(i.column)))) {
+      const value = identifier(issue.column);
+      const comparison = await query(data, `SELECT count(*) FROM (
+        SELECT count(*) OVER (PARTITION BY ${key}, ${value}) AS peers
+        FROM ${table(data.id)}
+        WHERE nullif(trim(cast(${key} as varchar)), '') IS NOT NULL AND ${issue.whereSql}
+      ) WHERE peers > 1`);
+      const repeated = Number(comparison.rows[0][0]);
+      if (repeated) peers.set(issue.id, `${repeated} of ${issue.affectedCount} unusual values also occur in other records for the same product. `);
+    }
+  }
+
   const items: BeginnerQualityItem[] = issues.map(issue => {
     const sig = signals?.[issue.column];
     const field = semantic.fields.find(f => f.name === issue.column);
@@ -450,7 +468,7 @@ export async function checkQuality(data: Dataset) {
           issue,
           category: "notice",
           title: `Unusual high or low values in ${issue.column}`,
-          explanation: plainDescription(issue) + " Keep these values unless you can confirm a source error. A statistical threshold is not a price or quantity limit.",
+          explanation: (peers.get(issue.id) ?? plainDescription(issue)+" ") + "Keep these values unless you can confirm a source error.",
           choices: [{
             id: `${issue.id}:capoutliers`,
             label: `Cap ${issue.column} at statistical bounds`,

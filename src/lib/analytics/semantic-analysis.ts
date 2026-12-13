@@ -168,7 +168,7 @@ export function buildSignalsFromSample(
 
     for (const s of strings) {
       const currMatch = s.match(/([$€£₹]|\b(?:USD|EUR|GBP|INR)\b)/i);
-      if (currMatch) currencies.add(currMatch[1].toUpperCase());
+      if (currMatch) currencies.add(({"₹":"INR","$":"USD","€":"EUR","£":"GBP"} as Record<string,string>)[currMatch[1]] ?? currMatch[1].toUpperCase());
       if (CURRENCY_VALUE_RE.test(s)) {
         currencyLikeCount++;
         numericCount++;
