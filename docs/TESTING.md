@@ -2,6 +2,12 @@
 
 All automated tests run locally with zero external network dependencies. Browser suites actively intercept and abort any cross-origin request (`external === []` invariant).
 
+## Messy workbook oracle
+
+The permanent fixture `tests/fixtures/Cleanlytics_Messy_500.xlsx` matches the Downloads workbook (SHA-256 `91fd147a85d0ffb63df22f48bbae832c08548ea753788bc2fa7bfcab8db7b3b1`). The named text answer key was absent from Downloads. The supplied target figures were checked against an independent local openpyxl calculation. Only the test suite reads `tests/fixtures/messy-500.expected.json`.
+
+To reproduce the calculation, take Sales A4:K503, excluding the unrelated side table. Deduplicate exact eleven-field tuples before normalization. Parse ISO/year-first or named-month dates and integer INR amounts. Check every recorded amount against quantity times unit price less line discount. Index Customers by Customer ID and Products by Product ID. Group by calendar month, category, region including unmatched, product, customer and normalized channel. Sum quantity times matched product unit cost. Aggregate Expenses and the single Inventory snapshot separately. The browser test compares the pivot values, ranked top ten, original bytes, every exported sales line, dashboard and report figures, and downloaded PDF text.
+
 ## Test Commands
 
 | Command | Scope | Runner |
@@ -9,7 +15,8 @@ All automated tests run locally with zero external network dependencies. Browser
 | `npm run test:unit` | Pure logic tests (delimited CSV/encoding parsing, worksheet 2D region detection) | `node --test` (`tests/unit/*.test.mjs`) |
 | `npm run test:isolation` | Browser E2E: explicit sample loading, multi-file sequential uploads, corrupt error handling, reloads, and My Files switching | `tests/e2e/dataset-isolation.mjs` |
 | `npm run test:workbook` | Browser E2E: `tests/fixtures/Cleanlytics_Real_World_Test.xlsx` vs. `Cleanlytics_Test_Answer_Key.txt`, live filter recalculation, inline edits, exports, Light/Dark screenshots | `tests/e2e/real-workbook.mjs` |
-| `npm run test:e2e` | Runs both E2E suites (`isolation` + `workbook`) sequentially against production build | `tests/run.mjs --e2e` |
+| `node tests/run.mjs --messy` | 500-row Excel cleaning, relationships, exports, overrides and undo | `tests/e2e/real-workbook.mjs` |
+| `npm run test:e2e` | Runs E2E suites (`isolation`, `workbook`, `messy-500`) sequentially against production build | `tests/run.mjs --e2e` |
 | `npm run test:bench` | 10K, 100K, and 1M row upload, cleaning preview, spreadsheet preview, and dashboard timings | `tests/benchmarks/excel-benchmark.mjs` |
 | `npm run test:all` | Runs unit, integration (DuckDB cleaning, ZIP backup/security, intelligent workbook), and E2E suites | `tests/run.mjs --all` |
 
