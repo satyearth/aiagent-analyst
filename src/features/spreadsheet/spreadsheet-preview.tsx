@@ -16,7 +16,7 @@ import { errorText } from "@/hooks/use-async-resource";
 import { useDatasets } from "@/providers/dataset-provider";
 import { findRootDataset, formatExcelDisplay, isNumericCol } from "./cell-format";
 
-const WINDOW_SIZE = 250;
+const MIN_WINDOW_SIZE = 250;
 const ROW_HEIGHT = 30;
 const OVERSCAN = 10;
 
@@ -82,6 +82,7 @@ export function WorkbookWorkspace({
   const [filterOp, setFilterOp] = useState<AdvancedFilterRule["op"]>("contains");
   const [filterVal, setFilterVal] = useState("");
   const [sorting, setSorting] = useState<{ id: string; desc: boolean }[]>([]);
+  const WINDOW_SIZE = Math.max(MIN_WINDOW_SIZE, Math.min(5000,Math.floor(120000 / Math.max(1,shownDataset.columns.length))));
   const [offset, setOffset] = useState(0);
 
   const [rows, setRows] = useState<(string | null)[][]>([]);
@@ -162,14 +163,14 @@ export function WorkbookWorkspace({
       },
     );
     return () => { live = false; };
-  }, [shownDataset, search, sorting, offset, advFilter, hasCleanedVersion, isReadOnlyOriginal, mode, rawRoot, data, reloadTick]);
+  }, [shownDataset, WINDOW_SIZE, search, sorting, offset, advFilter, hasCleanedVersion, isReadOnlyOriginal, mode, rawRoot, data, reloadTick]);
 
   // Check remaining unresolved quality recommendations on active cleaned sheet cleanly
   useEffect(() => {
     if (mode !== "cleaned") return;
     let live = true;
     void checkQuality(data)
-      .then(res => { if (live) setUnresolvedCount(res.items.length + res.genericHeaders.length); })
+      .then(res => { if (live) setUnresolvedCount(res.items.filter(i=>i.category==="decision" && i.issue.kind!=="missing").length + res.genericHeaders.length); })
       .catch(() => { if (live) setUnresolvedCount(undefined); });
     return () => { live = false; };
   }, [mode, data]);
@@ -200,7 +201,7 @@ export function WorkbookWorkspace({
         scrollRef.current.scrollTop = Math.max(0, localRow * ROW_HEIGHT - 120);
       }
     });
-  }, [focusTarget, shownDataset.columns, offset]);
+  }, [focusTarget, shownDataset.columns, offset, WINDOW_SIZE]);
 
   const origColIndex = useMemo(() => {
     const map = new Map<string, number>();
@@ -399,6 +400,15 @@ export function WorkbookWorkspace({
     const maxC = Math.max(0, shownDataset.columns.length - 1);
     const moveTo = (nextR: number, nextC: number) => {
       const clamped = { r: Math.max(0, Math.min(maxR, nextR)), c: Math.max(0, Math.min(maxC, nextC)) };
+      const grid=scrollRef.current;
+      if(grid){
+        const top=clamped.r*ROW_HEIGHT;
+        if(top<grid.scrollTop)grid.scrollTop=top;
+        if(top+ROW_HEIGHT>grid.scrollTop+grid.clientHeight-68)grid.scrollTop=top-grid.clientHeight+ROW_HEIGHT+68;
+        const col=grid.querySelector<HTMLElement>(`thead tr th:nth-child(${clamped.c+2})`);
+        if(col && col.offsetLeft<grid.scrollLeft+52)grid.scrollLeft=col.offsetLeft-52;
+        if(col && col.offsetLeft+col.offsetWidth>grid.scrollLeft+grid.clientWidth)grid.scrollLeft=col.offsetLeft+col.offsetWidth-grid.clientWidth;
+      }
       setSelectedCell(clamped);
       if (!e.shiftKey) setAnchorCell(clamped);
     };
@@ -409,10 +419,10 @@ export function WorkbookWorkspace({
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       moveTo(selectedCell.r - 1, selectedCell.c);
-    } else if (e.key === "ArrowRight" || (e.key === "Tab" && !e.shiftKey)) {
+    } else if (e.key === "ArrowRight") {
       e.preventDefault();
       moveTo(selectedCell.r, selectedCell.c + 1);
-    } else if (e.key === "ArrowLeft" || (e.key === "Tab" && e.shiftKey)) {
+    } else if (e.key === "ArrowLeft") {
       e.preventDefault();
       moveTo(selectedCell.r, selectedCell.c - 1);
     } else if (e.key === "Home") {
@@ -462,7 +472,7 @@ export function WorkbookWorkspace({
       : !hasCleanedVersion
         ? "Original (Unchanged)"
         : isPartiallyCleaned
-          ? "Partially cleaned"
+          ? "Cleaned · optional review"
           : isFullyCleaned
             ? "Cleaned"
             : "Cleaned (Reviewing)";
@@ -703,13 +713,11 @@ export function WorkbookWorkspace({
             {correctedCellCount > 0 ? `${correctedCellCount.toLocaleString()} edits` : "No edits on this sheet"}
             {removedRowCount > 0 ? ` · ${removedRowCount === 1 ? "1 row removed" : `${removedRowCount.toLocaleString()} rows removed`}` : ""}
             {unresolvedCount !== undefined && unresolvedCount > 0
-              ? ` · ${unresolvedCount} remaining ${unresolvedCount === 1 ? "issue" : "issues"}`
-              : unresolvedCount === 0
-                ? " · 0 unresolved issues"
-                : ""}
+              ? ` · ${unresolvedCount} optional ${unresolvedCount === 1 ? "check" : "checks"}`
+              : ""}
           </span>
           {Boolean(unresolvedCount) && (
-            <Link href="/clean" className="wb-cleaned-fix-link">Review remaining →</Link>
+            <Link href="/clean" className="wb-cleaned-fix-link">Inspect checks</Link>
           )}
         </div>
       )}

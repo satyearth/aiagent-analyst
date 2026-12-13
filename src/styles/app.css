@@ -2100,3 +2100,34 @@ a.app-stage-link:hover {
     padding: 16px;
   }
 }
+
+/* Workbook review and analytical navigation share the workspace controls. */
+.sc-plan {display:grid;gap:12px;line-height:1.5}
+.sc-plan ul {display:grid;gap:0;margin:0;padding:0;list-style:none}
+.sc-plan li {display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.sc-plan small,.db-secondary small {color:var(--soft);font-size:var(--type-small,.8rem)}
+.sc-custom>summary,.sc-plan summary,.db-secondary summary {padding:10px 0;font-weight:600;cursor:pointer;font-size:.875rem}
+.sc-custom .sc-group {margin-block:16px}
+.sc-panel progress {display:block;width:100%;margin-top:8px;accent-color:var(--text)}
+.ss-toolbar[aria-label="Dashboard filters"] label {display:inline-flex;gap:6px;align-items:center;max-width:100%;font-size:.82rem;color:var(--soft)}
+.ss-toolbar[aria-label="Dashboard filters"] select {min-width:0;max-width: min(15rem, 58vw)}
+.db-lead {font-size:.925rem;line-height:1.55;font-weight:500;max-width:92ch}
+.db-secondary {border-block:1px solid var(--line)}
+.db-secondary .db-kpi-cell {display:grid;grid-template-columns:1fr 1fr 2fr;gap:12px;padding:8px 0;font-size:.875rem;border:0}
+.db-secondary strong {font-variant-numeric:tabular-nums}
+.db-actions {position:relative;flex:none}
+.db-actions summary {cursor:pointer;list-style:none}
+.db-actions summary::after {content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg);margin:-3px 2px 0 6px}
+.db-actions>div {position:absolute;inset:auto 0 auto auto;z-index:5;display:grid;min-width:156px;gap:4px;margin-top:4px;background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--radius-sm);padding:6px}
+.db-actions .ws-tool {justify-content:flex-start;white-space:nowrap}
+.bn-plots .ws-chart {height:clamp(14rem,23vw,17rem)}
+.bn-plots .bn-line:has(.db-actions) {display:flex;flex-wrap:nowrap;justify-content:space-between}
+.db-kpis-strip .db-kpi-cell {padding:16px;min-width:0}
+.db-kpis-strip .db-kpi-val {font-size:clamp(1.05rem,1.6vw,1.45rem);letter-spacing:-.025em;font-variant-numeric:tabular-nums}
+@media(max-width:720px){
+  .db-secondary .db-kpi-cell {grid-template-columns:1fr auto}
+  .db-secondary small {grid-column:1/-1}
+  .db-kpis-strip .db-kpi-cell {padding:12px}
+  .ss-head-actions .db-actions>div {left:0;right:auto}
+  .sc-panel-foot {flex-wrap:wrap}
+}

@@ -130,6 +130,7 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
     }
 
     for (const section of rPage.sections) {
+      if (section.result && !["table","kpi"].includes(section.kind)) ensureSpace(116);
       if (section.kind === "page_break") {
         doc.addPage();
         y = m.top + 3;

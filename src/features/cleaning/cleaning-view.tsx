@@ -180,6 +180,7 @@ export function CleaningView({ data }: { data: Dataset }) {
   const [selectedBySheet, setSelectedBySheet] = useState<Record<string, string[]>>({});
   /** Keyed by sheetId -> generic col renames */
   const [headerEditsBySheet, setHeaderEditsBySheet] = useState<Record<string, Record<string, string>>>({});
+  const [customPlan,setCustomPlan] = useState(false);
   const [checkedBook, setCheckedBook] = useState("");
   const [connections, setConnections] = useState<ConnectionProposal[]>([]);
   const [approvedLinks, setApprovedLinks] = useState<string[]>([]);
@@ -250,6 +251,8 @@ export function CleaningView({ data }: { data: Dataset }) {
             }
             initialSelections[r.dataset.id] = safeIds;
           }
+          setCustomPlan(false);
+          setApprovedLinks([]);
           setSelectedBySheet(initialSelections);
           setHeaderEditsBySheet({});
         }
@@ -348,20 +351,28 @@ export function CleaningView({ data }: { data: Dataset }) {
     return map;
   }, [scanMap, data.id, data.columns]);
 
-  function selectVerified() {
+  function recommendedPlan() {
     const selections: Record<string,string[]> = {};
     for (const scan of Object.values(scanMap)) {
       selections[scan.dataset.id] = scan.items.flatMap(item => item.choices.filter(choice =>
-        choice.recommended || (choice.step.op === "Title case" && /^(sales channel|channel|payment status)$/i.test(choice.step.column))
+        (choice.recommended && !(choice.step.op==="Trim whitespace" &&
+          /^(attendance status|payment method)$/i.test(choice.step.column) &&
+          scan.items.some(other=>other.issue.column===choice.step.column && other.choices.some(c=>c.step.op==="Title case")))) || (choice.step.op === "Title case" && /^(sales channel|channel|payment status|attendance status|payment method|employment status)$/i.test(choice.step.column))
       ).map(c=>c.id));
     }
-    setSelectedBySheet(selections);
+    return selections;
+  }
+
+  function selectVerified() {
+    setCustomPlan(true);
+    setSelectedBySheet(recommendedPlan());
     setHeaderEditsBySheet({});
     setApprovedLinks(connections.map(c=>c.id));
   }
 
   function toggleChoice(sheetId: string, item: BeginnerQualityItem, choice: QualityFixChoice) {
     setSavedNotice("");
+    setCustomPlan(true);
     const siblingsChoices = item.choices.map(c => c.id);
     setSelectedBySheet(prev => {
       const current = prev[sheetId] ?? [];
@@ -382,9 +393,9 @@ export function CleaningView({ data }: { data: Dataset }) {
     }
   }
 
-  function buildStepsForSheet(sheetScan: SheetScanResult): { choices: QualityFixChoice[]; steps: Step[] } {
+  function buildStepsForSheet(sheetScan: SheetScanResult, selection = selectedBySheet): { choices: QualityFixChoice[]; steps: Step[] } {
     const sheetId = sheetScan.dataset.id;
-    const selectedIds = selectedBySheet[sheetId] ?? [];
+    const selectedIds = selection[sheetId] ?? [];
     const headerEdits = headerEditsBySheet[sheetId] ?? {};
 
     const allChoices = sheetScan.items.flatMap(item => item.choices.map(choice => ({ item, choice })));
@@ -414,10 +425,11 @@ export function CleaningView({ data }: { data: Dataset }) {
     setFailure("");
     setSavedNotice("");
 
+    const selection = customPlan ? selectedBySheet : recommendedPlan();
     const perSheetPlans = Object.values(scanMap)
-      .map(scan => ({ scan, ...buildStepsForSheet(scan) }))
+      .map(scan => ({ scan, ...buildStepsForSheet(scan,selection) }))
       .filter(p => p.steps.length > 0);
-    const linksToAdd = connections.filter(c => approvedLinks.includes(c.id));
+    const linksToAdd = connections.filter(c => !customPlan || approvedLinks.includes(c.id));
 
     if (!perSheetPlans.length && !linksToAdd.length) return;
 
@@ -426,10 +438,15 @@ export function CleaningView({ data }: { data: Dataset }) {
 
     setBusy("Checking selected fixes across workbook…");
     try {
-      const previews: { scan: SheetScanResult; choices: QualityFixChoice[]; steps: Step[]; predictedRows: number; impact: string[]; edits: number }[] = [];
+      const previews: { scan: SheetScanResult; choices: QualityFixChoice[]; steps: Step[]; predictedRows: number; impact: string[]; edits: number; example?: string }[] = [];
       for (const planItem of perSheetPlans) {
         const batch = await runPipeline(planItem.scan.dataset, datasets, recipeFor(planItem.scan.dataset, planItem.steps));
+        // Show one real, short example per sheet. Never include full records in the dialog.
+        const format = planItem.steps.find(step=>/^(Normalize |Standardize date|Title case|Trim whitespace|Strip invisible)/.test(step.op));
+        const sample = format && await review(planItem.scan.dataset, format).catch(()=>undefined);
+        const pair = sample?.rows.find(([before,after])=>before!==after && before.length+after.length<=80);
         previews.push({
+          example: pair && format ? `${format.column} · “${pair[0]}” → “${pair[1]}”` : undefined,
           scan: planItem.scan,
           choices: planItem.choices,
           steps: planItem.steps,
@@ -441,8 +458,9 @@ export function CleaningView({ data }: { data: Dataset }) {
 
       const risky = previews.some(p=>p.steps.some(destructive));
       const summaryParts = previews.map(p => [
-        `${shortDatasetLabel(p.scan.dataset)} · ${p.steps.length} fixes · ${p.edits} cell edits · ${p.scan.dataset.rowCount.toLocaleString()} → ${p.predictedRows.toLocaleString()} rows`,
+        `${shortDatasetLabel(p.scan.dataset)} · ${p.steps.length} ${p.steps.length===1?"fix":"fixes"} · ${p.edits} cell edits · ${p.scan.dataset.rowCount.toLocaleString()} → ${p.predictedRows.toLocaleString()} rows`,
         p.choices.map(c=>c.step.op === "Title case" ? "Standardize "+c.step.column : c.label).join(", "),
+        ...(p.example ? [p.example] : []),
         ...p.impact,
       ].join("\n"));
       if (risky) summaryParts.unshift("Warning — advanced changes may discard valid records or invalidate financial totals. Cancel to keep them.");
@@ -450,7 +468,7 @@ export function CleaningView({ data }: { data: Dataset }) {
       summaryParts.push("Your original workbook stays untouched and reversible.");
 
       setBusy("Waiting for confirmation…");
-      const confirmed = await dialog.confirm(summaryParts.join("\n\n"), "Apply Fixes & Open Cleaned Workbook", risky);
+      const confirmed = await dialog.confirm(summaryParts.join("\n\n"), "Approve & Clean", risky);
       if (!confirmed) {
         setBusy("");
         return;
@@ -558,6 +576,14 @@ export function CleaningView({ data }: { data: Dataset }) {
 
   const totalSelectedSteps =
     allScans.reduce((sum, s) => sum + buildStepsForSheet(s).steps.length, 0) + connections.filter(c=>approvedLinks.includes(c.id)).length;
+  const recommended = recommendedPlan();
+  const groups = allScans.flatMap(scan=>scan.items.map(item=>({scan,item})));
+  const checking = scanning || (siblings.length>1 && checkedBook!==workbookSignature);
+  const sheetCount = new Set(siblings.map(s=>s.workbookSheetIndex ?? s.sheet ?? s.id)).size;
+  const corrections = groups.filter(({scan,item})=>item.choices.some(c=>recommended[scan.dataset.id]?.includes(c.id)));
+  const observations = groups.filter(g=>!corrections.includes(g) && (g.item.category==="notice" || ["missing","outliers","pii"].includes(g.item.issue.kind)));
+  const decisions = groups.filter(g=>!observations.includes(g) && !corrections.includes(g) && !corrections.some(c=>c.scan===g.scan && c.item.issue.column===g.item.issue.column));
+  const canReview = customPlan ? totalSelectedSteps>0 : corrections.length+connections.length>0;
   const activeSafe = (activeScan?.items ?? []).filter(i => i.category === "safe" || i.category === "format");
   const activeDecisions = (activeScan?.items ?? []).filter(i => i.category === "decision" || i.category === "notice");
 
@@ -567,11 +593,9 @@ export function CleaningView({ data }: { data: Dataset }) {
         <div>
           <h2>Smart Cleaning</h2>
           <p className="sc-panel-sub">
-            {scanning
+            {checking
               ? `Scanning ${siblings.length} ${siblings.length === 1 ? "worksheet" : "worksheets"}…`
-              : totalIssues === 0
-                ? "No formatting or quality issues detected across selected sheets."
-                : `${totalIssues} ${totalIssues === 1 ? "finding" : "findings"} across workbook`}
+              : `${sheetCount} ${sheetCount===1?"worksheet":"worksheets"} checked · ${siblings.length} ${siblings.length===1?"table":"tables"}`}
           </p>
         </div>
         <button type="button" className="ws-tool" onClick={() => setPanelOpen(false)} aria-label="Collapse cleaning panel">
@@ -582,7 +606,7 @@ export function CleaningView({ data }: { data: Dataset }) {
       {scanError && <p role="alert" className="bn-message">{scanError}</p>}
       {failure && <p role="alert" className="bn-message">{failure}</p>}
       {savedNotice && <p role="status" className="bn-message">{savedNotice}</p>}
-      {busy && <p role="status" className="bn-message">{busy}</p>}
+      {busy && <p role="status" className="bn-message">{busy}<progress aria-label="Cleaning progress" /></p>}
 
 
 
@@ -599,7 +623,7 @@ export function CleaningView({ data }: { data: Dataset }) {
         </div>
       )}
 
-      {!scanning && totalIssues === 0 && (
+      {!checking && !scanError && totalIssues === 0 && (
         <div className="sc-empty-clean">
           <p><strong>Your workbook looks clean.</strong></p>
           <p className="bn-soft">No duplicate rows, stray spaces, or mixed types were flagged across your sheets.</p>
@@ -610,14 +634,29 @@ export function CleaningView({ data }: { data: Dataset }) {
         </div>
       )}
 
-      {!scanning && activeScan && (
+      {!checking && activeScan && totalIssues>0 && (
         <div className="sc-panel-body">
-          {totalIssues > 0 && (
-            <section className="sc-group">
-              <button type="button" className="ws-tool" disabled={Boolean(busy) || (siblings.length > 1 && checkedBook !== workbookSignature)} onClick={selectVerified}>Select verified fixes &amp; links</button>
-              <p className="sc-choice-note">Replaces selections with checked formats, matching channel and payment labels, exact copies with repeated transaction IDs, and validated links. Review before saving.</p>
-            </section>
-          )}
+          <section className="sc-group sc-plan">
+            <h3>{canReview ? customPlan ? "Your selection" : "Recommended changes" : "Ready to analyze"}</h3>
+            {!customPlan && !!corrections.length && <ul>{corrections.map(({scan,item})=>
+              <li key={scan.dataset.id+item.issue.id}>
+                {item.issue.kind==="duplicates" ? "Remove "+item.issue.affectedCount+" repeated transaction copies" :
+                 item.issue.kind==="whitespace" ? "Trim spaces in "+item.issue.column :
+                 item.issue.kind==="inconsistent_categories" ? "Match capitalization in "+item.issue.column :
+                 "Standardize "+item.issue.column}
+                <small>{shortDatasetLabel(scan.dataset)}</small>
+              </li>)}</ul>}
+            {!customPlan && connections.length>0 && <details>
+              <summary>{connections.length} verified sheet connections</summary>
+              {connections.map(c=><p className="sc-choice-note" key={c.id}>{c.explanation}</p>)}
+            </details>}
+            {decisions.length>0 && <p>{decisions.length} optional {decisions.length===1?"decision":"decisions"}. Open details to review them.</p>}
+            {observations.length>0 && <p className="sc-choice-note">We’ll keep blanks and unusual values. They may be valid.</p>}
+            <p className="sc-choice-note">Your original stays on this device. Review before anything changes.</p>
+          </section>
+          <details className="sc-custom">
+            <summary>Inspect examples &amp; choose fixes</summary>
+            <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={selectVerified}>Select verified fixes &amp; links</button>
           {activeSafe.length > 0 && (
             <section className="sc-group">
               <h3>Safe formatting ({activeSafe.filter(i=>i.choices.some(c=>selectedBySheet[activeScan.dataset.id]?.includes(c.id))).length} selected)</h3>
@@ -666,6 +705,7 @@ export function CleaningView({ data }: { data: Dataset }) {
                     value={headerEditsBySheet[activeScan.dataset.id]?.[col] ?? ""}
                     disabled={Boolean(busy)}
                     onChange={e => {
+                      setCustomPlan(true);
                       const val = e.target.value;
                       setHeaderEditsBySheet(prev => ({
                         ...prev,
@@ -720,7 +760,7 @@ export function CleaningView({ data }: { data: Dataset }) {
                       type="checkbox"
                       checked={approvedLinks.includes(link.id)}
                       disabled={Boolean(busy)}
-                      onChange={() => setApprovedLinks(prev => prev.includes(link.id) ? prev.filter(x => x !== link.id) : [...prev, link.id])}
+                      onChange={() => {setCustomPlan(true);setApprovedLinks(prev => prev.includes(link.id) ? prev.filter(x => x !== link.id) : [...prev, link.id]);}}
                     />
                     <span><strong>Connect {shortDatasetLabel(link.left)} ↔ {shortDatasetLabel(link.right)}</strong></span>
                   </label>
@@ -729,22 +769,21 @@ export function CleaningView({ data }: { data: Dataset }) {
               ))}
             </section>
           )}
+          </details>
         </div>
       )}
 
-      {!scanning && (totalIssues > 0 || connections.length > 0) && (
+      {!checking && totalIssues > 0 && (
         <div className="sc-panel-foot">
-          <button
+          {canReview ? <button
             type="button"
             className="ws-primary"
-            disabled={Boolean(busy) || totalSelectedSteps === 0}
+            disabled={Boolean(busy)}
             onClick={() => void reviewAndApplyFixes()}
           >
-            Review &amp; Clean{totalSelectedSteps > 0 ? ` (${totalSelectedSteps})` : ""}
-          </button>
-          <Link className="ws-tool" href="/cleaned">
-            Skip
-          </Link>
+            {customPlan ? "Review selection ("+totalSelectedSteps+")" : "Review recommended changes"}
+          </button> : <Link className="ws-primary" href="/cleaned">Continue unchanged</Link>}
+          {canReview && !busy && <Link className="ws-tool" href="/cleaned">Skip</Link>}
         </div>
       )}
     </div>

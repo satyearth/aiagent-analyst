@@ -66,6 +66,7 @@ export async function verifySecurityAndBackup(page, base) {
 
   await page.goto(base + "/dashboard");
   await page.locator(".bn-metrics").waitFor({ timeout: 30000 });
+  await page.getByText("Downloads", { exact: true }).click();
   const [csvDownload] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Download CSV", exact: true }).click(),

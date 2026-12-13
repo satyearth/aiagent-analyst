@@ -7,6 +7,7 @@ import {
   activeProjectTables,
   buildWorkbookReport,
   computeWorkbookAnalysis,
+  verifiedWorkbookFacts,
   type WorkbookAnalysis,
 } from "@/lib/analytics/workbook-analytics";
 import { checkQuality } from "@/lib/analytics/data-analysis";
@@ -50,7 +51,7 @@ export function ReportView({ data }: { data: Dataset }) {
 
   useEffect(() => {
     let live = true;
-    const savedFilters = data.beginnerDashboard?.filters;
+    const savedFilters = (activeTables[0]?.beginnerDashboard ?? data.beginnerDashboard)?.filters;
     void computeWorkbookAnalysis(
       data,
       datasets,
@@ -81,7 +82,7 @@ export function ReportView({ data }: { data: Dataset }) {
       activeTables.map(async ds => {
         try {
           const q = await checkQuality(ds);
-          return q.items.length;
+          return q.items.filter(i=>i.category==="decision" && i.issue.kind!=="missing").length;
         } catch {
           return 0;
         }
@@ -98,10 +99,8 @@ export function ReportView({ data }: { data: Dataset }) {
       return;
     }
     let live = true;
-    const facts = [
-      ...analysis.kpis.map(k => `${k.title}: ${k.value} (${k.note})`),
-      ...analysis.insights,
-    ];
+    queueMicrotask(() => { if (live) setAiNote(undefined); });
+    const facts = verifiedWorkbookFacts(analysis);
     void requestGroundedReportSummary(facts, analysis.insights[0] ?? "").then(res => {
       if (live && res.source === "local-model") {
         setAiNote({ summary: res.summary, modelId: res.modelId });
@@ -236,7 +235,7 @@ export function ReportView({ data }: { data: Dataset }) {
                       ? (unresolvedCount === undefined
                           ? "Cleaned (Checking…)"
                           : unresolvedCount > 0
-                            ? "Partially cleaned"
+                            ? "Cleaned · optional review"
                             : "Cleaned")
                       : "Original (Unchanged)"}
                   </span>
@@ -289,7 +288,7 @@ export function ReportView({ data }: { data: Dataset }) {
                           ))}
                         </div>
                       )}
-                      <div className="rp-table-wrap">
+                      {!showKpiHighlight && <div className="rp-table-wrap">
                         <table className="rp-table">
                           <thead>
                             <tr>
@@ -306,7 +305,7 @@ export function ReportView({ data }: { data: Dataset }) {
                             ))}
                           </tbody>
                         </table>
-                      </div>
+                      </div>}
                     </section>
                   );
                 }

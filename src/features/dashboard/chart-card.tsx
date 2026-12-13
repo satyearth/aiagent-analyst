@@ -46,7 +46,7 @@ export function DashboardChartCard({
     ? [["line", "Line"], ["area", "Area"], ["bar", "Columns"]]
     : chart.mapping.kind === "bar"
       ? [["bar", "Columns"], ...(showsShare ? [["donut", "Contribution"]] : [])]
-      : [["histogram", "Distribution"]];
+      : [[chart.mapping.kind, "Distribution"]];
 
   return (
     <section className={featured ? "bn-panel bn-stack db-card-featured" : "bn-panel bn-stack"}>
@@ -55,10 +55,10 @@ export function DashboardChartCard({
           <h2>{chart.title}</h2>
           <p className="bn-soft">
             {chart.note}
-            {chart.sourceTable && ` · ${chart.sourceTable} (${chart.sourceVersion ?? "Original"})`}
+
           </p>
         </div>
-        <div className="ss-toolbar-group">
+        <details className="db-actions"><summary className="ws-tool" aria-label={chart.title+" actions"}>Actions</summary><div>
           {canMoveLeft && (
             <button type="button" className="ws-tool" aria-label={`Move ${chart.title} earlier`} onClick={() => onMove(-1)}>←</button>
           )}
@@ -67,7 +67,7 @@ export function DashboardChartCard({
           )}
           <button type="button" className="ws-tool" onClick={onFullscreen}>Fullscreen</button>
           <button type="button" className="ws-tool" aria-label={`Hide ${chart.title}`} onClick={onHide}>Hide</button>
-        </div>
+        </div></details>
       </div>
 
       <Chart

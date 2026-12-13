@@ -10,13 +10,14 @@ import { emptyModel, validateModel } from "@/lib/analytics/modeling";
 import {
   activeProjectTables,
   computeWorkbookAnalysis,
+  verifiedWorkbookFacts,
   proposeWorkbookImprovements,
   type ConnectionProposal,
   type DashboardFilters,
   type WorkbookChartCard,
 } from "@/lib/analytics/workbook-analytics";
 import { PendingState } from "@/components/ui/page-header";
-import { WorkbookTabs, shortDatasetLabel } from "@/components/ui/workbook-tabs";
+import { shortDatasetLabel } from "@/components/ui/workbook-tabs";
 import { errorText } from "@/hooks/use-async-resource";
 import { Chart, ResultTable } from "@/components/ui/chart";
 import { useDatasets } from "@/providers/dataset-provider";
@@ -28,7 +29,7 @@ export function DashboardView({ data }: { data: Dataset }) {
   const { datasets, project, updateProject, refreshAll } = useDatasets();
   const aiState = useLocalAiState();
 
-  const savedConfig = data.beginnerDashboard;
+  const savedConfig = activeProjectTables(data,datasets)[0]?.beginnerDashboard ?? data.beginnerDashboard;
   const [section, setSection] = useState("Overview");
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<DashboardFilters>(() => savedConfig?.filters ?? {});
@@ -112,10 +113,7 @@ export function DashboardView({ data }: { data: Dataset }) {
       return;
     }
     queueMicrotask(()=>{ if (live) setAiNote(undefined); });
-    const facts = [
-      ...analysis.kpis.map(k => `${k.title}: ${k.value} (${k.note})`),
-      ...analysis.insights,
-    ];
+    const facts = verifiedWorkbookFacts(analysis);
     void requestGroundedReportSummary(facts, analysis.insights[0] ?? "").then(res => {
       if (live && res.source === "local-model") {
         setAiNote({ summary: res.summary, modelId: res.modelId });
@@ -135,9 +133,8 @@ export function DashboardView({ data }: { data: Dataset }) {
     const targetId = analysis?.primary.id ?? data.id;
     try {
       await editDataset(targetId, () => ({ beginnerDashboard: next }));
-      if (targetId !== data.id) {
-        await editDataset(data.id, () => ({ beginnerDashboard: next }));
-      }
+      const anchor=activeTables[0]?.id;
+      if (anchor && anchor!==targetId) await editDataset(anchor,()=>({beginnerDashboard:next}));
       await refreshAll();
     } catch {
       setActionError("Dashboard settings could not be saved. Check browser storage before opening the report.");
@@ -220,11 +217,15 @@ export function DashboardView({ data }: { data: Dataset }) {
 
   const availableCharts = orderedCharts.filter(c => !hiddenCharts.includes(c.title));
   const sections = new Map<string,WorkbookChartCard[]>();
-  if (availableCharts.length > 10) {
+  if (availableCharts.length > 3 || availableCharts.some(c=>c.section)) {
     sections.set("Overview",availableCharts.slice(0,4));
     for (const chart of availableCharts) {
-      const group = chart.mapping.kind === "line" ? "Trends" : /distribution/i.test(chart.title) ? "Distributions"
-        : /region|state|city|country/i.test(chart.title) ? "Locations" : "Breakdowns";
+      const group = chart.section ?? (/stock|inventory/i.test(chart.title) ? "Inventory"
+        : /expense|profit|cost/i.test(chart.title) ? "Finance"
+        : /customer|payment/i.test(chart.title) ? "Customers"
+        : /product|category/i.test(chart.title) ? "Products"
+        : chart.mapping.kind === "line" ? "Trends" : /distribution/i.test(chart.title) ? "Distributions"
+        : /region|state|city|country/i.test(chart.title) ? "Locations" : analysis?.isBusinessModel ? "Sales" : "Breakdowns");
       sections.set(group,[...(sections.get(group) ?? []),chart]);
     }
     sections.set("All charts",availableCharts);
@@ -247,7 +248,7 @@ export function DashboardView({ data }: { data: Dataset }) {
 
   const bookLabel = (data.workbookName ?? shortDatasetLabel(data)).replace(/\.[^.]+$/, "");
   const isCustomized =
-    Boolean(filters.dateFrom || filters.dateTo || filters.categoryValue || filters.combine || filters.dimension || filters.values?.length)
+    Boolean(filters.tableId || filters.dateFrom || filters.dateTo || filters.categoryValue || filters.combine !== undefined || filters.dimension || filters.values?.length)
     || hiddenCharts.length > 0
     || chartOrder.length > 0
     || Object.keys(chartStyles).length > 0;
@@ -334,17 +335,19 @@ export function DashboardView({ data }: { data: Dataset }) {
   }
 
   const fOpts = analysis.filterOptions;
-  const hasFilters = Boolean(fOpts?.dateMin || fOpts?.categoryColumn);
+  const hasFilters = Boolean(fOpts?.dateMin || fOpts?.categoryColumn || analysis.tables.length>1);
   const summaryChart = visibleCharts.find(c => c.mapping.kind === "bar" && c.result.rows.length > 0);
+  const priority = ["Net sales","Recorded sales","Gross profit","Operating result","Orders","Units sold","Employees","Active employees","Present share","Total payroll","Hours worked","Students","Mean score","Subject pass rate","Graded results"];
+  const metrics=[...analysis.kpis].sort((a,b)=>(priority.includes(a.title)?0:1)-(priority.includes(b.title)?0:1));
   const leadTrendIdx = visibleCharts.findIndex(c => c.mapping.kind === "line");
 
   return (
     <div className="bn-page">
       <header className="ss-head">
         <div className="ss-head-title">
-          <h1>{bookLabel}</h1>
+          <h1>{filters.tableId ? shortDatasetLabel(analysis.primary) : analysis.title ?? bookLabel}</h1>
           <p className="ss-head-meta">
-            {shortDatasetLabel(analysis.primary)} ({analysis.primary.step?.label ?? "Original"} · {analysis.primary.rowCount.toLocaleString()} rows)
+            {analysis.title ? bookLabel : shortDatasetLabel(analysis.primary)}
             {analysis.reportingPeriod ? ` · ${analysis.reportingPeriod}` : ""}
             {` · ${analysis.tables.length} active ${analysis.tables.length === 1 ? "table" : "tables"}`}
           </p>
@@ -352,6 +355,9 @@ export function DashboardView({ data }: { data: Dataset }) {
 
         <div className="ss-head-actions">
           <Link className="ws-tool" href="/cleaned">{activeTables.some(t=>t.parentId) ? "Cleaned Workbook" : "Unchanged workbook"}</Link>
+          <details className="db-actions">
+            <summary className="ws-tool">Downloads</summary>
+            <div>
           <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void runAction("Preparing Excel…", downloadExcel)}>
             Download Excel
           </button>
@@ -361,13 +367,15 @@ export function DashboardView({ data }: { data: Dataset }) {
           <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void runAction("Fetching original…", downloadOriginalFile)}>
             Original file
           </button>
+            </div>
+          </details>
           <Link className="ws-primary" href="/report">
             Prepare PDF Report
           </Link>
         </div>
       </header>
 
-      <WorkbookTabs data={data} />
+
 
       {pendingLinks.length > 0 && (
         <section className="db-connect-banner" aria-label="Suggested sheet connection">
@@ -387,12 +395,18 @@ export function DashboardView({ data }: { data: Dataset }) {
       )}
 
       {fOpts?.combineLabel && <label className="bn-check">
-        <input type="checkbox" checked={!!filters.combine} onChange={e=>updateFilters({combine:e.target.checked})} />
+        <input type="checkbox" checked={!!fOpts.combined} onChange={e=>updateFilters({tableId:filters.tableId,combine:e.target.checked})} />
         Combine non-overlapping sales periods · {fOpts.combineLabel}
       </label>}
       {hasFilters && (
         <section className="ss-toolbar" aria-label="Dashboard filters">
           <div className="ss-toolbar-group">
+            {analysis.tables.length>1 && <label>Analysis{" "}
+              <select aria-label="Analysis scope" value={filters.tableId ?? ""} onChange={e=>{setSection("Overview");updateFilters({tableId:e.target.value || undefined});}}>
+                <option value="">Workbook overview</option>
+                {analysis.tables.map(t=><option key={t.id} value={t.id}>{shortDatasetLabel(t)} only</option>)}
+              </select>
+            </label>}
             {fOpts?.dateMin && (
               <>
                 <label style={{ fontSize: "0.82rem", color: "var(--soft)" }}>
@@ -483,19 +497,21 @@ export function DashboardView({ data }: { data: Dataset }) {
       {filters.values?.length ? <p className="bn-soft">{fOpts?.categoryColumn} · {filters.values.join(", ")}</p> : null}
       {analysis.kpis.length > 0 && (
         <section className="bn-metrics db-kpis-strip" aria-label="Key numbers">
-          {analysis.kpis.map(k => (
+          {metrics.slice(0,6).map(k => (
             <div className="bn-metric db-kpi-cell" key={k.title}>
               <span className="db-kpi-label">{k.title}</span>
               <strong className="db-kpi-val">{k.value}</strong>
               <small>{k.note}</small>
-              {k.sourceTable && (
-                <em className="db-kpi-source">{k.sourceTable} · {k.sourceVersion ?? "Original"}</em>
-              )}
             </div>
           ))}
         </section>
       )}
 
+      {metrics.length>6 && <details className="db-secondary">
+        <summary>More metrics ({metrics.length-6})</summary>
+        {metrics.slice(6).map(k=><div key={k.title} className="db-kpi-cell"><span>{k.title}</span><strong>{k.value}</strong><small>{k.note}</small></div>)}
+      </details>}
+      {analysis.insights[0] && <p className="db-lead">{analysis.insights[0]}</p>}
       {sections.size > 0 && <nav aria-label="Analysis sections" className="db-sections">
         {[...sections.keys()].map(s=><button type="button" key={s} aria-pressed={s===activeSection} onClick={()=>setSection(s)}>{s}</button>)}
       </nav>}
@@ -522,7 +538,7 @@ export function DashboardView({ data }: { data: Dataset }) {
       )}
 
       {analysis.supporting?.rows.length ? <details className="bn-panel">
-        <summary>View supporting sales records · first {analysis.supporting.rows.length}</summary>
+        <summary>View supporting records · first {analysis.supporting.rows.length}</summary>
         <div className="bn-preview"><ResultTable result={analysis.supporting} nullLabel="" /></div>
       </details> : null}
       <div className="db-summary-grid">
@@ -530,7 +546,7 @@ export function DashboardView({ data }: { data: Dataset }) {
           <section className="bn-panel bn-stack" aria-label="Top breakdown summary table">
             <div className="bn-line">
               <div>
-                <h2>Summary table: {summaryChart.title}</h2>
+                <h2>{summaryChart.title}</h2>
                 <p className="bn-soft">
                   Top entries computed directly from {summaryChart.sourceTable ?? shortDatasetLabel(analysis.primary)}
                 </p>
@@ -571,7 +587,7 @@ export function DashboardView({ data }: { data: Dataset }) {
         <div className="bn-line">
           <h2>Key findings &amp; notes</h2>
           <span className="ws-badge">
-            {aiNote ? `Enhanced by local AI (${aiNote.modelId ?? "WebLLM"})` : "Deterministic calculations"}
+            {aiNote ? `Enhanced by local AI (${aiNote.modelId ?? "WebLLM"})` : "Verified locally"}
           </span>
         </div>
 
@@ -583,7 +599,7 @@ export function DashboardView({ data }: { data: Dataset }) {
 
         {analysis.insights.length > 0 && (
           <ul className="bn-bullets">
-            {analysis.insights.map(line => <li key={line}>{line}</li>)}
+            {analysis.insights.slice(1).map(line => <li key={line}>{line}</li>)}
           </ul>
         )}
         {analysis.limitations.length > 0 && (
@@ -594,10 +610,13 @@ export function DashboardView({ data }: { data: Dataset }) {
             </ul>
           </>
         )}
-        {analysis.definitions.length > 0 && (
+        {(analysis.definitions.length > 0 || metrics.some(k=>k.sourceTable)) && (
           <details>
             <summary>How these numbers are calculated</summary>
             <dl className="bn-defs">
+              {metrics.filter(k=>k.sourceTable).map(k=>(
+                <div key={"source-"+k.title}><dt>{k.title}</dt><dd>{k.sourceTable} · {k.sourceVersion ?? "Original"} · {k.calculation ?? k.note}</dd></div>
+              ))}
               {analysis.definitions.map(d => (
                 <div key={d.term}><dt>{d.term}</dt><dd>{d.meaning}</dd></div>
               ))}

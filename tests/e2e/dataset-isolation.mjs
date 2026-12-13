@@ -70,10 +70,11 @@ export async function verifyDatasetIsolation(page, base) {
 
   await page.getByRole("link", { name: "Clean workbook", exact: true }).click();
   await page.waitForURL("**/clean", { timeout: 30000 });
+  await page.getByText("Inspect examples & choose fixes",{exact:true}).click();
   await page.getByText(/Identical records/).waitFor({ timeout: 30000 });
   await page.getByLabel("Remove extra copies").check();
-  await page.getByRole("button", { name: /Review & Clean/ }).first().click();
-  await page.getByRole("dialog").getByRole("button", { name: "Apply Fixes & Open Cleaned Workbook", exact: true }).click();
+  await page.getByRole("button", { name: /Review selection/ }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Approve & Clean", exact: true }).click();
   await page.waitForURL("**/cleaned", { timeout: 30000 });
   await page.locator(".ss-table .ss-rownum").first().waitFor({ timeout: 20000 });
 
@@ -125,6 +126,7 @@ export async function verifyDatasetIsolation(page, base) {
   assert.match(dash2, /HR_Workforce_Pay/);
   assert.doesNotMatch(dash2, /Net sales|Gross profit|Sample_Retail_Workbook|Office Chair/i);
 
+  await page.getByText("Downloads",{exact:true}).click();
   const [hrCsvDl] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Download CSV", exact: true }).click(),
@@ -160,6 +162,7 @@ export async function verifyDatasetIsolation(page, base) {
   assert.match(dash3, /Marketing_Campaigns/);
   assert.doesNotMatch(dash3, /Maya Lin|Office Chair|Sample_Retail_Workbook/i);
 
+  await page.getByText("Downloads",{exact:true}).click();
   const [mktExcelDl] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Download Excel", exact: true }).click(),

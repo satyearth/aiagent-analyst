@@ -107,22 +107,24 @@ export async function verifyIntelligentWorkbook(page, base) {
   await page.getByRole("link", { name: "Clean workbook", exact: true }).click();
   await page.waitForURL("**/clean", { timeout: 30000 });
 
+  await page.getByText("Inspect examples & choose fixes",{exact:true}).click();
   await page.getByText(/Identical records/).waitFor({ timeout: 30000 });
   await page.getByLabel("Remove extra copies").check();
   await page.getByLabel("Connect Employees ↔ Directory").check();
-  await page.getByRole("button", { name: /Review & Clean/ }).first().click();
-  await page.getByRole("dialog").getByRole("button", { name: "Apply Fixes & Open Cleaned Workbook", exact: true }).click();
+  await page.getByRole("button", { name: /Review selection/ }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Approve & Clean", exact: true }).click();
   await page.waitForURL("**/cleaned", { timeout: 30000 });
   await page.locator(".wb-cleaned-bar").waitFor({ timeout: 20000 });
 
-  // Navigate to Dashboard & verify duplicate sheet suppression + zero numeric ID charts
+  // This copy has different capitalization and spacing. It must remain independent.
   await page.getByRole("link", { name: "Generate Dashboard", exact: true }).click();
   await page.waitForURL("**/dashboard", { timeout: 30000 });
   await page.locator(".bn-metrics").waitFor({ timeout: 30000 });
   const dashText = await page.locator("main").innerText();
   assert.match(dashText, /5/);
   assert.match(dashText, /Salary|Employees/i);
-  assert.match(dashText, /Duplicate/i);
+  assert.match(dashText, /Employees Copy\s+independent/);
+  assert.match(dashText, /Average Salary\s+79,400/);
   assert.doesNotMatch(dashText, /Total Employee ID|Total Name|Mean column_/);
 
   // Navigate to Report & export PDF
