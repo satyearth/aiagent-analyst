@@ -1,3 +1,4 @@
+import { parsedDate } from "@/lib/cleaning/cleaning";
 import { domainMetrics } from "./domain-plan";
 import { monthChange, salesPivots } from "./sales-pivots";
 import { numeric, query, type Mapping, type Result } from "@/lib/analytics/analytics";
@@ -210,9 +211,9 @@ export async function proposeWorkbookImprovements(
       });
     }
 
-    // Optional decision items (NEVER auto-checked): missing values & outliers
-    for (const item of quality.items.filter(i => i.issue.kind === "missing" || i.issue.kind === "outliers")) {
-      const ch = item.choices.find(c => /Unknown|Cap|typical/i.test(c.label)) ?? item.choices[0];
+    // Keep destructive overrides out of proposed actions.
+    for (const item of quality.items.filter(i => i.issue.kind === "missing")) {
+      const ch = item.choices.find(c => c.step.op === "Fill missing values");
       if (!ch) continue;
       cleanActions.push({
         id: `${ds.id}:${item.issue.id}`,
@@ -452,8 +453,7 @@ function findColumn(fields: FieldInterpretation[], pattern: RegExp, numericOnly 
 
 function safeDateSql(colSql: string, colType: string): string {
   if (/DATE|TIME/i.test(colType)) return `CAST(${colSql} AS DATE)`;
-  const s = `trim(CAST(${colSql} AS VARCHAR))`;
-  return `coalesce(try_cast(${s} AS DATE), try_strptime(${s}, '%d %b %Y')::DATE, try_strptime(${s}, '%d %B %Y')::DATE, try_strptime(${s}, '%b %d, %Y')::DATE, try_strptime(${s}, '%d/%m/%Y')::DATE, try_strptime(${s}, '%m/%d/%Y')::DATE)`;
+  return parsedDate(colSql);
 }
 
 function activeLink(relationships: ModelRelationship[], fromId: string, toId: string) {
@@ -715,7 +715,7 @@ async function analyzeWorkbook(
   const currency = recorded ? recorded.currency : priceCol.currency;
   if (discount && !discountCol) limitations.push("Discount units are unclear. No discount was deducted from quantity × price.");
   if (dimensions.some(f => /customer|client/i.test(f.name))) limitations.push("Customer names group records by spelling. Different people may share a name.");
-  const amountLabel = recorded ? "Recorded sales" : discountCol ? "Net sales" : "Gross sales";
+  let amountLabel = recorded ? "Recorded sales" : discountCol ? "Net sales" : "Gross sales";
   const num = (name:string, prefix="") => `CAST(${prefix}${identifier(name)} AS DOUBLE)`;
   const qExpr = num(qtyCol.name);
   const pExpr = num(priceCol.name);
@@ -805,9 +805,12 @@ async function analyzeWorkbook(
     avg(${lineNetExpr}),median(${lineNetExpr}),min(${lineNetExpr}),max(${lineNetExpr}),
     quantile_cont(${lineNetExpr}, 0.25), quantile_cont(${lineNetExpr}, 0.75),
     stddev_samp(${lineNetExpr}), var_samp(${lineNetExpr}),
-    ${dateCol ? `count(${safeDateSql(identifier(dateCol.name),dateCol.type)})` : "count(*)"}
+    ${dateCol ? `count(${safeDateSql(identifier(dateCol.name),dateCol.type)})` : "count(*)"},
+    sum(${qExpr} * ${pExpr}), ${discountCol ? `sum(${num(discountCol.name)})` : "0"}
     FROM ${salesSource}${salesWhere}`)).rows[0].map(Number);
-  const [records,unitsSold,netSales,distinctOrders,keyCount,valid,qtyCount,mismatch,comparable,unitCount,knownUnits,average,median,min,max,q1,q3,sd,variance,dated] = stats;
+  const [records,unitsSold,netSales,distinctOrders,keyCount,valid,qtyCount,mismatch,comparable,unitCount,knownUnits,average,median,min,max,q1,q3,sd,variance,dated,gross,discountTotal] = stats;
+  const reconciled = checkable && valid === records && comparable === records && mismatch === 0;
+  if (recorded && discountCol && reconciled) amountLabel = "Net sales";
   const orders = order && keyCount === records && records > 0 ? distinctOrders : undefined;
   const kpis: WorkbookKpi[] = [];
   const metric = (title:string,rawValue:number,value:string,note:string,formula:string) =>
@@ -822,6 +825,11 @@ async function analyzeWorkbook(
   }
   kpis.unshift(metric(amountLabel,netSales,money(netSales),`${formatNumber(valid)} sales records`,calculation));
   definitions.push({term:amountLabel,meaning:calculation});
+  if (discountCol && comparable === records && checkable) {
+    kpis.push(metric("Gross sales",gross,money(gross),"Before discounts","Sum of quantity × unit price"),
+      metric("Discounts",discountTotal,money(discountTotal),"Line discounts","Sum of "+discountCol.name));
+    if (reconciled) definitions.push({term:"Reconciliation",meaning:"Every record matches quantity × unit price less discount within 0.005."});
+  }
   if (valid >= 4) {
     definitions.push({
       term: "Sales distribution",
@@ -890,7 +898,7 @@ async function analyzeWorkbook(
   let grossProfit: number | undefined;
   let cogs: number | undefined;
 
-  if (productEntry && productRel && valid === records && qtyCount === records && (!discount || discountCol) && (!recorded || /net sales/i.test(recorded.name))) {
+  if (productEntry && productRel && valid === records && qtyCount === records && (!discount || discountCol) && (!recorded || (reconciled && (discountCol || /net sales/i.test(recorded.name))))) {
     const prod = productEntry.dataset;
     const prodFields = productEntry.semantic.fields;
     const { rightCol: pProdCol } = pairColumns(productRel, sales.id);
@@ -914,10 +922,11 @@ async function analyzeWorkbook(
         limitations.push("Missing product costs prevent a reliable gross profit calculation.");
       } else {
       grossProfit = netSales - cogs;
+      kpis.push({ ...metric("COGS",cogs,money(cogs),"Quantity × product unit cost","Sum of quantity × matched unit cost"),sourceTable:salesLabel+" + "+(prod.workbookTableName ?? prod.sheet ?? prod.name) });
 
       kpis.splice(1, 0, {
         title: "Gross profit",
-        value: formatMoney(grossProfit, currency),
+        value: money(grossProfit),
         rawValue: grossProfit,
         note: `Net sales minus ${formatMoney(cogs, currency)} product cost`,
         sourceTable: `${salesLabel} + ${prod.workbookTableName ?? prod.sheet ?? prod.name}`,
@@ -971,7 +980,9 @@ async function analyzeWorkbook(
     } else {
       limitations.push(`Product unit cost currency (${costCurrency}) does not match sales currency (${currency}), so gross profit was skipped.`);
     }
-  } else if (productEntry && !productRel) {
+  } else if (productEntry && productRel) {
+    limitations.push("Gross profit omitted because transaction amounts or discount units could not be reconciled.");
+  } else if (productEntry) {
     limitations.push(`Connect ${sales.workbookTableName ?? sales.sheet} to ${productEntry.dataset.workbookTableName ?? productEntry.dataset.sheet} in Clean to calculate product cost and gross profit.`);
   }
 
@@ -1078,7 +1089,18 @@ async function analyzeWorkbook(
       if (unmatched > 0) {
         limitations.push(`${unmatched.toLocaleString()} order (${cust.rowCount.toLocaleString()} master customers vs ${distinctCustInSales.toLocaleString()} customer IDs in sales) has an unmatched customer ID and is preserved in sales totals.`);
       }
-      const segCol = findColumn(customerEntry.semantic.fields, /\b(region|customer type|segment|city)\b/);
+      const customerName = findColumn(customerEntry.semantic.fields,/^(customer|client) name$/);
+      const customerId = `trim(CAST(s.${identifier(custKeyCol.name)} AS VARCHAR))`;
+      const label = customerName ? `coalesce(trim(CAST(c.${identifier(customerName.name)} AS VARCHAR)),'Unmatched') || ' · ' || ${customerId}` : customerId;
+      const ranking = await query(sales, `SELECT ${label},round(sum(${joinedSales}),2)
+        FROM ${salesSource} s LEFT JOIN ${table(cust.id)} c ON ${lookupPredicate(customerRel,sales.id,'c')}${salesJoinWhere}
+        GROUP BY 1 ORDER BY 2 DESC,1 LIMIT 10`);
+      charts.push({
+        title:"Top customers by net sales", note:"Grouped by customer ID",
+        result:{columns:["Customer","Net sales"],rows:ranking.rows},
+        mapping:{kind:"bar",dimension:custKeyCol.name,measure:priceCol.name,second:priceCol.name,aggregation:"sum",sort:"descending"}
+      });
+      const segCol = findColumn(customerEntry.semantic.fields, /^region$/) ?? findColumn(customerEntry.semantic.fields, /\b(customer type|segment|city)\b/);
       if (segCol) {
         const custRegionRes = await query(sales, `
           SELECT COALESCE(trim(CAST(c.${identifier(segCol.name)} AS VARCHAR)), 'Unmatched') AS grp,
@@ -1100,17 +1122,28 @@ async function analyzeWorkbook(
   // 7. Independent Expenses & Operating Result (validated currency + period!)
   const expenseEntry = tableSemantics.find(({ dataset, semantic }) =>
     dataset.id !== sales.id
-    && (/\bexpense\b/i.test(dataset.workbookTableName ?? dataset.sheet ?? dataset.name)
+    && (/\bexpenses?\b/i.test(dataset.workbookTableName ?? dataset.sheet ?? dataset.name)
       || Boolean(findColumn(semantic.fields, /\b(expense id|payment method)\b/)))
     && Boolean(findColumn(semantic.fields, /\b(amount|cost|spend)\b/, true)),
   );
-  if (expenseEntry && !expenseEntry.semantic.currencyFields.length) {
+  let expenseCurrency = expenseEntry && findColumn(expenseEntry.semantic.fields,/\b(amount|cost|spend)\b/,true)?.currency;
+  let validExpenseUnits = true;
+  if (expenseEntry?.semantic.currencyFields.length) {
+    const unit = identifier(expenseEntry.semantic.currencyFields[0].name);
+    const code = `nullif(upper(trim(cast(${unit} as varchar))),'')`;
+    const [units] = (await query(expenseEntry.dataset, `SELECT count(distinct ${code}),count(${code})=count(*),min(${code}) FROM ${table(expenseEntry.dataset.id)}`)).rows;
+    validExpenseUnits = expenseEntry.semantic.currencyFields.length === 1 && Number(units[0])===1 && units[1]==="true"
+      && /^[A-Z]{3}$/.test(units[2] ?? "") && (!expenseCurrency || units[2]===expenseCurrency);
+    if (validExpenseUnits) expenseCurrency = units[2]!;
+    else limitations.push("Expense currency codes are missing, mixed or conflict with the amount header. Expense totals are withheld.");
+  }
+  if (expenseEntry && validExpenseUnits) {
     const exp = expenseEntry.dataset;
     const expFields = expenseEntry.semantic.fields;
     const expAmtCol = findColumn(expFields, /\b(amount|cost|spend)\b/, true)!;
     const expCatCol = findColumn(expFields, /\b(category|department)\b/);
     const expDateCol = expFields.find(f => f.role === "Date and time");
-    const expCurr = expAmtCol.currency;
+    const expCurr = expenseCurrency;
     if (filters?.categoryValue || filters?.values?.length) limitations.push("Expense totals are company-wide and do not use the sales group selection.");
 
     const expPreds: string[] = [];
@@ -1140,7 +1173,7 @@ async function analyzeWorkbook(
     if (expSumRes.rows[0]?.[0] != null) kpis.push({
       title: "Operating expenses",
       sourceTable: exp.workbookTableName ?? exp.name, sourceVersion: exp.step?.label ?? "Original",
-      value: formatMoney(opex, expCurr ?? currency),
+      value: formatMoney(opex, expCurr, 2),
       rawValue: opex,
       note: expRange || `${exp.rowCount.toLocaleString()} expense entries`,
     });
@@ -1150,7 +1183,7 @@ async function analyzeWorkbook(
       insights.unshift(`Gross profit of ${money(grossProfit)} less operating expenses of ${money(opex)} gives an operating result of ${money(opResult)}.`);
       kpis.push({
         title: "Operating result",
-        value: formatMoney(opResult, currency ?? expCurr),
+        value: formatMoney(opResult, currency ?? expCurr, 2),
         rawValue: opResult,
         note: "Gross profit minus operating expenses (before other income/taxes)",
       });
@@ -1213,9 +1246,23 @@ async function analyzeWorkbook(
     const belowReorder = Number(invRes.rows[0]?.[2] ?? 0);
     if (!invRes.rows[0].slice(3).every(v=>v==="true")) {
       limitations.push("Inventory totals require one snapshot date, a unique product key and complete stock quantities.");
-    } else insights.push(
+    } else {
+      const sourceTable = inv.workbookTableName ?? inv.sheet ?? inv.name;
+      const sourceVersion = inv.step?.label ?? "Original";
+      const scope = "Workbook snapshot · independent of sales filters";
+      kpis.push({title:"Stock quantity",rawValue:totalStock,value:formatNumber(totalStock),note:scope,sourceTable,sourceVersion},
+        {title:"Out-of-stock products",rawValue:outOfStock,value:formatNumber(outOfStock),note:"Zero units · "+scope,sourceTable,sourceVersion});
+      if (productId) {
+        const stock = await query(inv,`SELECT CAST(${identifier(productId.name)} AS VARCHAR),${sId}
+          FROM ${table(inv.id)} ORDER BY 2,1 LIMIT 10`);
+        charts.push({title:"Lowest stock by product",note:scope,sourceTable,sourceVersion,
+          result:{columns:[productId.name,stockCol.name],rows:stock.rows},
+          mapping:{kind:"bar",dimension:productId.name,measure:stockCol.name,second:stockCol.name,aggregation:"sum",sort:"dimension"}});
+      }
+      insights.push(
       `Inventory snapshot (${inv.rowCount} products): ${totalStock.toLocaleString()} total units on hand · ${outOfStock} out of stock${reorderCol ? ` · ${belowReorder} strictly below reorder level` : ""}.`,
-    );
+      );
+    }
   }
 
   if (kpis.length < 6) kpis.push(averageKpi);
@@ -1225,7 +1272,7 @@ async function analyzeWorkbook(
     supporting,
     primary: sales,
     tables,
-    kpis: kpis.slice(0, 6),
+    kpis,
     charts: charts.map(c => ({
       ...c,
       title:c.title.replace(/net sales/gi, m=>m[0]==='N'?amountLabel:amountLabel.toLowerCase()),
