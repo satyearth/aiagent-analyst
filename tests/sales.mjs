@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import { xlsx } from "./integration/intelligent-workbook.mjs";
+
+export async function verifySales(page, base) {
+  const header = ["Sale Date","Customer Name","City","State","Region","Product Category","Product Name","Quantity","Price per Unit","Sales Amount"];
+  const rows = [
+    ["2026-01-01","Alex","Leeds","Yorkshire","North","Home","Chair",2,25,50],
+    ["2026-01-31","Alex","Leeds","Yorkshire","North","Home","Desk",1,100,100],
+    ["2026-02-01","Jo","Oxford","Oxon","South","Books","Atlas",3,20,60],
+    ["2026-02-28","Alex","Oxford","Oxon","South","Books","Guide",2,15,31],
+    ["2026-03-01","Jo","Oxford","Oxon","South","Home","Desk",1,100,100],
+    ["2026-03-10","Jo","Leeds","Yorkshire","North","Books","Guide",2,15,30],
+  ];
+  async function upload(matrix, sheets) {
+    await page.goto(base+"/upload");
+    await page.getByLabel("Choose Excel workbook").setInputFiles({
+      name:"Sales analysis.xlsx",mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",buffer:xlsx(sheets ?? [["Sales",matrix]])
+    });
+    await page.waitForFunction(()=>location.pathname==="/preview" || document.querySelector("main")?.innerText.includes("Open Original Workbook"));
+    if (!page.url().endsWith("/preview")) await page.getByRole("button",{name:"Open Original Workbook"}).click();
+    await page.locator(".ss-table").waitFor();
+  }
+  async function dashboard() {
+    await page.goto(base+"/dashboard");
+    await page.locator(".bn-metrics").waitFor({timeout:30000}).catch(async e=>{throw Error((await page.locator('main').innerText())+' '+e.message);});
+    return page.locator("main").innerText();
+  }
+  await upload([header,...rows]);
+  await page.goto(base+"/clean");
+  await page.locator(".sc-panel-sub").filter({hasNotText:"Scanning"}).waitFor();
+  assert.doesNotMatch(await page.locator("main").innerText(),/near-duplicate|Identical records|Enable enhanced local/i);
+  await dashboard();
+  await page.getByRole("button",{name:"All charts"}).click();
+  const text=await page.locator("main").innerText();
+  assert.match(text,/Recorded sales\s+371/);
+  assert.match(text,/Sales records\s+6/);
+  assert.match(text,/Units sold\s+11/);
+  assert.match(text,/Average per record\s+61.83/);
+  assert.doesNotMatch(text,/Orders\s+6|Gross profit/i);
+  assert.match(text,/1 discrepancy/);
+  assert.match(text,/-39.3%/);
+  for (const dimension of ["product category","product name","city","state","region","customer name","region / state","state / city"]) assert.ok(text.includes("by "+dimension),dimension);
+  assert.match(text,/Monthly quantity/);
+  const monthlySales = page.locator(".bn-plots section").filter({hasText:"Monthly recorded sales"}).first();
+  await monthlySales.getByText("View details",{exact:true}).click();
+  const february = await monthlySales.locator("details[open] tbody tr").filter({hasText:"2026-02"}).locator("td").allTextContents();
+  assert.deepEqual(february.slice(-3).map(Number),[91,5,241],"February sales, units, and cumulative sales");
+  assert.match(text,/Unit price distribution/);
+  assert.match(text,/Recorded sales distribution/);
+  if (process.env.REAL_WORKBOOK_SCREENSHOTS) await page.screenshot({path:process.env.REAL_WORKBOOK_SCREENSHOTS+"/chapter7.png",fullPage:true});
+  await page.getByLabel("Dashboard filters").getByLabel("Product Category",{exact:true}).selectOption("Books");
+  await page.locator(".bn-metric strong").filter({hasText:/^121$/}).waitFor();
+  await page.getByRole("link",{name:"Prepare PDF Report"}).click();
+  await page.locator(".rp-sheet").first().waitFor();
+  assert.match(await page.locator("main").innerText(),/Recorded sales\s+121/);
+  await upload([[...header,"Order ID"],...rows.map((r,i)=>[...r,"A"+Math.floor(i/2)])]);
+  assert.match(await dashboard(),/Orders\s+3/);
+  await upload([[...header,"Currency"],...rows.map((r,i)=>[...r,i%2?"INR":"EUR"])]);
+  assert.match(await dashboard(),/different or missing currency/);
+  assert.doesNotMatch(await page.locator(".bn-metrics").innerText(),/371/);
+
+  const monthly = (month,offset) => [[...header,"Order ID"],...rows.slice(offset,offset+2).map((r,i)=>[...r,month+i])];
+  await upload(null,[["January",monthly("Jan",0)],["February",monthly("Feb",2)]]);
+  await dashboard();
+  await page.getByLabel(/Combine non-overlapping/).check();
+  await page.locator(".bn-metric strong").filter({hasText:/^241$/}).waitFor();
+  assert.match(await page.locator(".bn-metrics").innerText(),/Orders\s+4/);
+  await upload(null,[["January",monthly("Jan",0)],["February",monthly("Jan",2)]]);
+  await dashboard();
+  assert.equal(await page.getByLabel(/Combine non-overlapping/).count(),0);
+  assert.match(await page.locator("main").innerText(),/repeated IDs/);
+
+  // Neither identifier alone is safe. Each store has its own product cost.
+  const sales=[["Order ID","Product ID","Store ID","Quantity","Unit Price (INR)","Discount (INR)"],
+    ["A","X","W",1,100,0],["B","Y","W",1,100,0],["C","X","E",1,100,0],
+    ["D","Y","E",1,100,0],["E","X","W",1,100,0],["F","Y","E",1,100,0]];
+  const products=[["Product ID","Store ID","Unit Cost (INR)"],["X","W",10],["Y","W",20],["X","E",30],["Y","E",40]];
+  await upload(null,[["Sales",sales],["Products",products]]);
+  await dashboard();
+  assert.doesNotMatch(await page.locator(".bn-metrics").innerText(),/Gross profit/);
+  await page.getByRole("button",{name:/Connect Sales.*Products/}).click();
+  await page.locator(".bn-metric").filter({hasText:"Gross profit"}).waitFor();
+  assert.match(await page.locator(".bn-metrics").innerText(),/Gross profit\s+₹450/);
+  await upload(null,[["Sales",sales],["Products",[...products,["X","W",900]]]]);
+  await dashboard();
+  await page.getByRole("link",{name:"Prepare PDF Report"}).waitFor();
+  assert.doesNotMatch(await page.locator(".bn-metrics").innerText(),/Gross profit/);
+}
