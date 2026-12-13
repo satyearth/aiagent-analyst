@@ -72,6 +72,9 @@ try {
     if (flags.has("--workbook") || runE2e) {
       await runBrowserSuite("e2e:real-workbook", page => import("./e2e/real-workbook.mjs").then(m => m.verifyRealWorkbook(page, base)));
     }
+    if (flags.has("--messy") || runE2e) {
+      await runBrowserSuite("e2e:messy-500", page => import("./e2e/real-workbook.mjs").then(m => m.verifyMessyWorkbook(page, base)));
+    }
     if (flags.has("--sales") || runIntegration) {
       await runBrowserSuite("integration:sales", page => import("./sales.mjs").then(m => m.verifySales(page, base)));
     }

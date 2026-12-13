@@ -203,6 +203,8 @@ export async function verifyRealWorkbook(page, base) {
   assert.match(dashText, /Top product by net sales: Office Chair \(₹2,?64,347\)/);
   assert.match(dashText, /Inventory snapshot \(12 products\): 358 total units on hand · 1 out of stock · 5 strictly below reorder level/);
 
+  const allCharts = page.getByRole("button",{name:"All charts"});
+  if (await allCharts.count()) await allCharts.click();
   const detailsToggles = page.locator("details summary", { hasText: /Customize style/ });
   const chartCount = await detailsToggles.count();
   assert.ok(chartCount >= 5, `Expected at least 5 business charts, got ${chartCount}`);
@@ -240,10 +242,10 @@ export async function verifyRealWorkbook(page, base) {
   await page.waitForFunction(() => [...document.querySelectorAll(".ws-chart")].every(c => c.querySelector("svg")));
   const reportText = await page.locator("main").innerText();
   assert.match(reportText, /Executive summary/i);
-  const expectedFigures = ["799098","324603","240","702","408450","−83847"];
+  const expectedFigures = ["799098","324603","240","702","474495","408450","−83847","358","1"];
   const reportFigures = await page.locator(".rp-kpi-value").allTextContents();
-  assert.deepEqual(reportFigures.map(v=>v.replace(/[₹,\s]/g,"")),expectedFigures,
-    "PDF preview KPIs must match all six answer-key values");
+  const values = reportFigures.map(v=>v.replace(/[₹,\s]/g,""));
+  for (const expected of expectedFigures) assert.ok(values.includes(expected), "Missing report KPI "+expected);
   assert.match(reportText, /Data overview & scope/i);
   assert.match(reportText, /Page 1 of /);
   await captureStage(page, "report");
@@ -316,4 +318,108 @@ export async function verifyRealWorkbook(page, base) {
   await page.getByText(/Your workbook looks clean/i).waitFor({ timeout: 20000 });
 
   console.log("Cleanlytics v2 Excel acceptance suite passed across Sources, Upload, Preview, Clean, Cleaned, Dashboard, Report, My Files, Settings, Answer Key metrics, live filters, exports, and responsive Light/Dark themes.");
+}
+
+export async function verifyMessyWorkbook(page, base) {
+  page.setDefaultTimeout(60000);
+  const expected = JSON.parse(await readFile("tests/fixtures/messy-500.expected.json","utf8"));
+  const file = "tests/fixtures/Cleanlytics_Messy_500.xlsx";
+  const btn = name=>page.getByRole("button",{name,exact:true});
+  const dialog = page.getByRole("dialog");
+  const approve = async () => {
+    await dialog.getByRole("button",{name:/Apply Fixes/}).click();
+    await page.waitForURL("**/cleaned");
+    await page.locator(".wb-cleaned-bar").waitFor();
+  };
+  const download = async name=>{
+    const [dl] = await Promise.all([page.waitForEvent("download"),btn(name).click()]);
+    return readFile(await dl.path());
+  };
+  await page.goto(base+"/upload");
+  await page.getByLabel("Choose Excel workbook").setInputFiles(file);
+  await page.waitForFunction(()=>location.pathname==="/preview" || document.querySelector("main")?.innerText.includes("Open Original Workbook"));
+  if (!page.url().endsWith("/preview")) await btn("Open Original Workbook").click();
+  await page.getByRole("link",{name:"Clean workbook",exact:true}).click();
+  await btn("Select verified fixes & links").click();
+  assert.equal(await page.locator(".sc-panel input:checked").count(),10);
+  assert.equal(await page.locator(".sc-panel details input:checked").count(),0);
+  assert.match(await page.locator(".sc-panel").innerText(),/499 of 500 Sales rows match Customers/);
+  await btn("Review & Clean (10)").first().click();
+  const plan = await dialog.innerText();
+  assert.match(plan,/500 → 492 rows/);
+  assert.match(plan,/Sales formula mismatches\s+0 → 0/);
+  assert.match(plan,/5,650,707 → 5,574,086/);
+  assert.match(plan,/Connect Sales ↔ Customers.*Sales ↔ Products.*Products ↔ Inventory/);
+  await approve();
+  assert.match(await page.locator(".wb-cleaned-bar").innerText(),/65 edits · 8 rows removed/);
+  const readSales = async()=>{
+    const sheets = unzipSync(await download("Download cleaned Excel"));
+    const xml = strFromU8(sheets["xl/worksheets/sheet1.xml"]);
+    return [...xml.matchAll(/<row\b[^>]*>(.*?)<\/row>/gs)].slice(1).map(m=>Object.fromEntries(
+      [...m[1].matchAll(/<c r="([A-Z]+)\d+"[^>]*>.*?(?:<v>|<t[^>]*>)([^<]*)</gs)].map(c=>[c[1],c[2]])));
+  };
+  const sales=await readSales();
+  assert.equal(sales.length,492);
+  assert.equal(new Set(sales.map(r=>r.A)).size,492);
+  assert.equal(Math.max(...sales.map(r=>Number(r.E))),45);
+  assert.equal(sales.filter(r=>!r.J).length,7);
+  assert.equal(sales.filter(r=>!r.K).length,5);
+  assert.equal(Number(sales.find(r=>r.A==="O0065").H),96000);
+  assert.equal(Number(sales.find(r=>r.A==="O0181").H),2280);
+  for (const r of sales) {
+    assert.equal(Number(r.E)*Number(r.F)-Number(r.G),Number(r.H),r.A);
+    assert.match(r.B,/^2025-\d\d-\d\d/);
+  }
+  await page.goto(base+"/dashboard");
+  await page.locator(".bn-metrics").waitFor();
+  const fields = {"Net sales":"net","Orders":"records","Units sold":"units","Gross sales":"gross","Discounts":"discount",
+    "Gross profit":"profit","COGS":"cost","Operating expenses":"expenses","Operating result":"result","Stock quantity":"stock","Out-of-stock products":"zero"};
+  const figures = async selector=>page.locator(selector).evaluateAll(cards=>Object.fromEntries(cards.map(card=>[
+    card.querySelector("span").textContent,card.querySelector("strong").textContent])));
+  const numeric = value=>Number(value?.replace(/[₹,\s]/g,""));
+  const dashboard = await figures(".db-kpi-cell");
+  for (const [title,key] of Object.entries(fields)) assert.equal(numeric(dashboard[title]),expected.totals[key],title+JSON.stringify(dashboard));
+  await btn("All charts").click();
+  for (const toggle of await page.locator(".bn-plots summary").filter({hasText:"Customize style"}).all()) await toggle.click();
+  const pairs=await page.locator(".bn-plots details[open] tbody tr").evaluateAll(rows=>rows.map(r=>Array.from(r.querySelectorAll("td"),c=>c.textContent)));
+  const top = group=>Object.fromEntries(Object.entries(group).sort((a,b)=>b[1]-a[1]).slice(0,10));
+  for (const group of [expected.months,expected.categories,expected.regions,expected.channels,expected.expenses,top(expected.products),top(expected.customers)]) {
+    for (const [label,value] of Object.entries(group)) assert.ok(pairs.some(([k,v])=>(k===label||k.endsWith(" · "+label)) && numeric(v)===value),"Missing pivot "+label+" "+value);
+  }
+  const filters=page.locator('[aria-label="Dashboard filters"]');
+  await filters.getByLabel(/Channel/).selectOption("Online");
+  await page.waitForFunction(value=>Number(document.querySelector(".db-kpi-val")?.textContent.replace(/[₹,\s]/g,""))===value,expected.channels.Online);
+  assert.equal((await figures(".db-kpi-cell"))["Operating result"],undefined);
+  await btn("Reset dashboard").click();
+  await page.getByText(dashboard["Net sales"],{exact:true}).first().waitFor();
+  await page.getByRole("link",{name:"Prepare PDF Report"}).click();
+  await page.locator(".rp-kpi-card").first().waitFor();
+  assert.deepEqual(await figures(".rp-kpi-card"),dashboard);
+  const pdf=(await download("Download PDF Report")).toString("latin1");
+  for (const value of Object.values(dashboard)) assert.ok(pdf.includes("("+value.replace("₹","INR ")+")"),"Missing PDF figure "+value);
+  assert.ok((await download("Download original workbook")).equals(await readFile(file)));
+
+  // An override must show financial consequences, support cancel and remain reversible.
+  await page.goto(base+"/clean");
+  for (const label of ["Remove rows missing Salesperson","Cap Sales Amount (INR) at statistical bounds"]) {
+    const box=page.getByLabel(label,{exact:true});
+    await box.locator("xpath=ancestor::details/summary").click();
+    await box.check();
+  }
+  const review=page.getByRole("button",{name:/Review & Clean/}).first();
+  await review.click();
+  assert.match(await dialog.innerText(),/Warning[\s\S]*492 → 487 rows[\s\S]*5,574,086 → 3,801,873/);
+  await dialog.getByRole("button",{name:"Cancel"}).click();
+  await review.click();
+  await approve();
+  await page.getByRole("button",{name:/History \(/}).click();
+  await page.getByText("Applied steps",{exact:true}).click();
+  assert.match(await page.getByRole("region",{name:"Cleaning history"}).innerText(),/Cap outliers \(IQR\).*Sales Amount/);
+  const altered=await readSales();
+  assert.equal(altered.length,487);
+  assert.equal(Number(altered.find(r=>r.A==="O0065").H),24550);
+  assert.equal(altered.reduce((sum,r)=>sum+Number(r.H),0),3801873);
+  await btn("Undo").click();
+  await page.locator(".wb-cleaned-bar").filter({hasText:"8 rows removed"}).waitFor();
+  assert.deepEqual(await readSales(),sales);
 }
