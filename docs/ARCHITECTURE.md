@@ -2,6 +2,19 @@
 
 Cleanlytics runs as a static/client-heavy Next.js 16 App Router application where every data operation occurs inside the user's browser.
 
+## Analytical scope and evidence (2026-12-13)
+
+The workbook flow uses /sources, /upload, /preview, /clean, /cleaned, /dashboard and /report. The original blob stays separate from regenerated exports. worksheetRow resolves source offsets and excluded rows. Formula metadata describes cached values. Cleanlytics does not evaluate Excel expressions.
+
+computeWorkbookAnalysis shares one promise between dashboard and report. The key includes active table identity, workbook versions, schema, relationships, domain and filters. Failed requests are evicted. Superseded computations can still finish in the background.
+
+- semantic-analysis.ts identifies non-additive and identifier fields. domain-plan.ts compiles eligible distinct entity counts, weighted ratios, variance, intervals and snapshot thresholds into a single DuckDB query.
+- Sales calculations distinguish recorded values, gross amounts and explicit currency discounts. Lookup keys must be unique after trimming. Missing costs suppress profit. Expenses are aggregated independently. Operating results require compatible currency and matching boundary months.
+- sales-pivots.ts ranks groups in DuckDB using a filtered projection. Each comparison returns the first ten groups and the last for comparison. Cumulative percentages use the selected total. Price and amount distributions use equal-width bins. Supporting rows are capped at 50.
+- Two shared identifiers are tested together when neither works alone. Both parts must be present, all fact rows must match, and the lookup must remain unique after trimming. Both key columns are persisted with the existing model relationship. Analysis rechecks uniqueness before joining.
+- Append requires explicit selection, matching ordered schemas, non-overlapping date ranges and globally distinct order keys. UNION ALL keeps sources intact. Lookup-based profit is suppressed in combined scope.
+- Optional WebLLM setup is in Settings. A worker requests JSON with explicit schemas. Narrative output selects existing facts by index. Cleaning notes are constrained to actions already supported by the deterministic scan. No generated SQL or executable text is accepted.
+
 ## Runtime Data Flow
 
 1. **Upload & Worksheet Detection (`src/features/upload/`, `src/lib/parsing/`)**

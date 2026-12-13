@@ -13,6 +13,26 @@ All automated tests run locally with zero external network dependencies. Browser
 | `npm run test:bench` | 10K, 100K, and 1M row upload, cleaning preview, spreadsheet preview, and dashboard timings | `tests/benchmarks/excel-benchmark.mjs` |
 | `npm run test:all` | Runs unit, integration (DuckDB cleaning, ZIP backup/security, intelligent workbook), and E2E suites | `tests/run.mjs --all` |
 
+## Expert Excel checks · 2026-12-13
+
+- Run `node tests/run.mjs --sales` for generated Chapter 7 data. Six records sum to 371 including an intentional 1-unit disagreement with quantity times price. The Books filter yields 121 in the dashboard and report. Repeated order IDs yield three orders. The mixed-currency variant withholds the amount. Separate monthly sheets test permitted append and rejection of overlapping IDs.
+- Run `npm run test:all` after a production build. Setting REAL_WORKBOOK_SCREENSHOTS to an output directory enables 60 captures at 1440 × 960, 768 × 1024 and 390 × 844, the Chapter 7 dashboard and the downloaded answer-key PDF. The expected 404 exercises removal of /workspace/sql-editor.
+- Sales regression also exercises product and store identifiers together. Six sales of 100 with matching costs 10, 20, 30, 40, 10, 40 must yield gross profit 450. Missing approval must suppress that calculation.
+- `npm run test:bench` uses 10K and 100K rows. Set BENCH_MILLION=1 for a separate one-million-row run. Browser memory requirements vary with worksheet structure.
+- Browser suites block all external requests. The optional, separately consented model check used an isolated headless Edge profile, Settings and the application worker with two synthetic facts and a synthetic Sales/Region schema. It is intentionally outside test:all. The test covered real generation, not the reliability of every suggestion.
+
+### Measured browser performance
+
+On Windows Edge during this milestone, a five-column synthetic, unstyled XLSX produced the following single-run measurements. The figures are elapsed milliseconds, including browser startup work on navigation. They are not general guarantees for styled workbooks.
+
+| Records | Upload to preview | Grid | Cleaning scan | Dashboard |
+| ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 2,821 | 23 | 1,500 | 2,677 |
+| 100,000 | 3,646 | 277 | 5,005 | 3,548 |
+| 1,000,000 | 14,207 | 4,520 | 38,216 | 9,193 |
+
+Cold navigation re-materializes Excel data. Plain, large exports can now use the iterative reader before the full XML parser. Unsupported layouts fall back to the full reader. Relationship-only checks skip repeated quality profiling. The earlier 78.5 s measurement used an older pipeline. These runs do not isolate each optimization or reproduce that historical workload exactly.
+
 ## Prerequisites
 
 - Build once first (`npm run build`) or let the runner use an existing `.next` production build on an ephemeral loopback Next.js server.

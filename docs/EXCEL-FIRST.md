@@ -1,5 +1,15 @@
 # Cleanlytics — Excel & CSV First Specification
 
+## Current workbook experience · 2026-12-13
+
+The public entry point accepts Excel (.xlsx) only. CSV parsing remains internal. The earlier checklists below describe historical stages.
+
+1. Choose Excel and select a local file. Review uncertain table selections.
+2. Inspect the original. **Clean workbook** checks selected sheets. The panel proposes whitespace fixes and separates decisions for removal, replacement, category changes and links. **Review & Clean** opens confirmation. Skipping keeps data unchanged.
+3. **Generate Dashboard** distinguishes sales records, distinct order IDs and recorded or derived amounts. Rich sales datasets offer section navigation, ranked details, group selection, date filters and supporting records.
+4. Select **Prepare PDF Report**, then **Download PDF Report**. Use the original download for workbook formatting and formulas. Regenerated Excel contains values and headers. Large regenerated exports can be limited to the active table.
+5. Optional intelligence uses SmolLM2-360M-Instruct ([Apache-2.0 model card](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct)). WebLLM lists approximately 376 MB GPU memory for q4f16 or 580 MB for q4f32, plus browser overhead. Estimated downloads are 210–340 MB. No model is required.
+
 ## 1. Product Reset Overview
 
 Cleanlytics is a privacy-first, 100% browser-local web application built around **four consumer-friendly operations**:

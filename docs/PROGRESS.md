@@ -1,8 +1,8 @@
 # Cleanlytics — Progress Log
 
-Last updated: 2026-11-30
+Last updated: 2026-12-13
 
-Current milestone: **Module 7 — browser-local Data Analytics.**
+Current milestone: **Expert Excel analysis and dashboard evidence**. See the latest dated entry for verification and remaining scope.
 
 ---
 
@@ -466,3 +466,30 @@ Added the default Beginner experience alongside every existing professional modu
   - `npm run test:all`: 10/10 unit tests passed, `PASS [e2e:dataset-isolation]`, `PASS [e2e:real-workbook]` (Edge + multi-viewport Light/Dark screenshots), `PASS [integration:security-and-backup]`, and `PASS [integration:intelligent-workbook]` (Chapter 6 multi-block, OOXML formulas, duplicate suppression, PDF export, and 16-sheet menu switching) — 0 external requests across all browser checks.
   - Multi-browser verification in Brave Browser (`node tests/run.mjs --workbook`): `PASS [e2e:real-workbook]` (`external requests blocked: 0`).
   - `npm run test:bench` (`.xlsx` in Edge): `10,000` rows (0.25 MB) → upload-to-preview `2,754 ms`, grid render `5 ms`, clean scan `1,384 ms`, dashboard `2,484 ms`; `100,000` rows (2.47 MB) → upload-to-preview `66,337 ms`, grid render `10 ms`, clean scan `68,359 ms`, dashboard `65,778 ms`.
+
+## 2026-12-13 — Expert Excel analysis and dashboard evidence
+
+Baseline preserved on local branch `codex/pre-expert-367718e`. The homepage and stored original files were left intact. No deployment was performed.
+
+- `salesMeasures` in `src/lib/analytics/semantic-analysis.ts` resolves quantities, prices and recorded amounts once. It excludes numeric codes, snapshots, rates and ambiguous price matches. The sales path reconciles recorded values, reports discrepancies and keeps order counts distinct from record counts. A shared identifier in two sales does not prove duplication.
+- `src/lib/cleaning/profiling.ts` limits fuzzy spelling comparisons to matching record context. The cleaning panel preselects only eligible whitespace operations. Users still approve changes and links. Grid references and issue links use worksheet coordinates.
+- `src/lib/analytics/workbook-analytics.ts` checks simple and two-column links against the current lookup and separates inventory and expense aggregation. Matching monthly sales registers can be appended after approval and overlap checks. `domain-plan.ts` adds conditional business metrics. `sales-pivots.ts` calculates rankings, paired groups, cumulative contribution, distributions and bounded period comparisons.
+- Dashboard sections, scoped filters, group selection, supporting records and evidence-based findings reuse the same results as the report. Monthly details include period units and cumulative sales. The methodology includes dispersion statistics when enough amounts are available. PDF table rows now grow with wrapped content. Regenerated worksheet exports are distinct from the original download.
+- Independent extraction from the fixture OOXML using decimal arithmetic, deduplicating by the entire sales row, produced 240 distinct orders, 702 units, INR 799,098 net sales, INR 324,603 gross profit, INR 408,450 operating expenses and INR −83,847 operating result. The real-workbook browser regression matched these targets. The Chapter 4, 6 and 7 cases used synthetic workbooks.
+- Optional WebLLM controls are in Settings. A consented synthetic test in an isolated Edge profile downloaded from huggingface.co and raw.githubusercontent.com. Missing response schemas caused a real grammar error. After adding explicit JSON schemas, SmolLM2-360M-Instruct-q4f16_1-MLC returned indices [0,1] for the two supplied facts and structured workbook advice including a Region whitespace recommendation. Schema validation and field checks gate suggestions. The model does not execute operations. These two probes do not establish accuracy on arbitrary workbooks.
+- During this milestone Edge covered restart recovery and the real workbook. Chromium passed the sales and composite-key suite. Brave passed the real-workbook suite. See TESTING.md for measured 10K, 100K and 1M timings. Production build generated 14 static outputs. TypeScript, ESLint and the full npm audit passed (0 vulnerabilities).
+- Impeccable review used its local guidance and browser captures because the native context loader was unavailable. Reviewed the homepage, sources, upload, original, cleaning, working copy, dashboard, report, files and settings at desktop, tablet and mobile widths in both themes. Fixed mobile cleaning panel visibility, toolbar density, clipped PDF cells and duplicate cleaning actions. The answer-key PDF was also inspected as rendered pages. No formal accessibility conformance certification was performed.
+
+### Final production checks
+
+- The final Edge run passed 17 unit tests and all five browser suites with zero external requests intercepted. Verified the production server on IPv4 and IPv6 loopback at port 3000. The homepage, upload and dashboard returned HTTP 200. `/workspace` redirected to `/upload` with HTTP 307.
+
+- Confirmed all six KPI strings in the downloaded PDF and the six preview cards. The original workbook download matched the supplied fixture byte for byte. The visual capture set contains 60 viewport/theme combinations. The expected HTTP 404 checks that the old SQL route is absent.
+- On the acceptance path from the homepage, the user opens source selection, chooses Excel, selects a file and optionally confirms table selection. The original then offers one cleaning entry point. The answer-key workflow explicitly selects duplicate removal and two links, plus category decisions. Review and confirmation precede the working copy. From there, dashboard, report and PDF download each take one action. The interaction count varies with import ambiguity and optional fixes.
+- A regression for a numeric price code and conflicting price units now checks that sales formulas require an unambiguous match. The dashboard omits growth when records have missing dates or amounts. The monthly table exposes running sales with units.
+
+### Limits and remaining scope
+
+- The automatic planner is strongest on itemized sales. Domain coverage shares semantic safeguards and selected derived rules. Bespoke KPIs, end-to-end examples for all 30 categories, arbitrary multi-hop modeling, general cross-tabs, RFM, forecasting, and every specialized visual in the full product brief remain incomplete.
+- Append is limited to 2–24 matching sales registers with distinct order keys and disjoint dates. Probable copies are identified heuristically, not by full row-set equality. Boundary-month checks cannot establish full accounting coverage. Date and currency formats still require review. Excel formula calculation and lossless regenerated workbook formatting are unsupported.
+- Group lists are bounded to 500 sales groups or 25 general groups. Supporting sales rows are capped at 50. Large grids use windows. Obsolete requests are ignored but in-flight SQL can finish. WebGPU availability, model behavior, browser memory and font coverage vary by device.
