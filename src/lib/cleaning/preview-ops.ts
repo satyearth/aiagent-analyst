@@ -1,3 +1,4 @@
+import { query } from "@/lib/analytics/analytics";
 import { type Dataset } from "@/lib/storage/catalog";
 import { database, ensureTable, identifier, inspect, literal, table } from "@/lib/database/engine";
 
@@ -288,6 +289,25 @@ export async function commitDataEdits(
   } finally {
     try { await db.dropFile(parquetPath); } finally { await conn.close(); }
   }
+}
+
+/** After row removals, offset comparisons would highlight unrelated transactions.
+ * Only compare keys that resolve to one distinct original record. */
+export async function originalTransactions(raw: Dataset, current: Dataset, rows: (string|null)[][]) {
+  const key = raw.columns.find(c=>/^(order|transaction|invoice)[ _](id|number|no)$/i.test(c.name));
+  const index = current.columns.findIndex(c=>c.name===key?.name);
+  if (!key || index<0) return [];
+  const keys = [...new Set(rows.map(row=>row[index]).filter((v): v is string=>!!v))];
+  if (!keys.length) return [];
+  const match = await query(raw,`SELECT DISTINCT * FROM ${table(raw.id)}
+    WHERE CAST(${identifier(key.name)} AS VARCHAR) IN (${keys.map(literal).join(",")})`);
+  const position = raw.columns.indexOf(key);
+  const unique = new Map<string,(string|null)[]>();
+  for (const row of match.rows) {
+    const value = row[position]!;
+    unique.set(value,unique.has(value) ? [] : row);
+  }
+  return rows.map(row=>unique.get(row[index] ?? "") ?? []);
 }
 
 export interface ComparisonReport {

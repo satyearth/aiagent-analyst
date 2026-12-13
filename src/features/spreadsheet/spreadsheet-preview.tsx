@@ -7,7 +7,7 @@ import { original as readOriginalBlob } from "@/lib/storage/catalog";
 import { download } from "@/lib/exports/download";
 import { page, type AdvancedFilterRule } from "@/lib/database/engine";
 import { exportRows } from "@/lib/exports/export";
-import { commitDataEdits, compareDatasets, type ComparisonReport } from "@/lib/cleaning/preview-ops";
+import { commitDataEdits, originalTransactions } from "@/lib/cleaning/preview-ops";
 import { columnLetters, worksheetRow } from "@/lib/parsing/workbook-structure";
 import { checkQuality } from "@/lib/analytics/data-analysis";
 import { activeProjectTables } from "@/lib/analytics/workbook-analytics";
@@ -88,7 +88,6 @@ export function WorkbookWorkspace({
   const [rowIds, setRowIds] = useState<number[] | undefined>(undefined);
   const [totalCount, setTotalCount] = useState(shownDataset.rowCount);
   const [originalRows, setOriginalRows] = useState<(string | null)[][]>([]);
-  const [comparison, setComparison] = useState<ComparisonReport>();
 
   const [colWidths, setColWidths] = useState<Record<string, number>>({});
   const [anchorCell, setAnchorCell] = useState<{ r: number; c: number }>({ r: 0, c: 0 });
@@ -140,24 +139,21 @@ export function WorkbookWorkspace({
       limit: WINDOW_SIZE,
       advancedFilter: advFilter,
     };
-    void Promise.all([
-      page(shownDataset, opts),
-      hasCleanedVersion && !isReadOnlyOriginal
-        ? page(rawRoot, { search: "", filters: [], sorting: [], offset, limit: WINDOW_SIZE }).catch(() => undefined)
-        : Promise.resolve(undefined),
-      hasCleanedVersion && mode === "cleaned"
-        ? compareDatasets(rawRoot, data).catch(() => undefined)
-        : Promise.resolve(undefined),
-    ]).then(
-      ([res, origRes, comp]) => {
+    const windowRows = page(shownDataset, opts);
+    const originals = async () => {
+      if (!hasCleanedVersion || isReadOnlyOriginal || search || sorting.length || advFilter) return [];
+      if (rawRoot.rowCount !== data.rowCount) return originalTransactions(rawRoot,data,(await windowRows).rows);
+      return (await page(rawRoot, { search:"", filters:[], sorting:[], offset, limit:WINDOW_SIZE })).rows;
+    };
+    void Promise.all([windowRows, originals().catch(()=>[])]).then(
+      ([res, original]) => {
         if (!live) return;
         setError("");
         setLoading(false);
         setRows(res.rows);
         setRowIds(res.rowIds);
         setTotalCount(res.count);
-        setOriginalRows(origRes?.rows ?? []);
-        setComparison(comp);
+        setOriginalRows(original);
       },
       err => {
         if (!live) return;
@@ -475,8 +471,15 @@ export function WorkbookWorkspace({
     ? (isPartiallyCleaned ? "wb-state-pill wb-state-partial" : "wb-state-pill wb-state-cleaned")
     : "wb-state-pill";
 
-  const removedRowCount = comparison ? Math.max(0, comparison.rawRows - comparison.currentRows) : 0;
-  const correctedCellCount = versionChain.reduce((sum, v) => sum + (v.step?.affected ?? 0), 0);
+  const removedRowCount = Math.max(0, rawRoot.rowCount - data.rowCount);
+  let correctedCellCount = 0;
+  const visited = new Set<string>();
+  for (let v: Dataset | undefined = data; v?.parentId && !visited.has(v.id); ) {
+    visited.add(v.id);
+    correctedCellCount += v.step?.affected ?? 0;
+    const parentId: string = v.parentId;
+    v = versionChain.find(parent => parent.id === parentId);
+  }
 
   return (
     <div className="wb-shell">
@@ -493,7 +496,7 @@ export function WorkbookWorkspace({
             {totalCount.toLocaleString()} {totalCount === 1 ? "row" : "rows"} × {shownDataset.columns.length} columns
             {shownDataset.workbookRange ? ` · ${shownDataset.workbookRange}` : ""}
             {shownDataset.workbookFormulaCount ? ` · ${shownDataset.workbookFormulaCount} formulas preserved` : ""}
-            {correctedCellCount > 0 && ` · ${correctedCellCount.toLocaleString()} cells/rows updated`}
+            {correctedCellCount > 0 && ` · ${correctedCellCount.toLocaleString()} edits`}
             {removedRowCount > 0 && ` · ${removedRowCount === 1 ? "1 row removed" : `${removedRowCount.toLocaleString()} rows removed`}`}
           </p>
         </div>
@@ -551,6 +554,16 @@ export function WorkbookWorkspace({
       {showHistory && versionChain.length > 1 && (
         <section className="wb-history-bar" aria-label="Cleaning history">
           <span className="bn-soft">Versions:</span>
+          {Array.isArray(data.transformStep?.params.steps) && (
+            <details>
+              <summary>Applied steps</summary>
+              <ol>
+                {data.transformStep.params.steps.map((step,i)=>step?.cleaning && (
+                  <li key={i}>{String(step.cleaning.op)} · {String(step.cleaning.column)}</li>
+                ))}
+              </ol>
+            </details>
+          )}
           {versionChain.map((ver, idx) => (
             <button
               key={ver.id}
@@ -687,7 +700,7 @@ export function WorkbookWorkspace({
             {unchangedSheets.length > 0 && ` · Unchanged: ${unchangedSheets.map(shortDatasetLabel).join(", ")}`}
           </span>
           <span>
-            {correctedCellCount > 0 ? `${correctedCellCount.toLocaleString()} corrected` : "No edits on this sheet"}
+            {correctedCellCount > 0 ? `${correctedCellCount.toLocaleString()} edits` : "No edits on this sheet"}
             {removedRowCount > 0 ? ` · ${removedRowCount === 1 ? "1 row removed" : `${removedRowCount.toLocaleString()} rows removed`}` : ""}
             {unresolvedCount !== undefined && unresolvedCount > 0
               ? ` · ${unresolvedCount} remaining ${unresolvedCount === 1 ? "issue" : "issues"}`
@@ -782,10 +795,12 @@ export function WorkbookWorkspace({
                           const inRange = rIdx >= selMinR && rIdx <= selMaxR && cIdx >= selMinC && cIdx <= selMaxC;
                           const isEditing = editingCell?.r === rIdx && editingCell?.c === cIdx;
                           const origIdx = origColIndex.get(col.name.toLowerCase());
-                          const origVal = !isReadOnlyOriginal && highlightDiff && hasCleanedVersion && origIdx !== undefined && originalRows[rIdx]
+                          const origVal = !isReadOnlyOriginal && highlightDiff && hasCleanedVersion && origIdx !== undefined && originalRows[rIdx]?.length
                             ? (originalRows[rIdx][origIdx] ?? null)
                             : undefined;
-                          const isChanged = origVal !== undefined && !search && !sorting.length && !advFilter && (origVal ?? "") !== (raw ?? "");
+                          const equivalentNumber = isNumericCol(col.type) && origVal && raw && /^-?\d+(?:\.\d+)?$/.test(origVal)
+                            && origVal.replace(/\.0+$/, "") === raw.replace(/\.0+$/, "");
+                          const isChanged = origVal !== undefined && !equivalentNumber && (origVal ?? "") !== (raw ?? "");
                           const isMissing = raw === null || raw === "";
                           const cellIssue = cellHighlights?.get(`${globalRow}:${col.name}`) ?? cellHighlights?.get(`*:${col.name}`);
 
