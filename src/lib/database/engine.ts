@@ -106,6 +106,12 @@ export const literal = (s: string) => "'" + s.replaceAll("'", "''") + "'";
 export const table = (id: string) => identifier("data_" + id);
 
 export async function workbook(file: Blob): Promise<WorkbookSheet[]> {
+  // Avoid building a DOM for large, plain tabular exports. Styled workbooks
+  // require Excel number/date formats and always use the full reader.
+  if (file.size > 180_000) {
+    const { readXlsxIterativeFallback } = await import("@/lib/parsing/xlsx-fast-reader");
+    try { return await readXlsxIterativeFallback(file, true); } catch { /* full reader below */ }
+  }
   try {
     const { default: read } = await import("read-excel-file/browser");
     return await read(await file.arrayBuffer(), { trim: false });

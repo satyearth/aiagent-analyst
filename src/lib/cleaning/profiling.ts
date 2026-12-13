@@ -52,6 +52,8 @@ function fuzzyParts(data: Dataset) {
     const words = c.name.toLowerCase().replace(/[_-]+/g, " ");
     return !/\b(id|uuid|code|sku|date|time|timestamp|status|method|channel|type|region|warehouse|country|currency)\b/.test(words);
   });
+  // Compare spelling only within identical record context. A repeated name
+  // in two different transactions is never evidence of a duplicate.
   const fields = nonKeyDescriptive.slice(0, 2);
   if (!fields.length) {
     return {
@@ -60,11 +62,15 @@ function fuzzyParts(data: Dataset) {
       where: "false",
     };
   }
+  const context = data.columns.filter(c => !fields.includes(c));
+  if (!context.length) return { sample: "SELECT '' AS k WHERE false", keys: "SELECT '' AS k WHERE false", where: "false" };
+  const signature = "row(" + context.map(c => identifier(c.name)).join(", ") + ")";
+  const present = context.map(c => identifier(c.name) + " IS NOT NULL").join(" OR ");
   const key = fields.map(c => `lower(trim(coalesce(${identifier(c.name)}, '')))`).join(" || '|' || ");
-  const sample = `SELECT ${key} AS k FROM ${table(data.id)} WHERE length(${key}) > 3 LIMIT 400`;
-  const matches = "a.k <> b.k AND abs(length(a.k)-length(b.k)) <= 3 AND regexp_replace(a.k, '[0-9]+', '', 'g') <> regexp_replace(b.k, '[0-9]+', '', 'g') AND jaro_winkler_similarity(a.k,b.k) >= 0.92";
-  const keys = `WITH s AS (${sample}) SELECT a.k FROM s a WHERE EXISTS (SELECT 1 FROM s b WHERE ${matches})`;
-  return { sample, keys, where: `(${key}) IN (${keys})` };
+  const sample = `SELECT ${key} AS k, ${signature} AS ctx FROM ${table(data.id)} WHERE (${present}) AND length(${key}) > 3 LIMIT 400`;
+  const matches = "a.ctx IS NOT DISTINCT FROM b.ctx AND a.k <> b.k AND abs(length(a.k)-length(b.k)) <= 3 AND regexp_replace(a.k, '[0-9]+', '', 'g') <> regexp_replace(b.k, '[0-9]+', '', 'g') AND jaro_winkler_similarity(a.k,b.k) >= 0.92";
+  const keys = `WITH s AS (${sample}) SELECT row(a.k, a.ctx) FROM s a WHERE EXISTS (SELECT 1 FROM s b WHERE ${matches})`;
+  return { sample, keys, where: `row(${key}, ${signature}) IN (${keys})` };
 }
 
 export async function computeDeepProfile(data: Dataset): Promise<ProfileSnapshot> {

@@ -1,5 +1,11 @@
+import { worksheetRow } from "../../src/lib/parsing/workbook-structure.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
+
+test("offset headers and blank separators preserve worksheet coordinates",()=>{
+  assert.equal(worksheetRow(0,{startRow:5}),5);
+  assert.equal(worksheetRow(2,{startRow:5,excludeRows:[6,8]}),9);
+});
 import {
   decodeBytes,
   dedupeHeaders,

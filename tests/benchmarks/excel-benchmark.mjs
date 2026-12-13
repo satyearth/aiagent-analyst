@@ -27,7 +27,7 @@ function buildSyntheticXlsx(rows) {
 }
 
 export async function runExcelFirstBenchmarks(page, base) {
-  const sizes = [10_000, 100_000];
+  const sizes = process.env.BENCH_MILLION ? [1_000_000] : [10_000, 100_000];
   const results = [];
   for (const rows of sizes) {
     const t0 = performance.now();

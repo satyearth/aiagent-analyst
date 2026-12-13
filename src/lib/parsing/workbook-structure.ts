@@ -69,6 +69,14 @@ const DATE_STRING = /^(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,
 const NUMBER_LIKE = /^[+-]?(?:[$€£₹]\s*)?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:\s*%)?$/;
 const BOOL_LIKE = /^(?:true|false|yes|no)$/i;
 
+/** Resolve a zero-based data row back to its source coordinate. */
+export function worksheetRow(index:number, options?:{startRow?:number;excludeRows?:number[]}, header=1) {
+  const first = options?.startRow ?? header+1;
+  let row = first+index;
+  for (const skip of options?.excludeRows ?? []) if (skip>=first && skip<=row) row++;
+  return row;
+}
+
 export function columnLetters(colOneBased: number): string {
   let n = Math.max(1, colOneBased);
   let out = "";

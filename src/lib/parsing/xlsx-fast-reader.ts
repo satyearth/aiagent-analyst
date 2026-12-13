@@ -154,9 +154,12 @@ function parseSheetXmlIterative(xml: string, sharedStrings: string[]): (string |
  * Iterative, zero-recursion OOXML `.xlsx` worksheet reader used when large
  * single-line worksheet XML triggers call-stack overflow inside DOM/SAX parsers.
  */
-export async function readXlsxIterativeFallback(file: Blob): Promise<WorkbookSheet[]> {
+export async function readXlsxIterativeFallback(file: Blob, simpleOnly = false): Promise<WorkbookSheet[]> {
+  let complex = false;
   const entries = unzipSync(new Uint8Array(await file.arrayBuffer()), {
     filter(info) {
+      if (simpleOnly && (/^xl\/(styles|sharedStrings)\.xml$/i.test(info.name) ||
+        (/^xl\/worksheets\//i.test(info.name) && !/^xl\/worksheets\/sheet\d+\.xml$/i.test(info.name)))) complex = true;
       return (
         info.name === "xl/workbook.xml"
         || info.name === "xl/_rels/workbook.xml.rels"
@@ -166,6 +169,7 @@ export async function readXlsxIterativeFallback(file: Blob): Promise<WorkbookShe
     },
   });
 
+  if (complex) throw new Error("Use the full Excel reader for formatted worksheets.");
   const workbookXml = entries["xl/workbook.xml"] ? strFromU8(entries["xl/workbook.xml"]) : "";
   const relsXml = entries["xl/_rels/workbook.xml.rels"] ? strFromU8(entries["xl/_rels/workbook.xml.rels"]) : "";
   if (!workbookXml) throw new Error("Missing xl/workbook.xml inside .xlsx archive.");
@@ -189,12 +193,17 @@ export async function readXlsxIterativeFallback(file: Blob): Promise<WorkbookShe
     if (!nameMatch || !ridMatch) continue;
     const sheetName = decodeXmlEntities(nameMatch[1]);
     const path = relTargets.get(ridMatch[1]);
-    if (!path || !entries[path]) continue;
+    if (!path || !entries[path]) throw new Error("Missing worksheet data.");
+    const xml = strFromU8(entries[path]);
+    if (simpleOnly && (!xml.includes("<sheetData>") || /<\w+:|<f\b|<r\b|<mergeCell|<c\b[^>]*(?: s=| t="(?!inlineStr"|n"|b"))|<!\[CDATA|<row\b[^>]*\/>/.test(xml))) {
+      throw new Error("Use the full Excel reader for complex cells.");
+    }
     sheets.push({
       sheet: sheetName,
-      data: parseSheetXmlIterative(strFromU8(entries[path]), sharedStrings),
+      data: parseSheetXmlIterative(xml, sharedStrings),
     });
   }
 
+  if (!sheets.length || sheets.length !== Object.keys(entries).filter(k=>/^xl\/worksheets\/sheet\d+\.xml$/i.test(k)).length) throw new Error("Incomplete sheet list.");
   return sheets;
 }

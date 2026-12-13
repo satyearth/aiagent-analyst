@@ -54,8 +54,8 @@ export async function extractXlsxFormulaMeta(file: Blob): Promise<Map<string, Sh
     return result;
   }
 
-  const workbookXml = entries["xl/workbook.xml"] ? strFromU8(entries["xl/workbook.xml"]) : "";
-  const relsXml = entries["xl/_rels/workbook.xml.rels"] ? strFromU8(entries["xl/_rels/workbook.xml.rels"]) : "";
+  const workbookXml = entries["xl/workbook.xml"] ? strFromU8(entries["xl/workbook.xml"]).replace(/<(\/?)\w+:/g, '<$1') : "";
+  const relsXml = entries["xl/_rels/workbook.xml.rels"] ? strFromU8(entries["xl/_rels/workbook.xml.rels"]).replace(/<(\/?)\w+:/g, '<$1') : "";
   if (!workbookXml) return result;
 
   const relTargets = new Map<string, string>();
@@ -80,7 +80,8 @@ export async function extractXlsxFormulaMeta(file: Blob): Promise<Map<string, Sh
   for (const { name, path } of sheetFiles) {
     const rawSheet = entries[path];
     if (!rawSheet) continue;
-    const xml = strFromU8(rawSheet);
+    const source = strFromU8(rawSheet);
+    const xml = /<\w+:worksheet\b/.test(source) ? source.replace(/<(\/?)\w+:/g, '<$1') : source;
     if (!xml.includes("<f")) continue;
 
     const formulas: Record<string, string> = {};
