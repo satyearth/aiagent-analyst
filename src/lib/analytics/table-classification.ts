@@ -90,7 +90,7 @@ export function classifyWorkbookTables(
       const sizeRatio = minRows / maxRows;
       const copyHint = /\b(reference|backup|copy|raw|dup|archive)\b/i.test(`${labelOf(a)} ${labelOf(b)}`);
 
-      if (sizeRatio >= 0.9 || copyHint) {
+      if (sizeRatio >= 0.9 && copyHint && overlap === 1) {
         const [keep, drop] = priorityScore(a) >= priorityScore(b) ? [a, b] : [b, a];
         if (!duplicateIds.has(drop.id)) {
           duplicateIds.add(drop.id);
@@ -100,7 +100,7 @@ export function classifyWorkbookTables(
             version: versionOf(drop),
             role: "duplicate",
             duplicateOf: labelOf(keep),
-            reason: `Matches columns and structure of "${labelOf(keep)}"; excluded to prevent double counting.`,
+            reason: `Possible copy based on its name, columns and structure of "${labelOf(keep)}"; excluded to prevent double counting.`,
           });
         }
       } else {

@@ -120,7 +120,7 @@ function SourceSection({ title, items }: { title: string; items: DataSourceItem[
                 <h3>{item.name}</h3>
                 <p>{item.subtitle}</p>
               </div>
-              <span className="ds-card-muted-note">Not yet available</span>
+
             </div>
           );
         })}

@@ -48,7 +48,7 @@ export async function downloadCleanedWorkbook(
         autoFilter: true,
       });
     }
-    const filename = `${baseName}-cleaned.xlsx`;
+    const filename = `${baseName}-${activeSheets.some(s=>s.parentId)?'cleaned':'unchanged'}.xlsx`;
     download(multiSheetWorkbookExport(sheets, opts.signal), filename);
     return `${filename} (values & headers only)`;
   }
@@ -56,7 +56,7 @@ export async function downloadCleanedWorkbook(
   const ac = new AbortController();
   const signal = opts.signal ?? ac.signal;
   const blob = await exportRows(data, "xlsx", signal, opts.onProgress ?? (() => {}));
-  const suffix = opts.preferCleanedName || data.parentId ? "cleaned" : "original";
+  const suffix = opts.preferCleanedName || data.parentId ? "cleaned" : "unchanged";
   const filename = `${baseName}-${suffix}.xlsx`;
   download(blob, filename);
   return filename;

@@ -42,6 +42,7 @@ export function buildChartOption(
   const ys = Array.from(new Set(rows.map(r => r[1] ?? "NULL")));
   const xs = Array.from(new Set(cats));
   const mixed = kind === "heatmap";
+  const horizontal = kind === "bar" && rows.length <= 12 && (rows.length >= 6 || cats.some(c=>c.length>12));
   const line = ["line", "area"].includes(kind);
 
   const series = treemap
@@ -78,7 +79,7 @@ export function buildChartOption(
                 symbol: "circle",
                 symbolSize: 6,
                 barMaxWidth: 46,
-                itemStyle: !line ? { borderRadius: [6, 6, 3, 3] } : undefined,
+                itemStyle: horizontal ? { borderRadius: [0,4,4,0] } : !line ? { borderRadius: [6, 6, 3, 3] } : undefined,
                 lineStyle: line ? { width: 2.25 } : undefined,
                 areaStyle: kind === "area" ? { opacity: 0.14 } : undefined,
                 data: values,
@@ -90,8 +91,11 @@ export function buildChartOption(
     color: palette,
     tooltip: chartTooltip(theme),
     legend: legend ? { ...chartLegend(theme), show: true } : undefined,
-    grid: { left: 48, right: 20, top: 20, bottom: legend ? 56 : 42, containLabel: true },
-    xAxis: cartesian
+    grid: { left: horizontal ? 8 : 24, right: 20, top: 20, bottom: legend ? 56 : 42, containLabel: true },
+    xAxis: horizontal ? {
+      ...chartAxis(theme), type:"value", minInterval:integerTicks ? 1 : undefined,
+      axisLabel:{...chartAxis(theme).axisLabel,formatter:chartNumber,hideOverlap:true},
+    } : cartesian
       ? {
           ...chartAxis(theme, kind !== "scatter"),
           type: kind === "scatter" ? "value" : "category",
@@ -99,7 +103,10 @@ export function buildChartOption(
           splitLine: { show: kind === "scatter", lineStyle: { color: theme.line, type: "dashed" } },
         }
       : undefined,
-    yAxis: cartesian
+    yAxis: horizontal ? {
+      ...chartAxis(theme,true), type:"category", inverse:true, data:cats,
+      axisLabel:{...chartAxis(theme,true).axisLabel,width:108,overflow:"truncate",interval:0},
+    } : cartesian
       ? {
           ...chartAxis(theme, mixed),
           type: mixed ? "category" : "value",

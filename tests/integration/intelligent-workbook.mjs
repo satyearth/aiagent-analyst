@@ -9,7 +9,7 @@ const pkgNs = "http://schemas.openxmlformats.org/package/2006/relationships";
 const missing = value => value == null || value === "";
 const xmlEsc = s => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
-function xlsx(sheets) {
+export function xlsx(sheets) {
   const entries = {};
   for (const [i, [, rows]] of sheets.entries()) {
     const xml = rows.map((row, rowIndex) => `<row r="${rowIndex + 1}">${row.map((value, column) => {
@@ -110,7 +110,7 @@ export async function verifyIntelligentWorkbook(page, base) {
   await page.getByText(/Identical records/).waitFor({ timeout: 30000 });
   await page.getByLabel("Remove extra copies").check();
   await page.getByLabel("Connect Employees ↔ Directory").check();
-  await page.getByRole("button", { name: /Review & Apply Fixes/ }).first().click();
+  await page.getByRole("button", { name: /Review & Clean/ }).first().click();
   await page.getByRole("dialog").getByRole("button", { name: "Apply Fixes & Open Cleaned Workbook", exact: true }).click();
   await page.waitForURL("**/cleaned", { timeout: 30000 });
   await page.locator(".wb-cleaned-bar").waitFor({ timeout: 20000 });

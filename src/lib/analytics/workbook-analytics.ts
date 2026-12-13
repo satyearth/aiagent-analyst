@@ -1,6 +1,8 @@
+import { domainMetrics } from "./domain-plan";
+import { monthChange, salesPivots } from "./sales-pivots";
 import { numeric, query, type Mapping, type Result } from "@/lib/analytics/analytics";
 import { analyzeBeginner, checkQuality, inspectConnectionSafety, type BeginnerAnalysis, type BeginnerQualityItem } from "@/lib/analytics/data-analysis";
-import { understandDataset, words, type FieldInterpretation } from "@/lib/analytics/semantic-analysis";
+import { salesMeasures, understandDataset, words, type FieldInterpretation } from "@/lib/analytics/semantic-analysis";
 import type { Dataset } from "@/lib/storage/catalog";
 import type { Step } from "@/lib/cleaning/cleaning-options";
 import { ensureTable, identifier, literal, table } from "@/lib/database/engine";
@@ -107,8 +109,8 @@ export interface ConnectionProposal {
   id: string;
   left: Dataset;
   right: Dataset;
-  leftColumn: string;
-  rightColumn: string;
+  leftColumns: string[];
+  rightColumns: string[];
   cardinality: "1:1" | "1:N" | "N:1" | "N:N";
   matchedLeft: number;
   leftRows: number;
@@ -131,9 +133,10 @@ export interface WorkbookImprovements {
 export async function proposeWorkbookImprovements(
   tables: Dataset[],
   existingRelationships: ModelRelationship[],
+  connectionsOnly = false,
 ): Promise<WorkbookImprovements> {
   const cleanActions: DatasetCleanAction[] = [];
-  const qualities = await Promise.all(tables.map(async ds => ({ ds, quality: await checkQuality(ds) })));
+  const qualities = connectionsOnly ? [] : await Promise.all(tables.map(async ds => ({ ds, quality: await checkQuality(ds) })));
 
   for (const { ds, quality } of qualities) {
     const shortName = ds.workbookTableName ?? ds.sheet ?? ds.name;
@@ -240,6 +243,7 @@ export async function proposeWorkbookImprovements(
       const f1 = semanticsByTable.get(t1.id)!.fields.filter(f => f.role === "Identifier");
       const f2 = semanticsByTable.get(t2.id)!.fields.filter(f => f.role === "Identifier");
 
+      const pairStart = connections.length;
       for (const k1 of f1) {
         const stem1 = keyStem(k1.name);
         const exact1 = words(k1.name).replaceAll(" ", "");
@@ -270,7 +274,7 @@ export async function proposeWorkbookImprovements(
               || (r.fromDatasetId === right.id && r.toDatasetId === left.id && r.fromColumns[0] === rCol && r.toColumns[0] === lCol)));
 
           const overlapRatio = safety.matchedLeft / Math.max(1, safety.leftRows);
-          const safe = rel.cardinality !== "N:N" && !safety.manyToManyRisk && overlapRatio >= 0.5 && safety.matchedLeft > 0;
+          const safe = safety.rightDuplicates === 0 && rel.right.duplicates === 0 && rel.right.nulls === 0 && rel.cardinality !== "N:N" && !safety.manyToManyRisk && overlapRatio >= 0.5 && safety.matchedLeft > 0;
           if (!safe && overlapRatio < 0.1) continue;
 
           const unmatchedNote = safety.unmatchedLeft > 0
@@ -284,8 +288,8 @@ export async function proposeWorkbookImprovements(
             id: pairKey,
             left,
             right,
-            leftColumn: lCol,
-            rightColumn: rCol,
+            leftColumns: [lCol],
+            rightColumns: [rCol],
             cardinality: rel.cardinality,
             matchedLeft: safety.matchedLeft,
             leftRows: safety.leftRows,
@@ -299,6 +303,25 @@ export async function proposeWorkbookImprovements(
         } catch {
           // Skip incompatible candidate pair cleanly
         }
+      }
+
+      // When neither individual identifier identifies the lookup, test the
+      // pair as a unit. A partial or ambiguous pair is never auto-linked.
+      const attempts = connections.slice(pairStart);
+      if (attempts.length === 2 && attempts.every(c=>!c.safe && !c.alreadySaved)) {
+        const {left,right} = attempts[0];
+        const leftColumns = attempts.flatMap(c=>c.leftColumns);
+        const rightColumns = attempts.flatMap(c=>c.rightColumns);
+        if (new Set(rightColumns).size !== 2) continue;
+        const rel = await inspectRelationship(left,right,leftColumns,rightColumns).catch(()=>undefined);
+        if (!rel || rel.right.duplicates || rel.right.nulls || rel.left.nulls || rel.left.orphans || !left.rowCount) continue;
+        if (!await uniqueLookup(right,rightColumns)) continue;
+        connections.push({
+          id:JSON.stringify([left.id,right.id,leftColumns,rightColumns]),left,right,leftColumns,rightColumns,
+          cardinality:rel.cardinality,matchedLeft:left.rowCount,leftRows:left.rowCount,rightRows:right.rowCount,
+          unmatchedLeft:0,manyToManyRisk:false,alreadySaved:false,safe:true,
+          explanation:`All ${left.rowCount.toLocaleString()} rows match using ${leftColumns.join(" and ")} together. Either field alone can repeat.`,
+        });
       }
     }
   }
@@ -375,6 +398,7 @@ export interface WorkbookKpi {
 }
 
 export interface WorkbookChartCard {
+  details?: Result;
   title: string;
   note: string;
   finding?: string;
@@ -389,6 +413,9 @@ export interface DashboardFilters {
   dateFrom?: string;
   dateTo?: string;
   categoryValue?: string;
+  dimension?: string;
+  values?: string[];
+  combine?: boolean;
 }
 
 export interface DashboardFilterOptions {
@@ -397,9 +424,12 @@ export interface DashboardFilterOptions {
   dateMax?: string;
   categoryColumn?: string;
   categoryValues: string[];
+  dimensions?: string[];
+  combineLabel?: string;
 }
 
 export interface WorkbookAnalysis {
+  supporting?: Result;
   primary: Dataset;
   tables: Dataset[];
   singleTable?: BeginnerAnalysis;
@@ -427,10 +457,25 @@ function safeDateSql(colSql: string, colType: string): string {
 }
 
 function activeLink(relationships: ModelRelationship[], fromId: string, toId: string) {
-  return relationships.find(r => r.active && r.cardinality !== "N:N" && (
+  const links = relationships.filter(r => r.active && r.cardinality !== "N:N" && (
     (r.fromDatasetId === fromId && r.toDatasetId === toId)
     || (r.toDatasetId === fromId && r.fromDatasetId === toId)
   ));
+  return links.length === 1 ? links[0] : undefined;
+}
+
+async function uniqueLookup(target:Dataset, columns:string[]) {
+  if (!columns.length || columns.some(name=>!target.columns.some(c=>c.name===name))) return false;
+  const keys=columns.map(name=>`nullif(trim(cast(${identifier(name)} as varchar)), '')`);
+  const result=await query(target,`SELECT count(*)=count(distinct row(${keys.join(",")})) AND
+    ${keys.map(key=>`count(${key})=count(*)`).join(" AND ")} FROM ${table(target.id)}`);
+  return result.rows[0]?.[0]==="true";
+}
+
+function lookupPredicate(rel:ModelRelationship, factId:string, alias:string) {
+  const left = rel.fromDatasetId===factId ? rel.fromColumns : rel.toColumns;
+  const right = rel.fromDatasetId===factId ? rel.toColumns : rel.fromColumns;
+  return left.map((col,i)=>`trim(CAST(s.${identifier(col)} AS VARCHAR)) = trim(CAST(${alias}.${identifier(right[i])} AS VARCHAR))`).join(" AND ");
 }
 
 function pairColumns(rel: ModelRelationship, leftId: string): { leftCol: string; rightCol: string } {
@@ -439,7 +484,19 @@ function pairColumns(rel: ModelRelationship, leftId: string): { leftCol: string;
     : { leftCol: rel.toColumns[0], rightCol: rel.fromColumns[0] };
 }
 
-export async function computeWorkbookAnalysis(
+// One immutable version/filter result, shared by the dashboard and report.
+let cached: {key:string; result: Promise<WorkbookAnalysis>} | undefined;
+export function computeWorkbookAnalysis(active:Dataset, all:Dataset[], relationships:ModelRelationship[], domain?:string, filters?:DashboardFilters) {
+  const versions = activeProjectTables(active,all).map(d=>[d.id,d.storageKey,d.fingerprint,d.step?.at,d.rowCount,d.name,d.columns]);
+  const key = JSON.stringify([active.id,versions,relationships,domain,filters]);
+  if (cached?.key===key) return cached.result;
+  const result = analyzeWorkbook(active,all,relationships,domain,filters);
+  cached = {key,result};
+  void result.catch(()=>{if(cached?.result===result) cached=undefined;});
+  return result;
+}
+
+async function analyzeWorkbook(
   active: Dataset,
   allDatasets: Dataset[],
   relationships: ModelRelationship[],
@@ -458,20 +515,25 @@ export async function computeWorkbookAnalysis(
   for (const dup of classifications.filter(c => c.role === "duplicate")) {
     limitations.push(`Excluded "${dup.label}" (${dup.reason})`);
   }
-  if (appendCandidates.length) {
-    insights.push(`Matching-schema sheets detected (${appendCandidates.join("; ")}) — analyzed separately unless combined cleanly.`);
+  if (appendCandidates.length && !filters?.combine) {
+    limitations.push(`Matching-schema sheets detected (${appendCandidates.join("; ")}) — analyzed separately unless combined cleanly.`);
   }
 
+  for (const t of tables) {
+    if (t.workbookMissingCacheCount) limitations.push((t.sheet ?? t.name) + " has formulas without cached values. Recalculate and save in Excel to include missing results.");
+  }
   const tableSemantics = tables.map(t => ({ dataset: t, semantic: understandDataset(t) }));
 
   // Detect transaction sales table (never promote a duplicate or helper region!)
-  const salesEntry = tableSemantics.find(({ semantic }) => {
-    const hasQty = Boolean(findColumn(semantic.fields, /\b(qty|quantity|units)\b/, true));
-    const hasPrice = Boolean(findColumn(semantic.fields, /\b(unit price|price|rate)\b/, true));
-    return hasQty && hasPrice;
-  });
+  const independent = classifications.some(c=>c.dataset.id===active.id && c.role==="independent");
+  const scoped = independent || active.workbookTableRole === "primary"
+    ? tableSemantics.filter(e=>e.dataset.id===active.id) : tableSemantics;
+  const salesEntry = scoped.map(entry => ({
+    ...entry,
+    measures: salesMeasures(entry.semantic.fields),
+  })).find(entry => entry.measures);
 
-  if (!salesEntry) {
+  if (!salesEntry?.measures) {
     // Choose an analytical/primary table if active points to a helper or duplicate sheet
     const primaryTarget = tables.find(t => t.id === active.id)
       ?? tables.find(t => t.workbookTableRole === "primary")
@@ -482,7 +544,7 @@ export async function computeWorkbookAnalysis(
     const singleTable = await analyzeBeginner(primaryTarget, domainOverride);
 
     // Single-table analytics with live DuckDB Date/Category filtering
-    const activeSem = understandDataset(primaryTarget, { domain: domainOverride });
+    const activeSem = singleTable.semantic;
     const dField = activeSem.fields.find(f => f.role === "Date and time");
     const cField = activeSem.fields.find(f => f.role === "Category")
       ?? activeSem.fields.find(f => f.role === "Text" && !/\b(id|name|email|phone)\b/i.test(f.name));
@@ -522,6 +584,7 @@ export async function computeWorkbookAnalysis(
       clauses.push(`trim(CAST(${identifier(filterOptions.categoryColumn)} AS VARCHAR)) = ${literal(filters.categoryValue)}`);
     }
 
+    const derivedMetrics = await domainMetrics(primaryTarget,singleTable.semantic,clauses.length ? " WHERE " + clauses.join(" AND ") : "");
     if (!clauses.length) {
       const kpis: WorkbookKpi[] = singleTable.metrics.slice(0, 6).map(m => ({
         title: m.title,
@@ -537,14 +600,14 @@ export async function computeWorkbookAnalysis(
         primary: primaryTarget,
         tables,
         singleTable,
-        kpis,
+        kpis: [...derivedMetrics,...kpis].slice(0,6),
         charts: singleTable.plots.map(c => ({
           ...c,
           sourceTable: targetLabel,
           sourceVersion: targetVersion,
           calculation: c.note,
         })),
-        insights: [...insights, ...singleTable.notes],
+        insights: [...derivedMetrics.map(m=>m.title+" — "+m.value+" ("+m.note+")."), ...singleTable.plots.flatMap(p=>p.finding?[p.finding]:[]), ...insights, ...singleTable.notes],
         limitations,
         definitions: singleTable.definitions,
         tableClassifications: classifications,
@@ -570,10 +633,12 @@ export async function computeWorkbookAnalysis(
       },
     ];
 
-    for (const field of activeSem.additiveFields.slice(0, 4)) {
+    for (const field of singleTable.semantic.additiveFields.slice(0, 4)) {
+      if (singleTable.semantic.currencyFields.length && singleTable.semantic.currencySensitive(field.role)) continue;
       const col = identifier(field.name);
       const sumRes = await query(primaryTarget, `SELECT sum(CAST(${col} AS DOUBLE)) FROM ${table(primaryTarget.id)}${where}`);
-      const val = Number(sumRes.rows[0]?.[0]);
+      if (sumRes.rows[0]?.[0] == null) continue;
+      const val = Number(sumRes.rows[0][0]);
       if (!Number.isFinite(val)) continue;
       kpis.push({
         title: `Total ${field.name}`,
@@ -606,7 +671,7 @@ export async function computeWorkbookAnalysis(
         const res = await query(primaryTarget, `SELECT trim(CAST(${identifier(dim)} AS VARCHAR)) AS grp, ${aggExpr} AS val FROM ${table(primaryTarget.id)}${where} AND ${identifier(dim)} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 12`);
         filteredCharts.push({ ...c, sourceTable: targetLabel, sourceVersion: targetVersion, result: { columns: c.result.columns, rows: res.rows.map(r => [r[0], r[1]]) } });
       } else {
-        filteredCharts.push({ ...c, sourceTable: targetLabel, sourceVersion: targetVersion });
+        continue;
       }
     }
 
@@ -614,9 +679,9 @@ export async function computeWorkbookAnalysis(
       primary: primaryTarget,
       tables,
       singleTable,
-      kpis: kpis.slice(0, 6),
-      charts: filteredCharts,
-      insights: [...insights, ...singleTable.notes],
+      kpis: [...derivedMetrics,...kpis].slice(0,6),
+      charts: filteredCharts.map(c=>({...c,finding:undefined})),
+      insights: [...derivedMetrics,...kpis].map(m=>m.title+" — "+m.value+" in the filtered selection."),
       limitations,
       definitions: singleTable.definitions,
       tableClassifications: classifications,
@@ -630,42 +695,83 @@ export async function computeWorkbookAnalysis(
   }
 
   const sales = salesEntry.dataset;
-  const salesLabel = sales.workbookTableName ?? sales.sheet ?? sales.name;
+  let salesLabel = sales.workbookTableName ?? sales.sheet ?? sales.name;
   const salesVersion = sales.step?.label ?? "Original";
   const salesFields = salesEntry.semantic.fields;
-  const qtyCol = findColumn(salesFields, /\b(qty|quantity|units)\b/, true)!;
-  const priceCol = findColumn(salesFields, /\b(unit price|price|rate)\b/, true)!;
-  const discountCol = findColumn(salesFields, /\b(discount|rebate)\b/, true);
-  const dateCol = salesFields.find(f => f.role === "Date and time");
-  const channelCol = findColumn(salesFields, /\b(channel|source|medium)\b/);
+  const { quantity: qtyCol, price: priceCol, recorded } = salesEntry.measures;
+  const order = findColumn(salesFields, /^order (id|number|no|key)$/);
+  const discount = findColumn(salesFields, /\b(discount|rebate)\b/);
+  const discountCol = discount && numeric(discount.type) && (discount.currency || /\bamount\b/i.test(discount.name))
+    && !/%|rate|pct|percent/i.test(discount.name) && (!discount.currency || discount.currency === priceCol.currency) ? discount : undefined;
+  const dateCol = salesFields.find(f => f.role === "Date and time" && /\b(order|sale|sales|transaction)\b/.test(words(f.name)))
+    ?? salesFields.find(f => f.role === "Date and time");
+  const channelCol = findColumn(salesFields, /^(channel|sales channel|medium|source)$/);
+  const dimensions = [/^(product |item )?category$/, /^(product|item)( name)?$/, /^region$/, /^state$/, /^city$/, /^(customer|client)( name)?$/, /^segment$/, /^country$/, /^store( name)?$/]
+    .map(re => findColumn(salesFields,re)).filter((f): f is FieldInterpretation => !!f && f.role !== "Identifier" && !numeric(f.type));
+  const filterFields = [...(channelCol ? [channelCol] : []), ...dimensions];
+  const category = filterFields.find(f => f.name === filters?.dimension) ?? filterFields[0];
   const payStatusCol = findColumn(salesFields, /\b(payment status|status)\b/);
-  const custKeyCol = findColumn(salesFields, /\b(customer id|cust id|customer)\b/);
-
-  const currency = priceCol.currency ?? discountCol?.currency;
-  const qExpr = `COALESCE(CAST(${identifier(qtyCol.name)} AS DOUBLE), 0)`;
-  const pExpr = `COALESCE(CAST(${identifier(priceCol.name)} AS DOUBLE), 0)`;
-  const dExpr = discountCol ? `COALESCE(CAST(${identifier(discountCol.name)} AS DOUBLE), 0)` : "0";
-  const lineNetExpr = `(${qExpr} * ${pExpr} - ${dExpr})`;
-
+  const custKeyCol = findColumn(salesFields, /^(customer|cust|client) (id|number|code)$/);
+  const currency = recorded ? recorded.currency : priceCol.currency;
+  if (discount && !discountCol) limitations.push("Discount units are unclear. No discount was deducted from quantity × price.");
+  if (dimensions.some(f => /customer|client/i.test(f.name))) limitations.push("Customer names group records by spelling. Different people may share a name.");
+  const amountLabel = recorded ? "Recorded sales" : discountCol ? "Net sales" : "Gross sales";
+  const num = (name:string, prefix="") => `CAST(${prefix}${identifier(name)} AS DOUBLE)`;
+  const qExpr = num(qtyCol.name);
+  const pExpr = num(priceCol.name);
+  const derived = (prefix="") => `(${num(qtyCol.name,prefix)} * ${num(priceCol.name,prefix)}${discountCol ? " - " + num(discountCol.name,prefix) : ""})`;
+  const lineNetExpr = recorded ? num(recorded.name) : derived();
+  const joinedSales = recorded ? num(recorded.name,"s.") : derived("s.");
+  const calculation = recorded ? `Sum of ${recorded.name}` : `Sum of ${qtyCol.name} × ${priceCol.name}${discountCol ? " less " + discountCol.name : ""}`;
+  const money = (n:number) => formatMoney(n,currency,2);
+  const unitField = salesFields.find(f=>f.role==="Currency unit" || /^(currency|currency code)$/.test(words(f.name)));
+  const checkable = !recorded || (recorded.currency === priceCol.currency && (!discount || discountCol));
+  // Offer an append only for like-typed, disjoint monthly order registers.
+  let salesSource = table(sales.id);
+  let combineLabel: string | undefined;
+  const candidates = tables.filter(t=> t.columns.length===sales.columns.length &&
+    t.columns.every((c,i)=>c.name===sales.columns[i].name && c.type===sales.columns[i].type));
+  if (order && dateCol && candidates.length>1 && candidates.length<=24) {
+    const key = `nullif(trim(cast(${identifier(order.name)} as varchar)),'')`;
+    const day = safeDateSql(identifier(dateCol.name),dateCol.type);
+    const union = candidates.map(t=>`SELECT * FROM ${table(t.id)}`).join(" UNION ALL ");
+    const periods = candidates.map(t=>`SELECT min(${day}) AS start_date,max(${day}) AS end_date FROM ${table(t.id)}`).join(" UNION ALL ");
+    const safe = await query(sales,`WITH periods AS (${periods}), ranges AS (
+      SELECT start_date, lag(end_date) OVER (ORDER BY start_date) AS previous FROM periods
+    ) SELECT count(*)=count(distinct ${key}) AND count(${day})=count(*) AND
+      NOT EXISTS(SELECT 1 FROM ranges WHERE previous >= start_date)
+      FROM (${union})`);
+    if (safe.rows[0][0]==="true") {
+      combineLabel = candidates.map(t=>t.workbookTableName ?? t.sheet ?? t.name).join(" + ");
+      if (filters?.combine) {
+        salesSource = `(${union})`;
+        salesLabel = combineLabel;
+        limitations.push("Combined disjoint order registers with unique IDs. Lookup costs and operating results are kept separate.");
+      }
+    } else limitations.push("Matching sheets have overlapping dates, repeated IDs or incomplete keys. They were kept separate.");
+  }
+  if (filters?.combine && !combineLabel) limitations.push("Combined scope is no longer valid. Only the selected sales table is included.");
   // Unfiltered bounds for filter controls
   let fullSalesStart = "";
   let fullSalesEnd = "";
   if (dateCol) {
     const dSql = safeDateSql(identifier(dateCol.name), dateCol.type);
-    const pRes = await query(sales, `SELECT min(${dSql})::VARCHAR, max(${dSql})::VARCHAR FROM ${table(sales.id)} WHERE ${dSql} IS NOT NULL`);
+    const pRes = await query(sales, `SELECT min(${dSql})::VARCHAR, max(${dSql})::VARCHAR FROM ${salesSource} WHERE ${dSql} IS NOT NULL`);
     fullSalesStart = pRes.rows[0]?.[0] ?? "";
     fullSalesEnd = pRes.rows[0]?.[1] ?? "";
   }
   let categoryValues: string[] = [];
-  if (channelCol) {
-    const chRes = await query(sales, `SELECT trim(CAST(${identifier(channelCol.name)} AS VARCHAR)) FROM ${table(sales.id)} WHERE ${identifier(channelCol.name)} IS NOT NULL GROUP BY 1 ORDER BY count(*) DESC LIMIT 25`);
+  if (category) {
+    const chRes = await query(sales, `SELECT trim(CAST(${identifier(category.name)} AS VARCHAR)) FROM ${salesSource} WHERE ${identifier(category.name)} IS NOT NULL GROUP BY 1 ORDER BY count(*) DESC,1 LIMIT 500`);
     categoryValues = chRes.rows.map(r => String(r[0] ?? "")).filter(Boolean);
   }
   const filterOptions: DashboardFilterOptions = {
     dateColumn: dateCol?.name,
     dateMin: fullSalesStart || undefined,
     dateMax: fullSalesEnd || undefined,
-    categoryColumn: categoryValues.length >= 2 ? channelCol?.name : undefined,
+    categoryColumn: category?.name,
+    combineLabel,
+    dimensions: filterFields.map(f=>f.name),
     categoryValues,
   };
 
@@ -678,8 +784,9 @@ export async function computeWorkbookAnalysis(
     if (dateCol && filters?.dateTo) {
       parts.push(`${safeDateSql(`${pref}${identifier(dateCol.name)}`, dateCol.type)} <= DATE ${literal(filters.dateTo)}`);
     }
-    if (channelCol && filters?.categoryValue) {
-      parts.push(`trim(CAST(${pref}${identifier(channelCol.name)} AS VARCHAR)) = ${literal(filters.categoryValue)}`);
+    const values = filters?.values?.length ? filters.values : filters?.categoryValue ? [filters.categoryValue] : [];
+    if (category && values.length && (!filters?.dimension || filters.dimension === category.name)) {
+      parts.push(`trim(CAST(${pref}${identifier(category.name)} AS VARCHAR)) IN (${values.map(literal).join(",")})`);
     }
     return parts;
   };
@@ -688,53 +795,55 @@ export async function computeWorkbookAnalysis(
   const salesJoinPreds = makeSalesPredicates("s");
   const salesJoinWhere = salesJoinPreds.length ? ` WHERE ${salesJoinPreds.join(" AND ")}` : "";
 
+  if (category && (filters?.categoryValue || filters?.values?.length)) definitions.push({term:"Active sales filter",meaning:category.name+" · "+(filters.values?.join(", ") || filters.categoryValue)});
   // 1. Core Sales metrics directly from DuckDB
-  const salesStats = await query(sales, `
-    SELECT
-      count(*) AS orders,
-      sum(${qExpr}) AS units_sold,
-      sum(${lineNetExpr}) AS net_sales
-    FROM ${table(sales.id)}${salesWhere}
-  `);
-  const orders = Number(salesStats.rows[0]?.[0] ?? 0);
-  const unitsSold = Number(salesStats.rows[0]?.[1] ?? 0);
-  const netSales = Number(salesStats.rows[0]?.[2] ?? 0);
-
-  const kpis: WorkbookKpi[] = [
-    {
-      title: "Net sales",
-      value: formatMoney(netSales, currency),
-      rawValue: netSales,
-      note: `${orders.toLocaleString()} orders · ${unitsSold.toLocaleString()} units`,
-      sourceTable: salesLabel,
-      sourceVersion: salesVersion,
-      calculation: discountCol ? `SUM(${qtyCol.name} × ${priceCol.name} − ${discountCol.name})` : `SUM(${qtyCol.name} × ${priceCol.name})`,
-    },
-    {
-      title: "Orders",
-      value: orders.toLocaleString(),
-      rawValue: orders,
-      note: `${unitsSold.toLocaleString()} units sold`,
-      sourceTable: salesLabel,
-      sourceVersion: salesVersion,
-      calculation: "Count of transactional order rows",
-    },
-  ];
-  definitions.push({
-    term: "Net sales",
-    meaning: discountCol
-      ? `Sum of (${qtyCol.name} × ${priceCol.name}) minus per-order ${discountCol.name} across all ${orders.toLocaleString()} orders.`
-      : `Sum of ${qtyCol.name} × ${priceCol.name} across all ${orders.toLocaleString()} orders.`,
-  });
-
+  const orderKey = order ? `nullif(trim(CAST(${identifier(order.name)} AS VARCHAR)), '')` : "NULL";
+  const stats = (await query(sales, `SELECT count(*), sum(${qExpr}), sum(${lineNetExpr}),
+    count(DISTINCT ${orderKey}), count(${orderKey}), count(${lineNetExpr}), count(${qExpr}),
+    count(*) FILTER (WHERE abs(${lineNetExpr} - ${derived()}) > 0.005),
+    count(${derived()}), ${unitField ? `count(DISTINCT upper(trim(${identifier(unitField.name)}))),count(nullif(trim(${identifier(unitField.name)}),''))` : "1,count(*)"},
+    avg(${lineNetExpr}),median(${lineNetExpr}),min(${lineNetExpr}),max(${lineNetExpr}),
+    quantile_cont(${lineNetExpr}, 0.25), quantile_cont(${lineNetExpr}, 0.75),
+    stddev_samp(${lineNetExpr}), var_samp(${lineNetExpr}),
+    ${dateCol ? `count(${safeDateSql(identifier(dateCol.name),dateCol.type)})` : "count(*)"}
+    FROM ${salesSource}${salesWhere}`)).rows[0].map(Number);
+  const [records,unitsSold,netSales,distinctOrders,keyCount,valid,qtyCount,mismatch,comparable,unitCount,knownUnits,average,median,min,max,q1,q3,sd,variance,dated] = stats;
+  const orders = order && keyCount === records && records > 0 ? distinctOrders : undefined;
+  const kpis: WorkbookKpi[] = [];
+  const metric = (title:string,rawValue:number,value:string,note:string,formula:string) =>
+    ({title,rawValue,value,note,sourceTable:salesLabel,sourceVersion:salesVersion,calculation:formula});
+  if (orders !== undefined) kpis.push(metric("Orders",orders,formatNumber(orders),qtyCount === records ? `${formatNumber(unitsSold)} units sold` : "Distinct order IDs", `Distinct ${order!.name}`));
+  else kpis.push(metric("Sales records",records,formatNumber(records),"Each row counts once","Count of matching rows"));
+  if (qtyCount) kpis.push(metric("Units sold",unitsSold,formatNumber(unitsSold),`${formatNumber(qtyCount)} records with quantity`,`Sum of ${qtyCol.name}`));
+  if (salesWhere || filters?.combine) definitions.push({term:"Sales scope",meaning:salesLabel+" · "+formatNumber(records)+" records"});
+  if (!valid || unitCount !== 1 || knownUnits !== records) {
+    limitations.push(!records ? "No records match the selected filters." : !valid ? "No valid sale amounts." : "Sales amounts have different or missing currency codes. Analyze one currency at a time.");
+    return {primary:sales,tables,kpis,charts:[],insights,limitations,definitions,tableClassifications:classifications,appendCandidates,isBusinessModel:true,filterOptions};
+  }
+  kpis.unshift(metric(amountLabel,netSales,money(netSales),`${formatNumber(valid)} sales records`,calculation));
+  definitions.push({term:amountLabel,meaning:calculation});
+  if (valid >= 4) {
+    definitions.push({
+      term: "Sales distribution",
+      meaning: `The middle 50% of recorded amounts lie between ${money(q1)} and ${money(q3)} (interquartile range ${money(q3-q1)}). Sample standard deviation ${money(sd)}, variance ${formatNumber(variance)} in squared units.`,
+    });
+  }
+  if (dated < records) limitations.push(`${records-dated} records have no usable date. They stay in the total but cannot contribute to a monthly comparison.`);
+  if (valid < records) limitations.push(`${records-valid} records lacked a usable amount and are excluded from monetary results.`);
+  if (recorded) {
+    if (checkable) limitations.push(`${recorded.name} compared with quantity × price${discountCol ? " less discount" : ""}: ${mismatch} ${mismatch===1?'discrepancy':'discrepancies'} above 0.005. ${records-comparable} rows lack inputs. Recorded values retained.`);
+    else limitations.push("Recorded amounts retained. Unclear currency or discount units prevent reconciliation.");
+  }
+  insights.push(`${salesLabel} recorded ${money(netSales)} across ${formatNumber(valid)} sales records. Median ${money(median)}, range ${money(min)} to ${money(max)}.`);
+  const averageKpi = metric("Average per record",average,money(average),"Records with a sale amount", "Sales divided by records with an amount");
   // Reporting period of filtered Sales
   let salesStart = fullSalesStart;
   let salesEnd = fullSalesEnd;
   if (dateCol && salesPreds.length) {
     const dSql = safeDateSql(identifier(dateCol.name), dateCol.type);
-    const pRes = await query(sales, `SELECT min(${dSql})::VARCHAR, max(${dSql})::VARCHAR FROM ${table(sales.id)}${salesWhere}`);
-    salesStart = pRes.rows[0]?.[0] || filters?.dateFrom || fullSalesStart;
-    salesEnd = pRes.rows[0]?.[1] || filters?.dateTo || fullSalesEnd;
+    const pRes = await query(sales, `SELECT min(${dSql})::VARCHAR, max(${dSql})::VARCHAR FROM ${salesSource}${salesWhere}`);
+    salesStart = pRes.rows[0]?.[0] || "";
+    salesEnd = pRes.rows[0]?.[1] || "";
   }
 
   // Payment status breakdown (never equate Net sales to collected cash!)
@@ -746,7 +855,7 @@ export async function computeWorkbookAnalysis(
       : ` WHERE ${identifier(payStatusCol.name)} IS NOT NULL`;
     const psRes = await query(sales, `
       SELECT trim(CAST(${identifier(payStatusCol.name)} AS VARCHAR)) AS st, count(*) AS cnt
-      FROM ${table(sales.id)}${psWhere}
+      FROM ${salesSource}${psWhere}
       GROUP BY 1 ORDER BY 2 DESC
     `);
     const parts = psRes.rows.map(r => {
@@ -757,7 +866,7 @@ export async function computeWorkbookAnalysis(
       return `${label}: ${cnt.toLocaleString()}`;
     });
     if (parts.length) {
-      insights.push(`Order payment breakdown: ${parts.join(", ")}. Net sales includes both paid and pending orders, not cash already collected.`);
+      insights.push(`Payment status by record: ${parts.join(", ")}. Sales include recorded amounts regardless of collection.`);
     }
   }
 
@@ -765,32 +874,45 @@ export async function computeWorkbookAnalysis(
   const charts: WorkbookChartCard[] = [];
   const productEntry = tableSemantics.find(({ dataset, semantic }) =>
     dataset.id !== sales.id
-    && Boolean(findColumn(semantic.fields, /\b(unit cost|cost)\b/, true)),
+    && Boolean(findColumn(semantic.fields, /\b(unit cost|cost per unit)\b/, true)),
   );
-  const productRel = productEntry ? activeLink(relationships, sales.id, productEntry.dataset.id) : undefined;
+  async function validatedLookup(target: Dataset) {
+    if (filters?.combine) return;
+    const link = activeLink(relationships,sales.id,target.id);
+    if (!link) return;
+    const names = link.fromDatasetId===sales.id ? link.toColumns : link.fromColumns;
+    const factColumns = link.fromDatasetId===sales.id ? link.fromColumns : link.toColumns;
+    if (factColumns.length !== names.length || factColumns.some(name=>!sales.columns.some(c=>c.name===name))) return;
+    if (await uniqueLookup(target,names)) return link;
+    limitations.push("Duplicate or empty lookup keys prevented a join to " + (target.workbookTableName ?? target.name) + ".");
+  }
+  const productRel = productEntry ? await validatedLookup(productEntry.dataset) : undefined;
   let grossProfit: number | undefined;
   let cogs: number | undefined;
 
-  if (productEntry && productRel) {
+  if (productEntry && productRel && valid === records && qtyCount === records && (!discount || discountCol) && (!recorded || /net sales/i.test(recorded.name))) {
     const prod = productEntry.dataset;
     const prodFields = productEntry.semantic.fields;
-    const { leftCol: sProdCol, rightCol: pProdCol } = pairColumns(productRel, sales.id);
-    const unitCostCol = findColumn(prodFields, /\b(unit cost|cost)\b/, true)!;
+    const { rightCol: pProdCol } = pairColumns(productRel, sales.id);
+    const unitCostCol = findColumn(prodFields, /\b(unit cost|cost per unit)\b/, true)!;
     const prodCatCol = findColumn(prodFields, /\b(category|group|department)\b/);
     const prodNameCol = findColumn(prodFields, /\b(product name|item name|name)\b/);
 
     const costCurrency = unitCostCol.currency;
-    if (!currency || !costCurrency || currency === costCurrency) {
+    if (currency && costCurrency && currency === costCurrency) {
       const cogsRes = await query(sales, `
         SELECT
           sum(COALESCE(CAST(s.${identifier(qtyCol.name)} AS DOUBLE), 0) * COALESCE(CAST(p.${identifier(unitCostCol.name)} AS DOUBLE), 0)) AS cogs,
-          count(*) FILTER (WHERE p.${identifier(pProdCol)} IS NULL) AS unmatched
-        FROM ${table(sales.id)} s
+          count(*) FILTER (WHERE p.${identifier(pProdCol)} IS NULL OR p.${identifier(unitCostCol.name)} IS NULL) AS unmatched
+        FROM ${salesSource} s
         LEFT JOIN ${table(prod.id)} p
-          ON trim(CAST(s.${identifier(sProdCol)} AS VARCHAR)) = trim(CAST(p.${identifier(pProdCol)} AS VARCHAR))${salesJoinWhere}
+          ON ${lookupPredicate(productRel,sales.id,'p')}${salesJoinWhere}
       `);
       cogs = Number(cogsRes.rows[0]?.[0] ?? 0);
       const unmatchedProd = Number(cogsRes.rows[0]?.[1] ?? 0);
+      if (unmatchedProd > 0) {
+        limitations.push("Missing product costs prevent a reliable gross profit calculation.");
+      } else {
       grossProfit = netSales - cogs;
 
       kpis.splice(1, 0, {
@@ -806,17 +928,14 @@ export async function computeWorkbookAnalysis(
         term: "Gross profit",
         meaning: "Net sales minus cost of goods sold (quantity × product unit cost), before operating expenses.",
       });
-      if (unmatchedProd > 0) {
-        limitations.push(`${unmatchedProd.toLocaleString()} orders had no matching product cost and contributed 0 to cost of goods sold.`);
       }
-
       if (prodCatCol) {
         const catRes = await query(sales, `
           SELECT COALESCE(trim(CAST(p.${identifier(prodCatCol.name)} AS VARCHAR)), 'Unmatched') AS cat,
-                 ROUND(sum(${qExpr.replaceAll(identifier(qtyCol.name), `s.${identifier(qtyCol.name)}`)} * ${pExpr.replaceAll(identifier(priceCol.name), `s.${identifier(priceCol.name)}`)} - ${discountCol ? `COALESCE(CAST(s.${identifier(discountCol.name)} AS DOUBLE), 0)` : "0"}), 2) AS net_sales
-          FROM ${table(sales.id)} s
+                 ROUND(sum(${joinedSales}), 2) AS net_sales
+          FROM ${salesSource} s
           LEFT JOIN ${table(prod.id)} p
-            ON trim(CAST(s.${identifier(sProdCol)} AS VARCHAR)) = trim(CAST(p.${identifier(pProdCol)} AS VARCHAR))${salesJoinWhere}
+            ON ${lookupPredicate(productRel,sales.id,'p')}${salesJoinWhere}
           GROUP BY 1 ORDER BY 2 DESC
         `);
         const rows = catRes.rows.map(r => [r[0], r[1]]);
@@ -832,10 +951,10 @@ export async function computeWorkbookAnalysis(
       if (prodNameCol) {
         const topRes = await query(sales, `
           SELECT COALESCE(trim(CAST(p.${identifier(prodNameCol.name)} AS VARCHAR)), 'Unmatched') AS product_name,
-                 ROUND(sum(COALESCE(CAST(s.${identifier(qtyCol.name)} AS DOUBLE), 0) * COALESCE(CAST(s.${identifier(priceCol.name)} AS DOUBLE), 0) - ${discountCol ? `COALESCE(CAST(s.${identifier(discountCol.name)} AS DOUBLE), 0)` : "0"}), 2) AS net_sales
-          FROM ${table(sales.id)} s
+                 ROUND(sum(${joinedSales}), 2) AS net_sales
+          FROM ${salesSource} s
           LEFT JOIN ${table(prod.id)} p
-            ON trim(CAST(s.${identifier(sProdCol)} AS VARCHAR)) = trim(CAST(p.${identifier(pProdCol)} AS VARCHAR))${salesJoinWhere}
+            ON ${lookupPredicate(productRel,sales.id,'p')}${salesJoinWhere}
           GROUP BY 1 ORDER BY 2 DESC LIMIT 10
         `);
         const rows = topRes.rows.map(r => [r[0], r[1]]);
@@ -861,20 +980,42 @@ export async function computeWorkbookAnalysis(
     const dSql = safeDateSql(identifier(dateCol.name), dateCol.type);
     const mWhere = salesPreds.length ? `${salesWhere} AND ${dSql} IS NOT NULL` : ` WHERE ${dSql} IS NOT NULL`;
     const mRes = await query(sales, `
-      SELECT strftime(${dSql}, '%Y-%m') AS month, ROUND(sum(${lineNetExpr}), 2) AS net_sales
-      FROM ${table(sales.id)}${mWhere}
-      GROUP BY 1 ORDER BY 1 ASC
+      SELECT strftime(${dSql}, '%Y-%m') AS month, ROUND(sum(${lineNetExpr}), 2) AS net_sales, sum(${qExpr}) AS units
+      FROM ${salesSource}${mWhere}
+      GROUP BY 1 HAVING count(${lineNetExpr}) > 0 ORDER BY 1 ASC
     `);
     if (mRes.rows.length >= 2) {
+      const ranked = [...mRes.rows].sort((a,b)=> Number(b[1])-Number(a[1]));
+      const high = ranked[0], low = ranked.at(-1)!;
+      const comparison = `Highest monthly sales: ${high[0]} (${money(Number(high[1]))}). Lowest: ${low[0]} (${money(Number(low[1]))}).`;
+      insights.unshift(comparison);
+      const growth = valid === records && dated === records ? monthChange(mRes.rows,salesStart,salesEnd) : undefined;
+      if (growth) insights.splice(1,0,growth);
+      limitations.push("Monthly totals cover observed dates only. Boundary months may be partial. Growth requires adjacent months inside the observed range.");
+      if (qtyCount === records) charts.push({
+        title:"Monthly quantity", note:"Units sold by month",
+        result:{columns:["Month","Units"],rows:mRes.rows.map(r=>[r[0],r[2]])},
+        mapping:{kind:"line",dimension:dateCol.name,measure:qtyCol.name,second:qtyCol.name,aggregation:"sum",sort:"dimension"}
+      });
+      let cumulative = 0;
+      const months = mRes.rows.map(([period, value, units]) => {
+        cumulative += Number(value);
+        return [period, money(Number(value)), units, money(cumulative)];
+      });
       charts.unshift({
-        title: "Monthly net sales",
+        details: { columns: ["Month", amountLabel, "Units", "Running total"], rows: months },
+        title: "Monthly " + amountLabel.toLowerCase(),
         note: salesStart && salesEnd ? `${salesStart} to ${salesEnd}` : "Monthly trend",
-        finding: `Peak month: ${mRes.rows.reduce((a, b) => Number(b[1]) > Number(a[1]) ? b : a)[0]}.`,
+        finding: comparison,
         result: { columns: ["Month", "Net sales"], rows: mRes.rows.map(r => [r[0], r[1]]) },
         mapping: { kind: "line", dimension: dateCol.name, measure: priceCol.name, second: priceCol.name, aggregation: "sum", sort: "dimension" },
       });
     }
   }
+
+  const pivots = await salesPivots(sales,dimensions.map(f=>f.name),salesWhere,lineNetExpr,qExpr,pExpr,recorded?.name ?? priceCol.name,amountLabel,netSales,money,salesSource);
+  charts.push(...pivots.charts);
+  insights.push(...pivots.insights);
 
   // 4. Net sales by channel
   if (channelCol) {
@@ -883,7 +1024,7 @@ export async function computeWorkbookAnalysis(
       : ` WHERE ${identifier(channelCol.name)} IS NOT NULL`;
     const chRes = await query(sales, `
       SELECT trim(CAST(${identifier(channelCol.name)} AS VARCHAR)) AS channel, ROUND(sum(${lineNetExpr}), 2) AS net_sales
-      FROM ${table(sales.id)}${chWhere}
+      FROM ${salesSource}${chWhere}
       GROUP BY 1 ORDER BY 2 DESC
     `);
     if (chRes.rows.length >= 2) {
@@ -904,13 +1045,13 @@ export async function computeWorkbookAnalysis(
       : ` WHERE ${identifier(payStatusCol.name)} IS NOT NULL`;
     const psChartRes = await query(sales, `
       SELECT trim(CAST(${identifier(payStatusCol.name)} AS VARCHAR)) AS status, count(*) AS orders
-      FROM ${table(sales.id)}${psWhere} GROUP BY 1 ORDER BY 2 DESC
+      FROM ${salesSource}${psWhere} GROUP BY 1 ORDER BY 2 DESC
     `);
     if (psChartRes.rows.length >= 2) {
       charts.push({
-        title: "Orders by payment status",
-        note: "Order counts — unpaid orders still appear in billed net sales",
-        result: { columns: [payStatusCol.name, "Orders"], rows: psChartRes.rows.map(r => [r[0], r[1]]) },
+        title: "Records by payment status",
+        note: "Includes paid and unpaid records",
+        result: { columns: [payStatusCol.name, "Records"], rows: psChartRes.rows.map(r => [r[0], r[1]]) },
         mapping: { kind: "bar", dimension: payStatusCol.name, measure: payStatusCol.name, second: payStatusCol.name, aggregation: "count", sort: "descending" },
       });
     }
@@ -921,17 +1062,17 @@ export async function computeWorkbookAnalysis(
     dataset.id !== sales.id
     && (/\bcustomer\b/i.test(dataset.workbookTableName ?? dataset.sheet ?? dataset.name) || Boolean(findColumn(semantic.fields, /\b(customer name|preferred contact)\b/))),
   );
-  const customerRel = customerEntry ? activeLink(relationships, sales.id, customerEntry.dataset.id) : undefined;
+  const customerRel = customerEntry ? await validatedLookup(customerEntry.dataset) : undefined;
   if (customerEntry && custKeyCol) {
     const cust = customerEntry.dataset;
-    const distinctCustRes = await query(sales, `SELECT count(DISTINCT trim(CAST(${identifier(custKeyCol.name)} AS VARCHAR))) FROM ${table(sales.id)}${salesWhere}`);
+    const distinctCustRes = await query(sales, `SELECT count(DISTINCT trim(CAST(${identifier(custKeyCol.name)} AS VARCHAR))) FROM ${salesSource}${salesWhere}`);
     const distinctCustInSales = Number(distinctCustRes.rows[0]?.[0] ?? 0);
     if (customerRel) {
-      const { leftCol: scCol, rightCol: ccCol } = pairColumns(customerRel, sales.id);
+      const { rightCol: ccCol } = pairColumns(customerRel, sales.id);
       const unmRes = await query(sales, `
         SELECT count(*) FILTER (WHERE c.${identifier(ccCol)} IS NULL)
-        FROM ${table(sales.id)} s
-        LEFT JOIN ${table(cust.id)} c ON trim(CAST(s.${identifier(scCol)} AS VARCHAR)) = trim(CAST(c.${identifier(ccCol)} AS VARCHAR))${salesJoinWhere}
+        FROM ${salesSource} s
+        LEFT JOIN ${table(cust.id)} c ON ${lookupPredicate(customerRel,sales.id,'c')}${salesJoinWhere}
       `);
       const unmatched = Number(unmRes.rows[0]?.[0] ?? 0);
       if (unmatched > 0) {
@@ -941,9 +1082,9 @@ export async function computeWorkbookAnalysis(
       if (segCol) {
         const custRegionRes = await query(sales, `
           SELECT COALESCE(trim(CAST(c.${identifier(segCol.name)} AS VARCHAR)), 'Unmatched') AS grp,
-                 ROUND(sum(COALESCE(CAST(s.${identifier(qtyCol.name)} AS DOUBLE), 0) * COALESCE(CAST(s.${identifier(priceCol.name)} AS DOUBLE), 0) - ${discountCol ? `COALESCE(CAST(s.${identifier(discountCol.name)} AS DOUBLE), 0)` : "0"}), 2) AS net_sales
-          FROM ${table(sales.id)} s
-          LEFT JOIN ${table(cust.id)} c ON trim(CAST(s.${identifier(scCol)} AS VARCHAR)) = trim(CAST(c.${identifier(ccCol)} AS VARCHAR))${salesJoinWhere}
+                 ROUND(sum(${joinedSales}), 2) AS net_sales
+          FROM ${salesSource} s
+          LEFT JOIN ${table(cust.id)} c ON ${lookupPredicate(customerRel,sales.id,'c')}${salesJoinWhere}
           GROUP BY 1 ORDER BY 2 DESC
         `);
         charts.push({
@@ -963,13 +1104,14 @@ export async function computeWorkbookAnalysis(
       || Boolean(findColumn(semantic.fields, /\b(expense id|payment method)\b/)))
     && Boolean(findColumn(semantic.fields, /\b(amount|cost|spend)\b/, true)),
   );
-  if (expenseEntry) {
+  if (expenseEntry && !expenseEntry.semantic.currencyFields.length) {
     const exp = expenseEntry.dataset;
     const expFields = expenseEntry.semantic.fields;
     const expAmtCol = findColumn(expFields, /\b(amount|cost|spend)\b/, true)!;
     const expCatCol = findColumn(expFields, /\b(category|department)\b/);
     const expDateCol = expFields.find(f => f.role === "Date and time");
     const expCurr = expAmtCol.currency;
+    if (filters?.categoryValue || filters?.values?.length) limitations.push("Expense totals are company-wide and do not use the sales group selection.");
 
     const expPreds: string[] = [];
     if (expDateCol && filters?.dateFrom) {
@@ -980,10 +1122,10 @@ export async function computeWorkbookAnalysis(
     }
     const expWhere = expPreds.length ? ` WHERE ${expPreds.join(" AND ")}` : "";
 
-    const expSumRes = await query(exp, `SELECT sum(COALESCE(CAST(${identifier(expAmtCol.name)} AS DOUBLE), 0)) FROM ${table(exp.id)}${expWhere}`);
+    const expSumRes = await query(exp, `SELECT sum(CAST(${identifier(expAmtCol.name)} AS DOUBLE)), count(*)=count(${identifier(expAmtCol.name)}) FROM ${table(exp.id)}${expWhere}`);
     const opex = Number(expSumRes.rows[0]?.[0] ?? 0);
 
-    let expPeriodOk = true;
+    let expPeriodOk = false;
     let expRange = "";
     if (expDateCol) {
       const edSql = safeDateSql(identifier(expDateCol.name), expDateCol.type);
@@ -991,19 +1133,21 @@ export async function computeWorkbookAnalysis(
       const eStart = epRes.rows[0]?.[0] ?? "";
       const eEnd = epRes.rows[0]?.[1] ?? "";
       expRange = eStart && eEnd ? `${eStart} to ${eEnd}` : "";
-      if (salesStart && salesEnd && eStart && eEnd && (eEnd < salesStart || eStart > salesEnd)) expPeriodOk = false;
+      expPeriodOk = Boolean(salesStart && salesEnd && eStart && eEnd && eStart.slice(0,7) === salesStart.slice(0,7) && eEnd.slice(0,7) === salesEnd.slice(0,7));
     }
 
-    const currencyOk = !currency || !expCurr || currency === expCurr;
-    kpis.push({
+    const currencyOk = Boolean(currency && expCurr && currency === expCurr);
+    if (expSumRes.rows[0]?.[0] != null) kpis.push({
       title: "Operating expenses",
+      sourceTable: exp.workbookTableName ?? exp.name, sourceVersion: exp.step?.label ?? "Original",
       value: formatMoney(opex, expCurr ?? currency),
       rawValue: opex,
       note: expRange || `${exp.rowCount.toLocaleString()} expense entries`,
     });
 
-    if (grossProfit !== undefined && currencyOk && expPeriodOk && !filters?.categoryValue) {
+    if (grossProfit !== undefined && expSumRes.rows[0]?.[1]==="true" && currencyOk && expPeriodOk && !filters?.categoryValue && !filters?.values?.length) {
       const opResult = grossProfit - opex;
+      insights.unshift(`Gross profit of ${money(grossProfit)} less operating expenses of ${money(opex)} gives an operating result of ${money(opResult)}.`);
       kpis.push({
         title: "Operating result",
         value: formatMoney(opResult, currency ?? expCurr),
@@ -1014,13 +1158,13 @@ export async function computeWorkbookAnalysis(
         term: "Operating result",
         meaning: "Gross profit minus operating expenses over the matching period (before non-operating items and taxes).",
       });
-    } else if (filters?.categoryValue) {
-      limitations.push("Operating result is omitted while filtering sales by channel because operating expenses apply company-wide.");
+    } else if (filters?.categoryValue || filters?.values?.length) {
+      limitations.push("Operating result is omitted while filtering sales by group because operating expenses apply company-wide.");
     } else if (grossProfit !== undefined && (!currencyOk || !expPeriodOk)) {
       limitations.push("Operating result was omitted because Sales and Expenses cover non-overlapping currencies or date ranges.");
     }
 
-    if (expCatCol) {
+    if (expCatCol && expSumRes.rows[0]?.[0] != null) {
       const eCatWhere = expPreds.length
         ? `${expWhere} AND ${identifier(expCatCol.name)} IS NOT NULL`
         : ` WHERE ${identifier(expCatCol.name)} IS NOT NULL`;
@@ -1031,6 +1175,7 @@ export async function computeWorkbookAnalysis(
       `);
       charts.push({
         title: "Operating expenses by category",
+        sourceTable: exp.workbookTableName ?? exp.name, sourceVersion: exp.step?.label ?? "Original",
         note: expRange || "Independent expense breakdown",
         finding: eCatRes.rows[0] ? `${eCatRes.rows[0][0]} accounts for ${formatMoney(Number(eCatRes.rows[0][1]), expCurr ?? currency)}.` : undefined,
         result: { columns: [expCatCol.name, "Expenses"], rows: eCatRes.rows.map(r => [r[0], r[1]]) },
@@ -1050,27 +1195,41 @@ export async function computeWorkbookAnalysis(
     const stockCol = findColumn(invFields, /\b(stock quantity|stock|on hand)\b/, true)!;
     const reorderCol = findColumn(invFields, /\b(reorder level|reorder|min stock)\b/, true);
     const sId = identifier(stockCol.name);
+    const snapshot = invFields.find(f=>f.role==="Date and time");
+    const productId = findColumn(invFields,/^(product id|sku|item id)$/);
+    const dateKey = snapshot ? identifier(snapshot.name) : undefined;
     const invRes = await query(inv, `
       SELECT
         sum(COALESCE(CAST(${sId} AS DOUBLE), 0)) AS total_stock,
-        count(*) FILTER (WHERE COALESCE(CAST(${sId} AS DOUBLE), 0) = 0) AS out_of_stock,
-        ${reorderCol ? `count(*) FILTER (WHERE CAST(${sId} AS DOUBLE) < CAST(${identifier(reorderCol.name)} AS DOUBLE))` : "0"} AS below_reorder
+        count(*) FILTER (WHERE CAST(${sId} AS DOUBLE) = 0) AS out_of_stock,
+        ${reorderCol ? `count(*) FILTER (WHERE CAST(${sId} AS DOUBLE) < CAST(${identifier(reorderCol.name)} AS DOUBLE))` : "0"} AS below_reorder,
+        ${dateKey ? `count(distinct ${dateKey})=1 AND count(${dateKey})=count(*)` : "true"},
+        ${productId ? `count(distinct ${identifier(productId.name)})=count(*)` : "false"},
+        count(${sId})=count(*)
       FROM ${table(inv.id)}
     `);
     const totalStock = Number(invRes.rows[0]?.[0] ?? 0);
     const outOfStock = Number(invRes.rows[0]?.[1] ?? 0);
     const belowReorder = Number(invRes.rows[0]?.[2] ?? 0);
-    insights.push(
+    if (!invRes.rows[0].slice(3).every(v=>v==="true")) {
+      limitations.push("Inventory totals require one snapshot date, a unique product key and complete stock quantities.");
+    } else insights.push(
       `Inventory snapshot (${inv.rowCount} products): ${totalStock.toLocaleString()} total units on hand · ${outOfStock} out of stock${reorderCol ? ` · ${belowReorder} strictly below reorder level` : ""}.`,
     );
   }
 
+  if (kpis.length < 6) kpis.push(averageKpi);
+  else definitions.push({term:"Average per record",meaning:averageKpi.value + " per recorded sales amount"});
+  const supporting = await query(sales,`SELECT * FROM ${salesSource}${salesWhere} LIMIT 50`);
   return {
+    supporting,
     primary: sales,
     tables,
     kpis: kpis.slice(0, 6),
     charts: charts.map(c => ({
       ...c,
+      title:c.title.replace(/net sales/gi, m=>m[0]==='N'?amountLabel:amountLabel.toLowerCase()),
+      result:{...c.result,columns:c.result.columns.map(col=>col==='Net sales'?amountLabel:col)},
       sourceTable: c.sourceTable ?? salesLabel,
       sourceVersion: c.sourceVersion ?? salesVersion,
     })),
@@ -1103,7 +1262,8 @@ export function buildWorkbookReport(
     : `${analysis.tables.filter(d => Boolean(d.parentId)).length} of ${analysis.tables.length} active sheets cleaned`;
 
   const execSummaryText = [
-    analysis.insights[0] ?? "Summary computed locally from the active project data.",
+    analysis.insights.slice(0,2).join(" ") || analysis.kpis.map(k=>k.title+" — "+k.value).join(" · ") || "No measurable fields were found in this selection.",
+    ...analysis.definitions.filter(d=>d.term.includes("filter") || d.term==="Sales scope").map(d=>d.term+" · "+d.meaning),
     opts?.aiSummary ? `Local AI summary: ${opts.aiSummary}` : "",
   ].filter(Boolean).join("\n\n");
 
@@ -1171,13 +1331,13 @@ export function buildWorkbookReport(
       title: "Trend analysis & key findings",
       text: analysis.insights.length
         ? analysis.insights.map(item => `• ${item}`).join("\n")
-        : "No secondary findings generated for the active selection.",
+        : "A comparison needs more than one group or reporting period with valid measurements.",
     }),
     ...(analysis.definitions.length
       ? [section({
         kind: "table",
         title: "Calculation methodology & definitions",
-        text: "All metrics below were calculated deterministically from local workbook records without fabricated estimates.",
+        text: "Calculations use the selected workbook versions and active filters.",
         result: {
           columns: ["Metric", "Definition / Formula"],
           rows: analysis.definitions.map(d => [d.term, d.meaning]),
@@ -1189,7 +1349,7 @@ export function buildWorkbookReport(
       title: "Data quality & limitations",
       text: analysis.limitations.length
         ? analysis.limitations.map(item => `• ${item}`).join("\n")
-        : "No conflicting currencies, missing calculation prerequisites, or unverified joins detected across the analyzed worksheets.",
+        : "Review source values and reporting coverage before comparing periods.",
     }),
   ];
 

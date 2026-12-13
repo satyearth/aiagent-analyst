@@ -16,6 +16,7 @@ export function DashboardChartCard({
   canMoveRight,
   onMove,
   onHide,
+  onPick,
   onStyleChange,
   onFullscreen,
   onDownloadPng,
@@ -28,6 +29,7 @@ export function DashboardChartCard({
   canMoveRight: boolean;
   onMove: (dir: -1 | 1) => void;
   onHide: () => void;
+  onPick?: (value:string)=>void;
   onStyleChange: (kind: string, color: string) => void;
   onFullscreen: () => void;
   onDownloadPng: () => void;
@@ -73,10 +75,21 @@ export function DashboardChartCard({
         kind={kind}
         color={color || undefined}
         integerTicks={chart.mapping.aggregation === "count"}
+        onPick={onPick}
         smoothLines={false}
       />
       {chart.finding && <p className="db-card-finding">{chart.finding}</p>}
 
+      {chart.details && <details>
+        <summary>View details</summary>
+        <div className="bn-preview"><ResultTable result={chart.details} nullLabel="" /></div>
+        {onPick && <label>Filter dashboard by {chart.mapping.dimension}{" "}
+          <select value="" onChange={e=>onPick(e.target.value)}>
+            <option value="" disabled>Choose a group</option>
+            {chart.result.rows.map(([value])=>value && <option key={value}>{value}</option>)}
+          </select>
+        </label>}
+      </details>}
       <details>
         <summary>Customize style &amp; inspect values</summary>
         <div className="bn-stack" style={{ marginTop: "var(--space-2)" }}>

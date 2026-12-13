@@ -11,6 +11,13 @@ function fakeDataset(overrides) {
   };
 }
 
+test("equally sized months are candidates, not proven copies",()=>{
+  const months=["January","February"].map(name=>fakeDataset({id:name,name,columns:["Order ID","Amount"]}));
+  const result=classifyWorkbookTables(months);
+  assert.equal(result.usableTables.length,2);
+  assert.equal(result.appendCandidates.length,1);
+});
+
 test("classifyWorkbookTables excludes duplicate copies and helper exercises from primary analysis", () => {
   const sales = fakeDataset({
     id: "sales-clean",

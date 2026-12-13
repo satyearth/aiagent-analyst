@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dataset } from "@/lib/storage/catalog";
-import { editDataset, original } from "@/lib/storage/catalog";
+import { editDataset } from "@/lib/storage/catalog";
 import { download } from "@/lib/exports/download";
-import { page } from "@/lib/database/engine";
+import { downloadCleanedWorkbook, downloadOriginalWorkbook } from "@/lib/exports/workbook-download";
 import { emptyModel, validateModel } from "@/lib/analytics/modeling";
 import {
   activeProjectTables,
@@ -21,7 +21,6 @@ import { errorText } from "@/hooks/use-async-resource";
 import { Chart, ResultTable } from "@/components/ui/chart";
 import { useDatasets } from "@/providers/dataset-provider";
 import { Glyph } from "@/components/ui/glyph";
-import { LocalIntelligenceControl } from "@/components/ui/local-ai-toggle";
 import { requestGroundedReportSummary, useLocalAiState } from "@/lib/intelligence/local-ai";
 import { DashboardChartCard, safeName } from "./chart-card";
 
@@ -30,6 +29,8 @@ export function DashboardView({ data }: { data: Dataset }) {
   const aiState = useLocalAiState();
 
   const savedConfig = data.beginnerDashboard;
+  const [section, setSection] = useState("Overview");
+  const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<DashboardFilters>(() => savedConfig?.filters ?? {});
   const [hiddenCharts, setHiddenCharts] = useState<string[]>(() => savedConfig?.hiddenCharts ?? []);
   const [chartOrder, setChartOrder] = useState<string[]>(() => savedConfig?.chartOrder ?? []);
@@ -42,6 +43,7 @@ export function DashboardView({ data }: { data: Dataset }) {
     dataId: string;
     tablesSignature: string;
     relKey: string;
+    filters: DashboardFilters;
   }>();
   const analysis = analysisState?.result;
   const [pendingLinks, setPendingLinks] = useState<ConnectionProposal[]>([]);
@@ -76,7 +78,7 @@ export function DashboardView({ data }: { data: Dataset }) {
       res => {
         if (!live) return;
         setLoadError("");
-        setAnalysisState({ result: res, dataId: data.id, tablesSignature, relKey });
+        setAnalysisState({ result: res, dataId: data.id, tablesSignature, relKey, filters });
       },
       err => {
         if (live) setLoadError(errorText(err));
@@ -84,7 +86,7 @@ export function DashboardView({ data }: { data: Dataset }) {
     );
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data.id, tablesSignature, relKey, filters.dateFrom, filters.dateTo, filters.categoryValue, reloadTick]);
+  }, [data.id, tablesSignature, relKey, filters, reloadTick]);
 
   // Surface safe optional multi-sheet connections when relevant and unconfirmed
   useEffect(() => {
@@ -93,7 +95,7 @@ export function DashboardView({ data }: { data: Dataset }) {
       queueMicrotask(() => { if (live) setPendingLinks([]); });
       return;
     }
-    void proposeWorkbookImprovements(activeTables, project?.model?.relationships ?? [])
+    void proposeWorkbookImprovements(activeTables, project?.model?.relationships ?? [], true)
       .then(res => {
         if (!live) return;
         setPendingLinks(res.connections.filter(c => c.safe && !c.alreadySaved));
@@ -109,6 +111,7 @@ export function DashboardView({ data }: { data: Dataset }) {
       queueMicrotask(() => { if (live) setAiNote(undefined); });
       return;
     }
+    queueMicrotask(()=>{ if (live) setAiNote(undefined); });
     const facts = [
       ...analysis.kpis.map(k => `${k.title}: ${k.value} (${k.note})`),
       ...analysis.insights,
@@ -137,7 +140,7 @@ export function DashboardView({ data }: { data: Dataset }) {
       }
       await refreshAll();
     } catch {
-      // Non-fatal persistence safeguard
+      setActionError("Dashboard settings could not be saved. Check browser storage before opening the report.");
     }
   }
 
@@ -164,6 +167,7 @@ export function DashboardView({ data }: { data: Dataset }) {
   }
 
   function resetDashboard() {
+    setSection("Overview");
     setFilters({});
     setHiddenCharts([]);
     setChartOrder([]);
@@ -185,9 +189,9 @@ export function DashboardView({ data }: { data: Dataset }) {
             {
               id: crypto.randomUUID(),
               fromDatasetId: link.left.id,
-              fromColumns: [link.leftColumn],
+              fromColumns: link.leftColumns,
               toDatasetId: link.right.id,
-              toColumns: [link.rightColumn],
+              toColumns: link.rightColumns,
               cardinality: link.cardinality,
               direction: "single" as const,
               active: true,
@@ -214,7 +218,19 @@ export function DashboardView({ data }: { data: Dataset }) {
     return [...raw].sort((a, b) => (rank.get(a.title) ?? 999) - (rank.get(b.title) ?? 999));
   }, [analysis?.charts, chartOrder]);
 
-  const visibleCharts = orderedCharts.filter(c => !hiddenCharts.includes(c.title));
+  const availableCharts = orderedCharts.filter(c => !hiddenCharts.includes(c.title));
+  const sections = new Map<string,WorkbookChartCard[]>();
+  if (availableCharts.length > 10) {
+    sections.set("Overview",availableCharts.slice(0,4));
+    for (const chart of availableCharts) {
+      const group = chart.mapping.kind === "line" ? "Trends" : /distribution/i.test(chart.title) ? "Distributions"
+        : /region|state|city|country/i.test(chart.title) ? "Locations" : "Breakdowns";
+      sections.set(group,[...(sections.get(group) ?? []),chart]);
+    }
+    sections.set("All charts",availableCharts);
+  }
+  const activeSection = sections.has(section) ? section : "Overview";
+  const visibleCharts = sections.get(activeSection) ?? availableCharts;
 
   function moveChart(title: string, dir: -1 | 1) {
     const titles = visibleCharts.map(c => c.title);
@@ -223,14 +239,15 @@ export function DashboardView({ data }: { data: Dataset }) {
     if (idx < 0 || target < 0 || target >= titles.length) return;
     const swapped = [...titles];
     [swapped[idx], swapped[target]] = [swapped[target], swapped[idx]];
-    const fullOrder = [...swapped, ...hiddenCharts.filter(h => !swapped.includes(h))];
+    let next = 0;
+    const fullOrder = orderedCharts.map(c=>titles.includes(c.title) ? swapped[next++] : c.title);
     setChartOrder(fullOrder);
     void persistDashboard({ filters, hiddenCharts, chartOrder: fullOrder, chartStyles });
   }
 
   const bookLabel = (data.workbookName ?? shortDatasetLabel(data)).replace(/\.[^.]+$/, "");
   const isCustomized =
-    Boolean(filters.dateFrom || filters.dateTo || filters.categoryValue)
+    Boolean(filters.dateFrom || filters.dateTo || filters.categoryValue || filters.combine || filters.dimension || filters.values?.length)
     || hiddenCharts.length > 0
     || chartOrder.length > 0
     || Object.keys(chartStyles).length > 0;
@@ -250,42 +267,17 @@ export function DashboardView({ data }: { data: Dataset }) {
   }
 
   async function downloadExcel() {
-    const multi = activeTables.length > 1 && Boolean(data.workbookName);
-    if (multi) {
-      const totalCells = activeTables.reduce((s, d) => s + d.rowCount * d.columns.length, 0);
-      if (totalCells > 200000 || activeTables.some(d => d.rowCount > 1048575 || d.columns.length > 16384)) {
-        throw new Error("Workbook exceeds browser Excel export limit. Download CSV instead.");
-      }
-      const { multiSheetWorkbookExport } = await import("@/lib/exports/xlsx");
-      const sheets = [];
-      for (const ds of activeTables) {
-        const res = await page(ds, { search: "", filters: [], sorting: [], offset: 0, limit: ds.rowCount });
-        sheets.push({
-          name: shortDatasetLabel(ds),
-          columns: ds.columns.map(c => c.name),
-          types: ds.columns.map(c => c.type),
-          rows: res.rows,
-          freezeHeader: true,
-          autoFilter: true,
-        });
-      }
-      download(multiSheetWorkbookExport(sheets), `${safeName(bookLabel)}-cleaned.xlsx`);
-      return "Cleaned Excel workbook downloaded (values & headers only — formulas aren't carried over).";
-    }
-    const { exportRows } = await import("@/lib/exports/export");
-    download(await exportRows(data, "xlsx", new AbortController().signal, () => {}), `${safeName(bookLabel)}-cleaned.xlsx`);
-    return "Cleaned Excel file downloaded (values & headers only).";
+    return "Downloaded " + await downloadCleanedWorkbook(data,datasets) + ". Regenerated values only. Use Original file for formulas and formatting.";
   }
 
   async function downloadCsv() {
     const { exportRows } = await import("@/lib/exports/export");
-    download(await exportRows(data, "csv", new AbortController().signal, () => {}), `${safeName(bookLabel)}-cleaned.csv`);
-    return "Cleaned CSV downloaded.";
+    download(await exportRows(data, "csv", new AbortController().signal, () => {}), `${safeName(bookLabel)}-${data.parentId?'cleaned':'unchanged'}.csv`);
+    return "Selected sheet downloaded as CSV.";
   }
 
   async function downloadOriginalFile() {
-    const blob = await original(data);
-    download(blob, data.workbookName ?? `${safeName(bookLabel)}-original.${data.format || "xlsx"}`);
+    await downloadOriginalWorkbook(data,datasets);
     return "Original workbook downloaded.";
   }
 
@@ -331,7 +323,7 @@ export function DashboardView({ data }: { data: Dataset }) {
     analysisState
     && analysisState.dataId === data.id
     && analysisState.tablesSignature === tablesSignature
-    && analysisState.relKey === relKey,
+    && analysisState.relKey === relKey && analysisState.filters === filters,
   );
   if (!analysis || !matchesActive) {
     return (
@@ -352,14 +344,14 @@ export function DashboardView({ data }: { data: Dataset }) {
         <div className="ss-head-title">
           <h1>{bookLabel}</h1>
           <p className="ss-head-meta">
-            Scope: {shortDatasetLabel(analysis.primary)} ({analysis.primary.step?.label ?? "Original"} · {analysis.primary.rowCount.toLocaleString()} rows)
+            {shortDatasetLabel(analysis.primary)} ({analysis.primary.step?.label ?? "Original"} · {analysis.primary.rowCount.toLocaleString()} rows)
             {analysis.reportingPeriod ? ` · ${analysis.reportingPeriod}` : ""}
-            {` · ${analysis.tables.length} active ${analysis.tables.length === 1 ? "table" : "tables"} · Computed in your browser`}
+            {` · ${analysis.tables.length} active ${analysis.tables.length === 1 ? "table" : "tables"}`}
           </p>
         </div>
 
         <div className="ss-head-actions">
-          <Link className="ws-tool" href="/cleaned">Cleaned Workbook</Link>
+          <Link className="ws-tool" href="/cleaned">{activeTables.some(t=>t.parentId) ? "Cleaned Workbook" : "Unchanged workbook"}</Link>
           <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void runAction("Preparing Excel…", downloadExcel)}>
             Download Excel
           </button>
@@ -394,6 +386,10 @@ export function DashboardView({ data }: { data: Dataset }) {
         </section>
       )}
 
+      {fOpts?.combineLabel && <label className="bn-check">
+        <input type="checkbox" checked={!!filters.combine} onChange={e=>updateFilters({combine:e.target.checked})} />
+        Combine non-overlapping sales periods · {fOpts.combineLabel}
+      </label>}
       {hasFilters && (
         <section className="ss-toolbar" aria-label="Dashboard filters">
           <div className="ss-toolbar-group">
@@ -421,12 +417,18 @@ export function DashboardView({ data }: { data: Dataset }) {
                 </label>
               </>
             )}
+            {(fOpts?.dimensions?.length ?? 0) > 1 && <label>Group by{" "}
+              <select value={fOpts?.categoryColumn} onChange={e=>{setSearch("");updateFilters({...filters,dimension:e.target.value,values:undefined,categoryValue:undefined});}}>
+                {fOpts?.dimensions?.map(name=><option key={name}>{name}</option>)}
+              </select>
+            </label>}
             {fOpts?.categoryColumn && (
               <label style={{ fontSize: "0.82rem", color: "var(--soft)" }}>
                 {fOpts.categoryColumn}{" "}
                 <select
+                  aria-label={fOpts.categoryColumn}
                   value={filters.categoryValue ?? ""}
-                  onChange={e => updateFilters({ ...filters, categoryValue: e.target.value || undefined })}
+                  onChange={e => updateFilters({ ...filters, values:undefined, categoryValue: e.target.value || undefined })}
                 >
                   <option value="">All</option>
                   {fOpts.categoryValues.map(val => (
@@ -435,6 +437,19 @@ export function DashboardView({ data }: { data: Dataset }) {
                 </select>
               </label>
             )}
+            {fOpts?.dimensions?.length && fOpts.categoryValues.length > 1 ? (
+              <details className="db-filter-menu">
+                <summary>{filters.values?.length ? filters.values.length+" selected" : "Select multiple"}</summary>
+                <div>
+                  <input aria-label="Search groups" type="search" placeholder="Search groups" value={search} onChange={e=>setSearch(e.target.value)}/>
+                  {fOpts.categoryValues.filter(v=>v.toLowerCase().includes(search.toLowerCase())).map(v=>{
+                    const values = filters.values ?? (filters.categoryValue?[filters.categoryValue]:[]);
+                    return <label key={v}><input type="checkbox" checked={values.includes(v)} onChange={e=>updateFilters({...filters,categoryValue:undefined,values:e.target.checked?[...values,v]:values.filter(x=>x!==v)})}/>{v}</label>;
+                  })}
+                </div>
+              </details>
+            ):null}
+            {(filters.categoryValue || filters.values?.length || filters.dateFrom || filters.dateTo) ? <button type="button" className="ws-tool" onClick={()=>{setSearch("");updateFilters({});}}>Reset filters</button> : null}
           </div>
 
           <div className="ss-toolbar-group">
@@ -465,6 +480,7 @@ export function DashboardView({ data }: { data: Dataset }) {
       {notice && <p role="status" className="bn-message">{notice}</p>}
       {(actionError || loadError) && <p role="alert" className="bn-message">{actionError || loadError}</p>}
 
+      {filters.values?.length ? <p className="bn-soft">{fOpts?.categoryColumn} · {filters.values.join(", ")}</p> : null}
       {analysis.kpis.length > 0 && (
         <section className="bn-metrics db-kpis-strip" aria-label="Key numbers">
           {analysis.kpis.map(k => (
@@ -480,13 +496,17 @@ export function DashboardView({ data }: { data: Dataset }) {
         </section>
       )}
 
+      {sections.size > 0 && <nav aria-label="Analysis sections" className="db-sections">
+        {[...sections.keys()].map(s=><button type="button" key={s} aria-pressed={s===activeSection} onClick={()=>setSection(s)}>{s}</button>)}
+      </nav>}
       {visibleCharts.length > 0 && (
         <div className="bn-plots">
           {visibleCharts.map((chart, idx) => (
             <DashboardChartCard
               key={chart.title}
               chart={chart}
-              featured={idx === leadTrendIdx || (leadTrendIdx === -1 && idx === 0 && visibleCharts.length % 2 === 1)}
+              onPick={fOpts?.dimensions?.includes(chart.mapping.dimension) ? value => updateFilters({...filters,dimension:chart.mapping.dimension,categoryValue:value,values:undefined}) : undefined}
+              featured={visibleCharts.length % 2 === 1 && idx === Math.max(0,leadTrendIdx)}
               style={chartStyles[chart.title] ?? { kind: chart.mapping.kind, color: "" }}
               canMoveLeft={idx > 0}
               canMoveRight={idx < visibleCharts.length - 1}
@@ -501,6 +521,10 @@ export function DashboardView({ data }: { data: Dataset }) {
         </div>
       )}
 
+      {analysis.supporting?.rows.length ? <details className="bn-panel">
+        <summary>View supporting sales records · first {analysis.supporting.rows.length}</summary>
+        <div className="bn-preview"><ResultTable result={analysis.supporting} nullLabel="" /></div>
+      </details> : null}
       <div className="db-summary-grid">
         {summaryChart && (
           <section className="bn-panel bn-stack" aria-label="Top breakdown summary table">
@@ -581,7 +605,7 @@ export function DashboardView({ data }: { data: Dataset }) {
           </details>
         )}
 
-        <LocalIntelligenceControl compact />
+
       </section>
 
       <dialog

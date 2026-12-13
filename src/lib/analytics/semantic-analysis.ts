@@ -306,6 +306,14 @@ function classifyFieldInner(
     };
   }
 
+  if (isNum && /\b(stock|on hand|balance|snapshot|reorder level)\b/.test(n)) {
+    return {
+      name: col.name, column: col.name, type: col.type, role: "Snapshot", subtype: "quantity",
+      additive: false, aggregatable: false, chartable: false, meaningfulSummary: "none", genericName: generic,
+      reason: "A point-in-time value cannot be added across reporting dates.", clarification,
+    };
+  }
+
   // 3. Dates (typed OR header keywords OR date-like text values)
   if (
     isDate
@@ -341,7 +349,7 @@ function classifyFieldInner(
   }
 
   // 6. Unit price & Rates/Percentages (averagable, NEVER summed!)
-  if (/\b(unit price|hourly rate|rate|ratio|pct|percent|margin|discount|return rate)\b/.test(n)
+  if (/\b(price|unit cost|cost per unit|hourly rate|rate|ratio|pct|percent|margin|discount|return rate)\b/.test(n)
     || (signal && signal.nonNullCount >= 2 && signal.percentLikeCount / signal.nonNullCount >= 0.7)) {
     const isPct = /\b(rate|ratio|pct|percent|margin|discount|return rate)\b/.test(n) || (signal?.percentLikeCount ?? 0) > 0;
     return {
@@ -467,6 +475,24 @@ function classifyFieldInner(
     meaningfulSummary: "none", genericName: false,
     reason: "Grouping category for counts and comparisons.", clarification,
   };
+}
+
+/** Resolve measure roles once for both plan eligibility and execution.
+ * Only accept a single unambiguous match, regardless of column order.
+ */
+export function salesMeasures(fields: FieldInterpretation[]) {
+  const measures = fields.filter(f => numericType(f.type) && f.subtype !== "identifier" &&
+    !f.name.includes("%") && f.role !== "Percentage" && f.role !== "Snapshot");
+  const one = (pattern: RegExp) => {
+    const matches = measures.filter(f => pattern.test(words(f.name).replace(/\s+(usd|eur|gbp|inr|jpy|cad|aud)$/, "")));
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+  const quantity = one(/^(qty|quantity|units|units sold|sales quantity|quantity sold)$/);
+  const price = one(/^(unit price|price per unit|selling price|sales price|price)$/);
+  const recorded = one(/^(sales amount|sale amount|net sales|gross sales|sales revenue|total sales|revenue|sales)$/);
+  const context = fields.some(f => /\b(sales?|order|customer|revenue|invoice|transaction)\b/.test(words(f.name)));
+  if (!quantity || !price || !context) return undefined;
+  return { quantity, price, recorded };
 }
 
 export function understandDataset(

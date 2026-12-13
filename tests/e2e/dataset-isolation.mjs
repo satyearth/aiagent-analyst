@@ -72,7 +72,7 @@ export async function verifyDatasetIsolation(page, base) {
   await page.waitForURL("**/clean", { timeout: 30000 });
   await page.getByText(/Identical records/).waitFor({ timeout: 30000 });
   await page.getByLabel("Remove extra copies").check();
-  await page.getByRole("button", { name: /Review & Apply Fixes/ }).first().click();
+  await page.getByRole("button", { name: /Review & Clean/ }).first().click();
   await page.getByRole("dialog").getByRole("button", { name: "Apply Fixes & Open Cleaned Workbook", exact: true }).click();
   await page.waitForURL("**/cleaned", { timeout: 30000 });
   await page.locator(".ss-table .ss-rownum").first().waitFor({ timeout: 20000 });

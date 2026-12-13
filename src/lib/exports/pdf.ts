@@ -61,6 +61,8 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
       ? [report.customWidthMm ?? 210, report.customHeightMm ?? 297]
       : pageSize;
 
+  // Core PDF fonts use WinAnsi. Keep currency and sign searchable.
+  const printable = (value:string) => value.replaceAll("₹","INR ").replaceAll("−","-").replaceAll("↔"," / ").replaceAll("→"," -> ");
   const doc = new jsPDF({ unit: "mm", format, orientation });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
@@ -169,7 +171,7 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
         doc.setFont(fontFamily, "normal");
         doc.setFontSize(9.5);
         doc.setTextColor(56, 67, 89);
-        const lines = doc.splitTextToSize(resolveReportTokens(section.text.trim(), data), width) as string[];
+        const lines = doc.splitTextToSize(printable(resolveReportTokens(section.text.trim(), data)), width) as string[];
         for (const line of lines) {
           ensureSpace(5);
           doc.text(line, m.left, y);
@@ -218,7 +220,9 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
         doc.setFontSize(8);
         for (let rIdx = 0; rIdx < rows.length; rIdx++) {
           const row = rows[rIdx];
-          if (y + 6 > bottom) {
+          const cells = cols.map((_,idx)=>doc.splitTextToSize(printable(String(row[idx] || "—")), colW-3) as string[]);
+          const height = 2.6 + 3.5 * Math.max(1,...cells.map(lines=>lines.length));
+          if (y + height > bottom) {
             doc.addPage();
             y = m.top + 3;
             drawHeader();
@@ -227,17 +231,13 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
           }
           if (rIdx % 2 === 1) {
             doc.setFillColor(250, 249, 246);
-            doc.rect(m.left, y, width, 5.8, "F");
+            doc.rect(m.left, y, width, height, "F");
           }
           doc.setTextColor(60, 56, 52);
-          cols.forEach((_, idx) => {
-            const raw = row[idx];
-            const val = (raw === null || raw === undefined || raw === "" ? "—" : String(raw)).slice(0, 38);
-            doc.text(val, m.left + idx * colW + 1.5, y + 4.1, { maxWidth: colW - 3 });
-          });
+          cells.forEach((lines,idx)=>doc.text(lines,m.left+idx*colW+1.5,y+4.1));
           doc.setDrawColor(232, 228, 220);
-          doc.line(m.left, y + 5.8, m.left + width, y + 5.8);
-          y += 6;
+          doc.line(m.left, y+height, m.left+width, y+height);
+          y += height;
         }
         if (section.result.rows.length > rows.length || section.result.columns.length > cols.length) {
           ensureSpace(6);

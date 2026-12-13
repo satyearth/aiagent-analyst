@@ -11,13 +11,12 @@ import { emptyModel, validateModel } from "@/lib/analytics/modeling";
 import { newTransform, runPipeline } from "@/lib/cleaning/pipeline";
 import { inspectIssueCellIndices, inspectIssueRows } from "@/lib/cleaning/profiling";
 import { activeProjectTables, proposeWorkbookImprovements, type ConnectionProposal } from "@/lib/analytics/workbook-analytics";
-import { columnLetters } from "@/lib/parsing/workbook-structure";
+import { columnLetters, worksheetRow } from "@/lib/parsing/workbook-structure";
 import { shortDatasetLabel } from "@/components/ui/workbook-tabs";
 import { errorText } from "@/hooks/use-async-resource";
 import { useDatasets } from "@/providers/dataset-provider";
 import { ResultTable } from "@/components/ui/chart";
 import { useWorkspaceDialog } from "@/components/ui/dialogs";
-import { LocalIntelligenceControl } from "@/components/ui/local-ai-toggle";
 import { requestWorkbookIntelligence, useLocalAiState } from "@/lib/intelligence/local-ai";
 import {
   WorkbookWorkspace,
@@ -61,7 +60,7 @@ function IssueItem({
   const cellRefs = colIndex >= 0
     ? rowIndices.slice(0, 4).map(rIdx => ({
         rowIdx: rIdx,
-        label: `${columnLetters(colIndex + 1)}${rIdx + 1}`,
+        label: `${columnLetters(colIndex + (sheet.workbookImportOptions?.colStart ?? 1))}${worksheetRow(rIdx,sheet.workbookImportOptions,sheet.workbookHeaderRow)}`,
       }))
     : [];
 
@@ -237,7 +236,7 @@ export function CleaningView({ data }: { data: Dataset }) {
             const safeIds: string[] = [];
             for (const item of r.items) {
               if (item.category !== "safe" && item.category !== "format") continue;
-              const safeChoice = item.choices.find(c => c.recommended && !c.requiresDecision);
+              const safeChoice = item.choices.find(c => item.issue.kind === "whitespace" && c.recommended && !c.requiresDecision);
               if (safeChoice) safeIds.push(safeChoice.id);
             }
             initialSelections[r.dataset.id] = safeIds;
@@ -263,7 +262,7 @@ export function CleaningView({ data }: { data: Dataset }) {
       queueMicrotask(() => { if (live) setConnections([]); });
       return;
     }
-    void proposeWorkbookImprovements(siblings, project?.model?.relationships ?? [])
+    void proposeWorkbookImprovements(siblings, project?.model?.relationships ?? [], true)
       .then(imp => {
         if (!live) return;
         setConnections(imp.connections.filter(c => c.safe && !c.alreadySaved));
@@ -288,7 +287,10 @@ export function CleaningView({ data }: { data: Dataset }) {
       topInsights: [],
     }).then(advice => {
       if (live && advice.source === "local-model") {
-        setAiCleaningNotes(advice.cleaningRecommendations);
+        setAiCleaningNotes(advice.cleaningRecommendations.flatMap(note => {
+          const match = scan.items.find(item => item.issue.column === note.column && item.choices.some(c=>c.step.op===note.operation));
+          return match ? [{...note,reason:match.explanation}] : [];
+        }));
       }
     });
     return () => { live = false; };
@@ -482,9 +484,9 @@ export function CleaningView({ data }: { data: Dataset }) {
           const added = linksToAdd.map(link => ({
             id: crypto.randomUUID(),
             fromDatasetId: remappedIds.get(link.left.id) ?? link.left.id,
-            fromColumns: [link.leftColumn],
+            fromColumns: link.leftColumns,
             toDatasetId: remappedIds.get(link.right.id) ?? link.right.id,
-            toColumns: [link.rightColumn],
+            toColumns: link.rightColumns,
             cardinality: link.cardinality,
             direction: "single" as const,
             active: true,
@@ -556,9 +558,7 @@ export function CleaningView({ data }: { data: Dataset }) {
       {savedNotice && <p role="status" className="bn-message">{savedNotice}</p>}
       {busy && <p role="status" className="bn-message">{busy}</p>}
 
-      <div style={{ padding: "10px 14px 0" }}>
-        <LocalIntelligenceControl compact />
-      </div>
+
 
       {aiCleaningNotes.length > 0 && (
         <div className="sc-ai-notes" aria-label="Local AI cleaning suggestions">
@@ -700,7 +700,7 @@ export function CleaningView({ data }: { data: Dataset }) {
         </div>
       )}
 
-      {!scanning && totalIssues > 0 && (
+      {!scanning && (totalIssues > 0 || connections.length > 0) && (
         <div className="sc-panel-foot">
           <button
             type="button"
@@ -708,7 +708,7 @@ export function CleaningView({ data }: { data: Dataset }) {
             disabled={Boolean(busy) || totalSelectedSteps === 0}
             onClick={() => void reviewAndApplyFixes()}
           >
-            Review &amp; Apply Fixes{totalSelectedSteps > 0 ? ` (${totalSelectedSteps})` : ""}
+            Review &amp; Clean{totalSelectedSteps > 0 ? ` (${totalSelectedSteps})` : ""}
           </button>
           <Link className="ws-tool" href="/cleaned">
             Skip
@@ -744,15 +744,15 @@ export function CleaningView({ data }: { data: Dataset }) {
               Smart Cleaning{totalIssues > 0 ? ` (${totalIssues})` : ""}
             </button>
           )}
-          {totalSelectedSteps > 0 ? (
+          {!panelOpen && (totalSelectedSteps > 0 ? (
             <button type="button" className="ws-primary" disabled={Boolean(busy)} onClick={() => void reviewAndApplyFixes()}>
-              Review &amp; Apply Fixes
+              Review &amp; Clean
             </button>
           ) : (
             <Link className="ws-primary" href="/cleaned">
-              Skip to Cleaned Workbook
+              Continue unchanged
             </Link>
-          )}
+          ))}
         </>
       }
     />

@@ -170,7 +170,7 @@ export function ReportView({ data }: { data: Dataset }) {
   }
 
   async function handleDownloadCleaned() {
-    const filename = await downloadCleanedWorkbook(data, datasets, { preferCleanedName: true });
+    const filename = await downloadCleanedWorkbook(data, datasets, { preferCleanedName: cleanedSheetsCount > 0 });
     return `Downloaded ${filename}.`;
   }
 
@@ -200,7 +200,7 @@ export function ReportView({ data }: { data: Dataset }) {
           disabled={Boolean(busy)}
           onClick={() => void runAction("Preparing cleaned Excel…", handleDownloadCleaned)}
         >
-          Download cleaned Excel
+          {cleanedSheetsCount ? "Download cleaned Excel" : "Download unchanged data (Excel)"}
         </button>
         <button
           type="button"

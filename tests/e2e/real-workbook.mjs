@@ -136,7 +136,7 @@ export async function verifyRealWorkbook(page, base) {
 
   // 4. Integrated Smart Cleaning (/clean) across worksheets + optional Local AI toggle disclosure
   await page.getByText(/Identical records/).waitFor({ timeout: 30000 });
-  await page.getByText(/Enable enhanced local intelligence/i).first().waitFor();
+  assert.equal(await page.getByText(/Enable enhanced local intelligence/i).count(), 0);
   const dupCheckbox = page.getByLabel("Remove extra copies");
   assert.equal(await dupCheckbox.isChecked(), false, "Duplicate removal must NOT be preselected");
   await dupCheckbox.check();
@@ -156,7 +156,7 @@ export async function verifyRealWorkbook(page, base) {
   await custLink.check();
   await captureStage(page, "clean");
 
-  await page.getByRole("button", { name: /Review & Apply Fixes/ }).first().click();
+  await page.getByRole("button", { name: /Review & Clean/ }).first().click();
   await page.getByRole("dialog").getByRole("button", { name: "Apply Fixes & Open Cleaned Workbook", exact: true }).click();
   await page.waitForURL("**/cleaned", { timeout: 30000 });
 
@@ -240,6 +240,10 @@ export async function verifyRealWorkbook(page, base) {
   await page.waitForFunction(() => [...document.querySelectorAll(".ws-chart")].every(c => c.querySelector("svg")));
   const reportText = await page.locator("main").innerText();
   assert.match(reportText, /Executive summary/i);
+  const expectedFigures = ["799098","324603","240","702","408450","−83847"];
+  const reportFigures = await page.locator(".rp-kpi-value").allTextContents();
+  assert.deepEqual(reportFigures.map(v=>v.replace(/[₹,\s]/g,"")),expectedFigures,
+    "PDF preview KPIs must match all six answer-key values");
   assert.match(reportText, /Data overview & scope/i);
   assert.match(reportText, /Page 1 of /);
   await captureStage(page, "report");
@@ -251,6 +255,7 @@ export async function verifyRealWorkbook(page, base) {
   assert.match(pdfDl.suggestedFilename(), /-executive-report\.pdf$/);
   const pdfHead = (await readFile(await pdfDl.path())).subarray(0, 4).toString("utf8");
   assert.equal(pdfHead, "%PDF");
+  if (process.env.REAL_WORKBOOK_SCREENSHOTS) await pdfDl.saveAs(join(process.env.REAL_WORKBOOK_SCREENSHOTS,"answer-key.pdf"));
 
   const [excelDl] = await Promise.all([
     page.waitForEvent("download"),
@@ -268,6 +273,7 @@ export async function verifyRealWorkbook(page, base) {
     page.getByRole("button", { name: "Download original workbook", exact: true }).click(),
   ]);
   assert.match(origDl.suggestedFilename(), /Cleanlytics_Real_World_Test\.xlsx$/);
+  assert.ok(realBuf.equals(await readFile(await origDl.path())), "Original download must match uploaded bytes");
 
   // 8. My Files & Settings
   await page.getByRole("link", { name: "My Files", exact: true }).click();
@@ -283,6 +289,7 @@ export async function verifyRealWorkbook(page, base) {
   const settingsText = await page.locator("main").innerText();
   assert.match(settingsText, /Clear saved data/);
   assert.match(settingsText, /Enhanced local intelligence/i);
+  await page.getByText(/Enable enhanced local intelligence/i).first().waitFor();
   await page.getByRole("button", { name: "Dark", exact: true }).click();
   assert.equal(await page.locator(".ws").getAttribute("data-dark"), "true");
   await page.getByRole("button", { name: "Light", exact: true }).click();

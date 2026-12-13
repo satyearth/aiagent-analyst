@@ -8,7 +8,7 @@ import { download } from "@/lib/exports/download";
 import { page, type AdvancedFilterRule } from "@/lib/database/engine";
 import { exportRows } from "@/lib/exports/export";
 import { commitDataEdits, compareDatasets, type ComparisonReport } from "@/lib/cleaning/preview-ops";
-import { columnLetters } from "@/lib/parsing/workbook-structure";
+import { columnLetters, worksheetRow } from "@/lib/parsing/workbook-structure";
 import { checkQuality } from "@/lib/analytics/data-analysis";
 import { activeProjectTables } from "@/lib/analytics/workbook-analytics";
 import { WorkbookBottomTabs, shortDatasetLabel } from "@/components/ui/workbook-tabs";
@@ -215,7 +215,11 @@ export function WorkbookWorkspace({
   const activeCol = shownDataset.columns[selectedCell.c];
   const activeRawVal = rows[selectedCell.r]?.[selectedCell.c] ?? null;
   const formulaMap = shownDataset.workbookFormulas ?? rawRoot.workbookFormulas;
-  const activeFormula = formulaMap?.[`${offset + selectedCell.r}:${selectedCell.c}`];
+  const sourceRow = (r:number) => rowIds?.[r] ?? offset+r;
+  const range = rawRoot.workbookImportOptions;
+  const firstColumn = range?.colStart ?? 1;
+  const excelRow = (r:number) => worksheetRow(sourceRow(r),shownDataset.id === rawRoot.id ? range : undefined,shownDataset.workbookHeaderRow);
+  const activeFormula = shownDataset.id === rawRoot.id ? formulaMap?.[`${sourceRow(selectedCell.r)}:${selectedCell.c}`] : undefined;
 
   const selMinR = Math.min(anchorCell.r, selectedCell.r);
   const selMaxR = Math.max(anchorCell.r, selectedCell.r);
@@ -355,8 +359,8 @@ export function WorkbookWorkspace({
               autoFilter: true,
             });
           }
-          download(multiSheetWorkbookExport(sheets), `${baseName}-cleaned.xlsx`);
-          setNotice(`Downloaded ${baseName}-cleaned.xlsx (values & headers only).`);
+          download(multiSheetWorkbookExport(sheets), `${baseName}-${activeSheets.some(s=>s.parentId)?'cleaned':'unchanged'}.xlsx`);
+          setNotice(`Downloaded ${baseName}-${activeSheets.some(s=>s.parentId)?'cleaned':'unchanged'}.xlsx (values & headers only).`);
           return;
         }
       }
@@ -439,8 +443,8 @@ export function WorkbookWorkspace({
   const topPad = startVis * ROW_HEIGHT;
   const bottomPad = Math.max(0, (rows.length - endVis) * ROW_HEIGHT);
 
-  const cellStartLabel = `${columnLetters(selMinC + 1)}${offset + selMinR + 1}`;
-  const cellEndLabel = `${columnLetters(selMaxC + 1)}${offset + selMaxR + 1}`;
+  const cellStartLabel = `${columnLetters(selMinC + firstColumn)}${excelRow(selMinR)}`;
+  const cellEndLabel = `${columnLetters(selMaxC + firstColumn)}${excelRow(selMaxR)}`;
   const cellRefLabel = isRangeSelected ? `${cellStartLabel}:${cellEndLabel}` : cellStartLabel;
 
   const totalWindows = Math.max(1, Math.ceil(totalCount / WINDOW_SIZE));
@@ -518,7 +522,7 @@ export function WorkbookWorkspace({
           {mode === "cleaned" && (
             <>
               <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void handleExport("xlsx")}>
-                Download cleaned Excel
+                {cleanedSheets.length ? "Download cleaned Excel" : "Download unchanged data (Excel)"}
               </button>
               <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void handleDownloadOriginalWorkbook()}>
                 Download original
@@ -679,11 +683,11 @@ export function WorkbookWorkspace({
           <span>
             {cleanedSheets.length > 0
               ? `Cleaned: ${cleanedSheets.map(shortDatasetLabel).join(", ")}`
-              : "No sheets modified yet"}
+              : "Workbook unchanged"}
             {unchangedSheets.length > 0 && ` · Unchanged: ${unchangedSheets.map(shortDatasetLabel).join(", ")}`}
           </span>
           <span>
-            {correctedCellCount > 0 ? `${correctedCellCount.toLocaleString()} corrected` : "0 cells auto-corrected"}
+            {correctedCellCount > 0 ? `${correctedCellCount.toLocaleString()} corrected` : "No edits on this sheet"}
             {removedRowCount > 0 ? ` · ${removedRowCount === 1 ? "1 row removed" : `${removedRowCount.toLocaleString()} rows removed`}` : ""}
             {unresolvedCount !== undefined && unresolvedCount > 0
               ? ` · ${unresolvedCount} remaining ${unresolvedCount === 1 ? "issue" : "issues"}`
@@ -720,7 +724,7 @@ export function WorkbookWorkspace({
                     <th className="ss-corner" scope="col">#</th>
                     {shownDataset.columns.map((col, idx) => (
                       <th key={`letter:${col.name}`} scope="col" style={{ width: colWidths[col.name] ?? 150, minWidth: 84 }}>
-                        {columnLetters(idx + 1)}
+                        {columnLetters(idx + firstColumn)}
                       </th>
                     ))}
                   </tr>
@@ -767,8 +771,8 @@ export function WorkbookWorkspace({
                   )}
                   {rows.slice(startVis, endVis).map((row, idxOffset) => {
                     const rIdx = startVis + idxOffset;
-                    const globalRow = offset + rIdx;
-                    const rowNum = globalRow + 1;
+                    const globalRow = sourceRow(rIdx);
+                    const rowNum = excelRow(rIdx);
                     return (
                       <tr key={rowNum}>
                         <th scope="row" className="ss-rownum">{rowNum}</th>

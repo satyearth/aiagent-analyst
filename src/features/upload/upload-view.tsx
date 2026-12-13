@@ -350,7 +350,7 @@ export function UploadView() {
       <div className="bn-page">
         <PageHeader
           title="Upload your Excel workbook"
-          description="Drop a Microsoft Excel (.xlsx) workbook to automatically inspect worksheets, headers, formulas, and table structure locally."
+          description="Start with an Excel file (.xlsx). You’ll see the original before making any changes."
         >
           <Link href="/sources" className="ws-tool">All data sources</Link>
         </PageHeader>
@@ -396,7 +396,7 @@ export function UploadView() {
           >
             <div className="bn-upload-icon"><Glyph name="spreadsheet" /></div>
             <h2>Drop your Excel workbook here</h2>
-            <p className="bn-soft">Supports .xlsx workbooks. Worksheets, headers, formulas, lookup tables, and relationships are analyzed in your browser.</p>
+            <p className="bn-soft">Your file stays on this device. We’ll check every sheet in your browser.</p>
             <input
               ref={input}
               className="sr-only"
