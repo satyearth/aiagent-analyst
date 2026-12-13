@@ -1,0 +1,157 @@
+CLEANLYTICS — 7-WORKBOOK ACCEPTANCE TEST SUITE
+Synthetic datasets only. Reference metrics use the cleaning and scope policy below.
+Upload only the XLSX files. Compare results after the documented safe fixes and approvals. Missing values and legitimate extremes must remain unchanged unless specifically stated.
+
+01_Clean_Sales.xlsx
+============================================================
+Primary table rows: Sales: 500
+Cleaning and scope:
+- No cleaning needed; preserve every record, including repeated customer names. No currency is specified. No order ID or cost information.
+Expected metrics:
+  sales_records: 500
+  total_units: 3249
+  recorded_sales: 5155650
+  average_sale_per_record: 10311.3
+  monthly_sales: {"2025-01": 608880, "2025-02": 489350, "2025-03": 224660, "2025-04": 363280, "2025-05": 415120, "2025-06": 433210, "2025-07": 350630, "2025-08": 556640, "2025-09": 403500, "2025-10": 419760, "2025-11": 426280, "2025-12": 464340}
+  sales_by_region: {"East": 1432770, "North": 1258760, "South": 1175770, "West": 1288350}
+  sales_by_category: {"Electronics": 1620390, "Furniture": 1737090, "Stationery": 1798170}
+Additional checks:
+- Do not invent unique orders, unique customer identities, currency or profit.
+- Monthly trends and region/category/product comparisons should appear.
+
+02_Messy_Retail.xlsx
+============================================================
+Primary table rows: Sales: 500, Customers: 80, Products: 20, Expenses: 36, Inventory: 20
+Cleaning and scope:
+- Remove 8 confirmed exact duplicate copies; normalize 18 named-month dates, 10 price strings, 10 amount strings, 12 whitespace cells, 18 case variants.
+- Keep 7 missing payment statuses and 5 missing salesperson values; keep C999 and the legitimate 45-unit order.
+- Use Sales→Customers and Sales→Products validated many-to-one links; inventory links through Products; expenses aggregate separately by period.
+Expected metrics:
+  sales_records: 492
+  distinct_orders: 492
+  units_sold: 2284
+  gross_sales_INR: 12993600
+  discounts_INR: 449880
+  net_sales_INR: 12543720
+  COGS_INR: 7796160
+  gross_profit_INR: 4747560
+  operating_expenses_INR: 292200
+  operating_result_INR: 4455360
+  inventory_units: 388
+  out_of_stock_products: 2
+  below_reorder_level: 8
+  unmatched_customer_rows: 1
+  monthly_net_sales: {"2025-01": 1075600, "2025-02": 970420, "2025-03": 1143490, "2025-04": 968050, "2025-05": 1051660, "2025-06": 1152010, "2025-07": 763330, "2025-08": 1041220, "2025-09": 1137780, "2025-10": 917400, "2025-11": 1314330, "2025-12": 1008430}
+  net_sales_by_category: {"Electronics": 2325600, "Furniture": 2408880, "Lifestyle": 4757950, "Stationery": 3051290}
+  net_sales_by_region: {"East": 3342460, "North": 2947960, "South": 3513140, "Unmatched": 24000, "West": 2716160}
+Additional checks:
+- Do not clip high amounts, quantities or discounts.
+- All unmatched sales remain in totals; do not sum stock across sales rows.
+
+03_HR_Attendance_Payroll.xlsx
+============================================================
+Primary table rows: Employees: 100, Departments: 5, Attendance: 500, Payroll: 74
+Cleaning and scope:
+- Normalize 15 attendance status strings; preserve all records.
+- Attendance and Payroll are separate fact tables; both link to Employees, Employees links to Departments.
+- Payroll is January only; attendance covers January 1–5 only.
+Expected metrics:
+  employee_count: 100
+  active_employees: 74
+  attendance_records: 500
+  present_records: 424
+  absent_records: 49
+  leave_records: 27
+  hours_worked: 3406
+  present_share_pct_all_records: 84.8
+  payroll_records: 74
+  total_payroll_INR: 4914000
+  headcount_by_department: {"Finance": 20, "Sales": 20, "Operations": 20, "HR": 20, "IT": 20}
+Additional checks:
+- Do not multiply payroll by attendance rows; do not sum monthly base salary as actual yearly payroll.
+- Do not count attendance records as employee headcount.
+
+04_Finance_Budget_Actual.xlsx
+============================================================
+Primary table rows: Transactions: 500, Expense Budget: 72
+Cleaning and scope:
+- Normalize 20 currency strings and 10 payment method strings.
+- Aggregate expense actuals by calendar month and category before comparison to budget. Income is not an expense-budget item.
+Expected metrics:
+  transaction_records: 500
+  total_income_INR: 1296900
+  total_expenses_INR: 3916600
+  net_cash_flow_INR: -2619700
+  total_expense_budget_INR: 14375000
+  expense_budget_minus_actual_INR: 10458400
+  expenses_by_category: {"Marketing": 482100, "Rent": 579500, "Software": 632600, "Supplies": 806800, "Travel": 688100, "Utilities": 727500}
+  monthly_income: {"2025-01": 112600, "2025-02": 106400, "2025-03": 155700, "2025-04": 100300, "2025-05": 158900, "2025-06": 123800, "2025-07": 74900, "2025-08": 68700, "2025-09": 138800, "2025-10": 100500, "2025-11": 29700, "2025-12": 126600}
+  monthly_expenses: {"2025-01": 286200, "2025-02": 391400, "2025-03": 327900, "2025-04": 314000, "2025-05": 196600, "2025-06": 330100, "2025-07": 305300, "2025-08": 359900, "2025-09": 277300, "2025-10": 322500, "2025-11": 436000, "2025-12": 369400}
+Additional checks:
+- Do not treat positive expense values as income; do not join monthly budgets to raw transactions and multiply budgets.
+- Net cash flow is not accounting profit.
+
+05_Education_Results.xlsx
+============================================================
+Primary table rows: Results: 500, Students: 100, Subjects: 5
+Cleaning and scope:
+- Convert 20 numeric strings; leave 7 unknown marks blank. Missing marks do not mean zero or failure.
+- Link Results to Students and Subjects via IDs. Grade-level denominator is graded results, not all records.
+Expected metrics:
+  result_records: 500
+  students: 100
+  subjects: 5
+  missing_marks: 7
+  graded_results: 493
+  total_marks: 30594
+  mean_score_graded: 62.0568
+  passed_subject_results: 388
+  failed_subject_results: 105
+  pass_rate_pct_graded_results: 78.7018
+  mean_by_subject: {"Mathematics": 64.1939, "English": 65.3939, "Science": 60.6465, "History": 56.602, "Computing": 63.4141}
+Additional checks:
+- Do not label subject-result pass rate as student pass rate; no historical trend from one term.
+
+06_Monthly_Append_Duplicate.xlsx
+============================================================
+Primary table rows: January: 170, February: 160, March: 170, January Copy: 170, Quarter Summary: 3
+Cleaning and scope:
+- Append January, February and March after verifying compatible schemas and disjoint invoice IDs.
+- January Copy is a duplicate representation, not extra business. Quarter Summary is an aggregate; exclude both from transaction totals but preserve original sheets.
+Expected metrics:
+  unique_transaction_rows: 500
+  unique_invoices: 500
+  sales_INR: 2305500
+  units: 2761
+  monthly_sales: {"2025-01": 766000, "2025-02": 724250, "2025-03": 815250}
+  sales_by_region: {"North": 726400, "South": 784250, "West": 794850}
+  sales_by_category: {"Accessories": 711500, "Hardware": 693600, "Supplies": 900400}
+  duplicate_copy_rows_excluded: 170
+  summary_rows_not_transactions: 3
+Additional checks:
+- No year-over-year or seasonality claim from three months.
+- Confirm copy exclusion and no double counting.
+
+07_Inventory_Snapshot_Complex.xlsx
+============================================================
+Primary table rows: Stock History: 500, Product Master: 100, Support Tickets: 75
+Cleaning and scope:
+- Detect separate Product and Warehouse lookup regions in Product Master (A3:E103 and H3:I5).
+- Link Stock History to Product ID and Warehouse ID only after validation. Product ID repeats in Stock History across dates; not duplicate transactions.
+- Support Tickets is unrelated: analyze separately.
+Expected metrics:
+  snapshot_records: 500
+  products: 100
+  latest_snapshot_date: "2025-05-28"
+  latest_stock_units: 2749
+  latest_inventory_cost_value_INR: 2101100
+  latest_out_of_stock_products: 5
+  latest_below_reorder_level: 21
+  stock_units_by_snapshot_month: {"2025-01": 3043, "2025-02": 3027, "2025-03": 3200, "2025-04": 3168, "2025-05": 2749}
+  latest_stock_by_warehouse: {"WH-A": 1317, "WH-B": 1432}
+  support_ticket_records: 75
+  open_tickets: 40
+  closed_tickets: 35
+Additional checks:
+- Do not sum stock across five dates as current inventory; use latest date for current KPIs.
+- No invented sales or inventory turnover.

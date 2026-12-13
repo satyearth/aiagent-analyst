@@ -135,6 +135,7 @@ export async function verifyRealWorkbook(page, base) {
   await page.waitForURL("**/clean", { timeout: 30000 });
 
   // 4. Integrated Smart Cleaning (/clean) across worksheets + optional Local AI toggle disclosure
+  await page.getByText("Inspect examples & choose fixes",{exact:true}).click();
   await page.getByText(/Identical records/).waitFor({ timeout: 30000 });
   assert.equal(await page.getByText(/Enable enhanced local intelligence/i).count(), 0);
   const dupCheckbox = page.getByLabel("Remove extra copies");
@@ -156,8 +157,8 @@ export async function verifyRealWorkbook(page, base) {
   await custLink.check();
   await captureStage(page, "clean");
 
-  await page.getByRole("button", { name: /Review & Clean/ }).first().click();
-  await page.getByRole("dialog").getByRole("button", { name: "Apply Fixes & Open Cleaned Workbook", exact: true }).click();
+  await page.getByRole("button", { name: /Review selection/ }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Approve & Clean", exact: true }).click();
   await page.waitForURL("**/cleaned", { timeout: 30000 });
 
   // 5. Cleaned Workbook (/cleaned) toggle + inline cell edit + reload + Undo back to 240 Answer Key rows
@@ -193,6 +194,8 @@ export async function verifyRealWorkbook(page, base) {
   await page.locator(".bn-metrics").waitFor({ timeout: 30000 });
   await page.waitForFunction(() => [...document.querySelectorAll(".ws-chart")].every(c => c.querySelector("svg")));
 
+  const more = page.locator(".db-secondary summary");
+  if(await more.count()) await more.click();
   const dashText = await page.locator("main").innerText();
   assert.match(dashText, /Net sales\s+₹7,?99,098/);
   assert.match(dashText, /Gross profit\s+₹3,?24,603/);
@@ -226,6 +229,7 @@ export async function verifyRealWorkbook(page, base) {
   await page.getByRole("button", { name: "Reset dashboard", exact: true }).click();
   await page.getByText(/₹7,?99,098/).first().waitFor({ timeout: 20000 });
 
+  await page.locator(".bn-plots .db-actions summary").first().click();
   await page.getByRole("button", { name: /Hide / }).first().click();
   await page.getByRole("button", { name: /Show hidden charts \(1\)/ }).waitFor();
   await page.reload();
@@ -327,7 +331,7 @@ export async function verifyMessyWorkbook(page, base) {
   const btn = name=>page.getByRole("button",{name,exact:true});
   const dialog = page.getByRole("dialog");
   const approve = async () => {
-    await dialog.getByRole("button",{name:/Apply Fixes/}).click();
+    await dialog.getByRole("button",{name:/Approve & Clean/}).click();
     await page.waitForURL("**/cleaned");
     await page.locator(".wb-cleaned-bar").waitFor();
   };
@@ -340,23 +344,23 @@ export async function verifyMessyWorkbook(page, base) {
   await page.waitForFunction(()=>location.pathname==="/preview" || document.querySelector("main")?.innerText.includes("Open Original Workbook"));
   if (!page.url().endsWith("/preview")) await btn("Open Original Workbook").click();
   await page.getByRole("link",{name:"Clean workbook",exact:true}).click();
+  await page.getByText("Inspect examples & choose fixes",{exact:true}).click();
   await btn("Select verified fixes & links").click();
   assert.equal(await page.locator(".sc-panel input:checked").count(),10);
-  assert.equal(await page.locator(".sc-panel details input:checked").count(),0);
+  assert.equal(await page.locator(".sc-issue details input:checked").count(),0);
   assert.match(await page.locator(".sc-panel").innerText(),/499 of 500 Sales rows match Customers/);
-  await btn("Review & Clean (10)").first().click();
+  await btn("Review selection (10)").first().click();
   const plan = await dialog.innerText();
   assert.match(plan,/500 → 492 rows/);
   assert.match(plan,/Sales formula mismatches\s+0 → 0/);
   assert.match(plan,/5,650,707 → 5,574,086/);
-  assert.match(plan,/Connect Sales ↔ Customers.*Sales ↔ Products.*Products ↔ Inventory/);
+  assert.match(plan,/Connect Sales ↔ Customers.*Sales ↔ Products.*Inventory ↔ Products/);
   await approve();
   assert.match(await page.locator(".wb-cleaned-bar").innerText(),/65 edits · 8 rows removed/);
   const readSales = async()=>{
     const sheets = unzipSync(await download("Download cleaned Excel"));
     const xml = strFromU8(sheets["xl/worksheets/sheet1.xml"]);
-    return [...xml.matchAll(/<row\b[^>]*>(.*?)<\/row>/gs)].slice(1).map(m=>Object.fromEntries(
-      [...m[1].matchAll(/<c r="([A-Z]+)\d+"[^>]*>.*?(?:<v>|<t[^>]*>)([^<]*)</gs)].map(c=>[c[1],c[2]])));
+    return exportedRows(xml);
   };
   const sales=await readSales();
   assert.equal(sales.length,492);
@@ -401,12 +405,13 @@ export async function verifyMessyWorkbook(page, base) {
 
   // An override must show financial consequences, support cancel and remain reversible.
   await page.goto(base+"/clean");
+  await page.getByText("Inspect examples & choose fixes",{exact:true}).click();
   for (const label of ["Remove rows missing Salesperson","Cap Sales Amount (INR) at statistical bounds"]) {
     const box=page.getByLabel(label,{exact:true});
-    await box.locator("xpath=ancestor::details/summary").click();
+    await box.locator("xpath=ancestor::details[1]/summary").click();
     await box.check();
   }
-  const review=page.getByRole("button",{name:/Review & Clean/}).first();
+  const review=page.getByRole("button",{name:/Review selection/}).first();
   await review.click();
   assert.match(await dialog.innerText(),/Warning[\s\S]*492 → 487 rows[\s\S]*5,574,086 → 3,801,873/);
   await dialog.getByRole("button",{name:"Cancel"}).click();
@@ -422,4 +427,201 @@ export async function verifyMessyWorkbook(page, base) {
   await btn("Undo").click();
   await page.locator(".wb-cleaned-bar").filter({hasText:"8 rows removed"}).waitFor();
   assert.deepEqual(await readSales(),sales);
+}
+
+// The supplied key is the test oracle. The application never reads these files.
+function exportedRows(xml) {
+  return [...xml.matchAll(/<row\b[^>]*>(.*?)<\/row>/gs)].slice(1).map(m=>Object.fromEntries(
+    [...m[1].matchAll(/<c r="([A-Z]+)\d+"[^>]*>.*?(?:<v>|<t[^>]*>)([^<]*)</gs)].map(c=>[c[1],c[2]])));
+}
+
+export async function verifyExcelSuite(chromium, launchOpts, base, subset) {
+  const {mkdtemp, rm} = await import("node:fs/promises");
+  const source=await readFile("Cleanlytics_7_Answer_Key.txt","utf8");
+  const cases=source.split(/^(?=0\d_.*\.xlsx)/m).slice(1);
+  assert.equal(cases.length,7);
+  const metrics={
+    sales_records:"Sales records",total_units:"Units sold",recorded_sales:"Recorded sales",average_sale_per_record:"Average per record",
+    distinct_orders:"Orders",units_sold:"Units sold",gross_sales_INR:"Gross sales",discounts_INR:"Discounts",net_sales_INR:"Net sales",
+    COGS_INR:"COGS",gross_profit_INR:"Gross profit",operating_expenses_INR:"Operating expenses",operating_result_INR:"Operating result",
+    inventory_units:"Stock quantity",out_of_stock_products:"Out-of-stock products",
+    employee_count:"Employees",active_employees:"Active employees",attendance_records:"Attendance records",present_records:"Present",
+    absent_records:"Absent",leave_records:"Leave",hours_worked:"Hours worked",present_share_pct_all_records:"Present share",
+    payroll_records:"Payroll records",total_payroll_INR:"Total payroll",
+    transaction_records:"Transactions",total_income_INR:"Income",total_expenses_INR:"Expenses",net_cash_flow_INR:"Net cash flow",
+    total_expense_budget_INR:"Expense budget",expense_budget_minus_actual_INR:"Budget remaining",
+    result_records:"Result records",students:"Students",subjects:"Subjects",missing_marks:"Missing marks",graded_results:"Graded results",
+    total_marks:"Total marks",mean_score_graded:"Mean score",passed_subject_results:"Passed results",failed_subject_results:"Failed results",
+    pass_rate_pct_graded_results:"Subject pass rate",unique_invoices:"Invoices",sales_INR:"Recorded sales",units:"Units sold",
+    snapshot_records:"Snapshot records",products:"Products",latest_stock_units:"Stock units",latest_inventory_cost_value_INR:"Inventory cost",
+    latest_out_of_stock_products:"Out of stock",latest_below_reorder_level:"Below reorder level",support_ticket_records:"Support tickets",open_tickets:"Open tickets",closed_tickets:"Closed tickets"
+  };
+  const number=s=>Number(String(s).replace(/[₹,%\s]/g,"").replace("−","-"));
+  const failures=[];
+  for(const [index,part] of cases.entries()){
+    const id=String(index+1);
+    if(subset && !subset.includes(id)) continue;
+    const name=part.split(/\r?\n/)[0];
+    const key=Object.fromEntries([...part.matchAll(/^  (\w+): (.+)$/gm)].map(([,k,v])=>[k,JSON.parse(v)]));
+    const sizes=Array.from(part.match(/^Primary table rows: (.+)$/m)[1].matchAll(/: (\d+)/g),m=>Number(m[1]));
+    if(key.latest_snapshot_date)sizes.splice(2,0,2);
+    const folder=await mkdtemp(join(".next","acceptance-"));
+    const external=[];
+    let context,page;
+    async function open(path){
+      context=await chromium.launchPersistentContext(folder,{...launchOpts,serviceWorkers:"block",viewport:{width:1440,height:960}});
+      await context.route("**/*",r=>{
+        if(new URL(r.request().url()).origin===new URL(base).origin)return r.continue();
+        external.push(new URL(r.request().url()).origin);return r.abort();
+      });
+      page=await context.newPage();
+      page.setDefaultTimeout(45000);
+      await page.goto(base+path);
+    }
+    const click=name=>page.getByRole("button",{name,exact:typeof name==="string"}).first().click();
+    const figures=selector=>page.locator(selector).evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>[n.querySelector("span").textContent,n.querySelector("strong").textContent])));
+    const download=async name=>{
+      const [dl]=await Promise.all([page.waitForEvent("download"),click(name)]);
+      return readFile(await dl.path());
+    };
+    try {
+      await open("/upload");
+      await page.getByLabel("Choose Excel workbook").setInputFiles(name);
+      await page.waitForFunction(()=>location.pathname==="/preview"||document.querySelector("main")?.innerText.includes("Open Original Workbook"));
+      let actions=1;
+      if(!page.url().endsWith("/preview")){await click("Open Original Workbook");actions++;}
+      await page.locator(".ss-table").waitFor();
+      const tabs=page.locator(".wb-tab-strip .wb-tab");
+      if(sizes.length>1)assert.deepEqual((await tabs.locator(".wb-tab-count").allTextContents()).map(number),sizes);
+      if(sizes.length>1)await tabs.last().click();
+      await page.getByRole("link",{name:"Clean workbook",exact:true}).click();actions++;
+      await page.locator(".sc-panel-sub").filter({hasNotText:"Scanning"}).waitFor();
+      const panel=page.locator(".sc-panel");
+      assert.doesNotMatch(await panel.innerText(),/Cap outliers|Remove rows missing|imputation|IQR/);
+      if(process.env.REAL_WORKBOOK_SCREENSHOTS && [2,3].includes(index+1))await captureStage(page,"review-"+id);
+      if(await page.getByRole("button",{name:"Review recommended changes"}).count()){
+        await click("Review recommended changes");
+        const review=await page.getByRole("dialog").innerText();
+        if(key.net_sales_INR)assert.match(review,/68 cell edits · 500 → 492 rows/);
+        if(key.hours_worked)assert.match(review,/15 cell edits · 500 → 500 rows/);
+        if(key.net_cash_flow_INR)assert.match(review,/30 cell edits · 500 → 500 rows/);
+        assert.doesNotMatch(review,/Remove rows missing|Cap .*statistical/);
+        await click("Approve & Clean");actions+=2;
+      }else{
+        assert.ok(!key.net_sales_INR && !key.hours_worked && !key.net_cash_flow_INR && !key.graded_results && !key.snapshot_records);
+        await panel.getByRole("link",{name:/Continue/}).first().click();actions++;
+      }
+      await page.waitForURL("**/cleaned");
+      await page.locator(".ss-table").waitFor();
+      if(sizes.length>1)await tabs.last().click();
+      await page.getByRole("link",{name:/Generate Dashboard/}).click();actions++;
+      await page.locator(".bn-metrics").waitFor();
+      const dash=await figures(".db-kpi-cell");
+      const text=await page.locator("main").innerText();
+      if(key.distinct_orders){
+        assert.match(text,new RegExp(key.sales_records+" sales records"));
+        assert.ok(text.includes(key.below_reorder_level+" strictly below reorder level"));
+        assert.ok(text.includes(key.unmatched_customer_rows+" order"));
+      }
+      if(key.unique_invoices){
+        assert.ok(text.includes(key.unique_transaction_rows+" sales records"));
+        assert.ok(text.includes("Counted once") && text.includes("Excluded helper"));
+      }
+      if(key.latest_snapshot_date)assert.ok(text.includes(key.latest_snapshot_date));
+      if(key.recorded_sales)assert.doesNotMatch(text,/Gross profit|₹|Distinct orders/i);
+      for(const [k,title] of Object.entries(metrics)){
+        if(!(k in key) || (k==="sales_records" && key.distinct_orders))continue;
+        assert.equal(number(dash[title]),key[k],title+" "+JSON.stringify(dash));
+      }
+      if(process.env.REAL_WORKBOOK_SCREENSHOTS)await captureStage(page,"overview-"+id);
+      const all=page.getByRole("button",{name:"All charts"});
+      if(await all.count())await all.click();
+      const pairs=await page.locator(".bn-plots .bn-preview tbody tr").evaluateAll(rows=>rows.map(row=>Array.from(row.querySelectorAll("td"),td=>td.textContent)));
+      for(const [keyName,group] of Object.entries(key))if(typeof group==="object"){
+        for(const [label,value] of Object.entries(group))assert.ok(pairs.some(([x,y])=>(x===label||x.startsWith(label+"-"))&&number(y)===value),keyName+" "+label+" "+value);
+      }
+      const filter=page.locator('[aria-label="Dashboard filters"] select').last();
+      const options=await filter.locator("option").allTextContents();
+      assert.ok(options.length>1);
+      await filter.selectOption({index:1});
+      await page.waitForFunction(old=>[...document.querySelectorAll(".db-kpi-cell")].some(n=>n.querySelector("strong").textContent!==old[n.querySelector("span").textContent]),dash);
+      const filtered=await figures(".db-kpi-cell");
+      if(key.net_sales_INR){
+        const channel=pairs.find(([x])=>x===options[1]);
+        assert.ok(channel,"Channel must appear in the unfiltered chart");
+        assert.equal(number(filtered["Net sales"]),number(channel[1]));
+      }
+      if(key.sales_by_category)assert.equal(number(filtered["Recorded sales"]),key.sales_by_category[options[1]]);
+      if(key.monthly_income)assert.equal(number(filtered.Income),key.monthly_income[options[1]]);
+      if(key.latest_stock_by_warehouse)assert.equal(number(filtered["Stock units"]),key.latest_stock_by_warehouse[options[1]]);
+      if(key.mean_by_subject)assert.equal(number(filtered["Mean score"]),key.mean_by_subject[options[1]]);
+      if(key.headcount_by_department)assert.equal(number(filtered.Employees),key.headcount_by_department[options[1]]);
+      await page.reload();await page.locator(".bn-metrics").waitFor();
+      assert.deepEqual(await figures(".db-kpi-cell"),filtered);
+      await page.getByRole("link",{name:"Prepare PDF Report"}).click();
+      await page.locator(".rp-kpi-card").first().waitFor();
+      assert.deepEqual(await figures(".rp-kpi-card"),filtered);
+      await page.goto(base+"/dashboard");await click("Reset dashboard");
+      await page.waitForFunction(old=>[...document.querySelectorAll(".db-kpi-cell")].length===Object.keys(old).length && [...document.querySelectorAll(".db-kpi-cell")].every(n=>n.querySelector("strong").textContent===old[n.querySelector("span").textContent]),dash);
+      await page.getByRole("link",{name:"Prepare PDF Report"}).click();actions++;
+      await page.locator(".rp-kpi-card").first().waitFor();
+      assert.deepEqual(await figures(".rp-kpi-card"),dash);
+      const pdf=await download("Download PDF Report");actions++;
+      for(const value of Object.values(dash))assert.ok(pdf.toString("latin1").includes("("+value.replace("₹","INR ").replace("−","-")+")"),"PDF missing "+value);
+      if(process.env.REAL_WORKBOOK_SCREENSHOTS){
+        const {writeFile}=await import("node:fs/promises");
+        await writeFile(join(process.env.REAL_WORKBOOK_SCREENSHOTS,id+".pdf"),pdf);
+      }
+      const archive=unzipSync(await download(/Download (cleaned Excel|unchanged data)/));
+      if(key.distinct_orders)sizes[0]=key.sales_records;
+      const sheets=[];
+      for(const [i,size] of sizes.entries()){
+        const xml=strFromU8(archive["xl/worksheets/sheet"+(i+1)+".xml"]);
+        sheets.push(exportedRows(xml));
+        assert.equal(sheets[i].length,size,"Exported rows "+name);
+      }
+      const [first,second,third,fourth]=sheets;
+      const sum=(rows,col)=>rows.reduce((s,r)=>s+Number(r[col]),0);
+      if(key.recorded_sales)assert.equal(sum(first,"H"),key.recorded_sales);
+      if(key.net_sales_INR){
+        assert.equal(sum(first,"H"),key.net_sales_INR);
+        assert.equal(new Set(first.map(r=>r.A)).size,key.distinct_orders);
+        assert.ok(first.every(r=>r.E*r.F-r.G===Number(r.H)));
+        assert.equal(first.filter(r=>!r.J).length,7);
+        assert.equal(first.filter(r=>!r.K).length,5);
+        assert.equal(Math.max(...first.map(r=>Number(r.E))),45);
+        assert.equal(first.filter(r=>r.C==="C999").length,key.unmatched_customer_rows);
+      }
+      if(key.hours_worked){
+        assert.equal(sum(third,"D"),key.hours_worked);
+        assert.equal(sum(fourth,"C")+sum(fourth,"D"),key.total_payroll_INR);
+      }
+      if(key.net_cash_flow_INR){
+        assert.equal(sum(first.filter(r=>r.C==="Expense"),"E"),key.total_expenses_INR);
+        assert.equal(sum(second,"C"),key.total_expense_budget_INR);
+      }
+      if(key.graded_results){
+        const graded=first.filter(r=>r.D);
+        assert.equal(graded.length,key.graded_results);
+        assert.equal(sum(graded,"D"),key.total_marks);
+      }
+      if(key.unique_invoices)assert.equal(sum([...first,...second,...third],"G"),key.sales_INR);
+      if(key.latest_snapshot_date){
+        const latest=first.map(r=>r.B).sort().at(-1);
+        assert.equal(sum(first.filter(r=>r.B===latest),"D"),key.latest_stock_units);
+      }
+      assert.ok((await download("Download original workbook")).equals(await readFile(name)));
+      await context.close();await open("/dashboard");await page.locator(".bn-metrics").waitFor();
+      assert.deepEqual(await figures(".db-kpi-cell"),dash);
+      assert.deepEqual(external,[]);
+      console.log("PASS",name,actions,"actions",Object.keys(dash).length,"KPIs, filters, PDF, Excel and restart");
+    }catch(err){
+      failures.push(name);console.error("FAIL",name,err.message.slice(0,490),err.stack.split("\n").find(line=>line.includes(".mjs:")));
+      if(page && !page.isClosed())console.error((await page.locator("main").innerText({timeout:1000}).catch(()=>"")).slice(0,300));
+    }finally{
+      await context?.close();
+      await rm(folder,{recursive:true,force:true,maxRetries:3});
+    }
+  }
+  assert.deepEqual(failures,[]);
 }

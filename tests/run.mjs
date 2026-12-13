@@ -62,6 +62,9 @@ try {
     const runE2e = runAll || flags.has("--e2e") || flags.size === 0;
     const runIntegration = runAll || flags.has("--integration");
 
+    if (flags.has("--seven") || runE2e) {
+      await import("./e2e/real-workbook.mjs").then(m=>m.verifyExcelSuite(chromium,launchOpts,base,process.env.TEST_CASES));
+    }
     if (flags.has("--isolation") || runE2e) {
       await runBrowserSuite("e2e:dataset-isolation", async page => {
         const mod = await import("./e2e/dataset-isolation.mjs");
