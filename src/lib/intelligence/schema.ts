@@ -1,5 +1,12 @@
 import { z } from "zod";
 
+export function selectVerifiedFacts(content:string, facts:string[]) {
+  try {
+    const {indices} = z.object({indices:z.array(z.number().int().min(0).max(Math.min(8,facts.length)-1)).min(1).max(2)}).strict().parse(JSON.parse(content));
+    return [...new Set(indices)].map(i=>facts[i]).join(" ");
+  } catch { return undefined; }
+}
+
 export const AllowedAiCleanOps = [
   "Trim whitespace",
   "Strip invisible characters",

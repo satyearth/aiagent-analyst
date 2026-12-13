@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateAiAdvice } from "../../src/lib/intelligence/schema.ts";
+import { selectVerifiedFacts, validateAiAdvice } from "../../src/lib/intelligence/schema.ts";
+
+test("no verified facts or out-of-range references suppress model text",()=>{
+  assert.equal(selectVerifiedFacts('{"indices":[0]}',[]),undefined);
+  assert.equal(selectVerifiedFacts('{"indices":[8]}',Array(9).fill("fact")),undefined);
+  assert.equal(selectVerifiedFacts('{"indices":[0,0]}',["first"]),"first");
+});
 
 test("validateAiAdvice enforces real schema, column types, and blocks fabricated identifiers/ops", () => {
   const cols = [
@@ -40,6 +46,12 @@ test("validateAiAdvice enforces real schema, column types, and blocks fabricated
   assert.equal(valid.suggestedKpis.length, 1);
   assert.equal(valid.suggestedKpis[0].title, "Total Revenue");
   assert.equal(valid.suggestedCharts.length, 1);
+});
+
+test("model may select only supplied facts",()=>{
+  const facts=["Observed 5 records","West led"];
+  assert.equal(selectVerifiedFacts('{"indices":[1,0]}',facts),"West led Observed 5 records");
+  for(const text of ['{"indices":[2]}','{"indices":[0],"claim":"wrong"}',"Revenue 123"]) assert.equal(selectVerifiedFacts(text,facts),undefined);
 });
 
 test("validateAiAdvice rejects malformed JSON or unsafe operations cleanly", () => {

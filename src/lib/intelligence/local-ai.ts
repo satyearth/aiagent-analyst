@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { validateAiAdvice, type VerifiedAiAdvice } from "./schema";
+import { selectVerifiedFacts, validateAiAdvice, type VerifiedAiAdvice } from "./schema";
 
 export interface LocalAiSnapshot {
   status: "idle" | "checking" | "downloading" | "ready" | "unsupported" | "error";
@@ -245,9 +245,9 @@ export async function requestGroundedReportSummary(facts: string[], fallbackSumm
       "narrative",
       JSON.stringify({ verifiedFindings: facts.slice(0, 8) }),
     );
-    const text = res.content.trim();
+    const text = selectVerifiedFacts(res.content,facts);
     if (!text || text.length < 20) return { summary: fallbackSummary, source: "deterministic" };
-    return { summary: text.slice(0, 550), source: "local-model", modelId: res.modelId };
+    return { summary: text, source: "local-model", modelId: res.modelId };
   } catch {
     return { summary: fallbackSummary, source: "deterministic" };
   }

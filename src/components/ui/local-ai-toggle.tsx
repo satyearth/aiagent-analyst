@@ -86,8 +86,8 @@ export function LocalIntelligenceControl({
       {expanded && ai.status !== "downloading" && (
         <div className="ai-consent">
           <ul className="ai-facts">
-            <li><strong>One-time download:</strong> ~210–340 MB (`SmolLM2-360M-Instruct`, Apache-2.0 license), cached inside your browser so repeated runs do not re-download.</li>
-            <li><strong>Device requirements:</strong> A WebGPU-capable desktop or modern browser with graphics memory available.</li>
+            <li><strong>One-time download:</strong> ~210–340 MB (SmolLM2-360M-Instruct, Apache-2.0 license), cached inside your browser so repeated runs do not re-download.</li>
+            <li><strong>Device requirements:</strong> WebGPU and about 376–580 MB of graphics memory, plus browser overhead.</li>
             <li><strong>100% browser-local:</strong> Your workbook columns and numbers never leave this device; AI only assists with context and plain-language summaries while calculations remain deterministic.</li>
           </ul>
           {hardwareNote && <p className="ai-device-note">{checking ? "Checking graphics support…" : hardwareNote}</p>}
