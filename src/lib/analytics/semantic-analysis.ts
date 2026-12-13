@@ -137,7 +137,7 @@ export interface UnderstandResult {
 }
 
 const DATE_VALUE_RE = /^(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{1,2},?\s+\d{2,4}|\d{1,2}[-\s](?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*[-\s]\d{2,4})$/i;
-const CURRENCY_VALUE_RE = /^(?:[$€£₹]\s*-?\d[\d,]*(?:\.\d+)?|-?\d[\d,]*(?:\.\d+)?\s*(?:USD|EUR|GBP|INR))$/i;
+const CURRENCY_VALUE_RE = /^(?:(?:USD|EUR|GBP|INR|[$€£₹])\s*-?\d[\d,]*(?:\.\d+)?|-?\d[\d,]*(?:\.\d+)?\s*(?:USD|EUR|GBP|INR))$/i;
 const PERCENT_VALUE_RE = /^-?\d+(?:\.\d+)?\s*%$/;
 const PURE_NUM_RE = /^-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/;
 const PERSON_NAME_RE = /^[A-Z][a-z'’-]+(?:\s+[A-Z]\.?)?(?:\s+[A-Z][a-z'’-]+){1,2}$/;
@@ -345,6 +345,14 @@ function classifyFieldInner(
       name: col.name, column: col.name, type: col.type, role: "Person name", subtype: "person_name",
       additive: false, aggregatable: false, chartable: false, meaningfulSummary: "count", genericName: generic,
       reason: "Identifies people; excluded from arbitrary frequency bar charts.", clarification,
+    };
+  }
+
+  if (/\b(discount|rebate)\b/.test(n) && (currency || /\bamount\b/.test(n)) && !/%|percent|pct|rate/i.test(col.name)) {
+    return {
+      name: col.name, column: col.name, type: col.type, role: "Cost", subtype: "money_total",
+      additive: true, aggregatable: true, chartable: false, meaningfulSummary: "sum", genericName: generic, currency,
+      reason: "An explicit discount amount is additive across transactions.", clarification,
     };
   }
 

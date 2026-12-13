@@ -3,6 +3,7 @@ import { buildSignalsFromSample, understandDataset, words } from "@/lib/analytic
 import type { Dataset } from "@/lib/storage/catalog";
 import type { Step } from "@/lib/cleaning/cleaning-options";
 import { ensureTable, identifier, page, table } from "@/lib/database/engine";
+import { parsedDate, parsedNumber } from "@/lib/cleaning/cleaning";
 import { buildRecommendations, computeDeepProfile, type ProfilingIssue } from "@/lib/cleaning/profiling";
 
 interface Metric {
@@ -221,6 +222,35 @@ export async function checkQuality(data: Dataset) {
   }
 
   const issues = [...rawIssues, ...extraIssues];
+  // A sample can nominate a conversion. Only the complete column can authorize it.
+  const validated = new Set<string>();
+  for (const issue of issues) {
+    if (issue.kind !== "inconsistent_type" || issue.suggestedOp === "Clear formula errors") continue;
+    const field = semantic.fields.find(f => f.name === issue.column);
+    if (!field || field.subtype === "identifier" || !/VARCHAR|TEXT|STRING/i.test(field.type)) continue;
+    const col = identifier(field.name);
+    const date = field.subtype === "date";
+    const pct = issue.suggestedOp === "Normalize percentage" || Boolean(signals?.[field.name]?.percentLikeCount);
+    const parsed = date ? parsedDate(col) : parsedNumber(col, pct);
+    const text = `trim(CAST(${col} AS VARCHAR))`;
+    const symbol = `regexp_extract(upper(${text}), 'INR|USD|GBP|EUR|CAD|AUD|JPY|[$₹€£]')`;
+    const code = `CASE ${symbol} WHEN '₹' THEN 'INR' WHEN '$' THEN 'USD' WHEN '€' THEN 'EUR' WHEN '£' THEN 'GBP' ELSE ${symbol} END`;
+    const [counts] = (await query(data, `SELECT count(*),count(${parsed}),
+      count(DISTINCT nullif(${code},'')),max(${code}),count(*) FILTER (WHERE regexp_matches(${text}, '^0[0-9]+$'))
+      FROM ${table(data.id)} WHERE ${text} <> ''`)).rows;
+    if (!Number(counts[0]) || counts[0] !== counts[1] || Number(counts[2]) > 1 ||
+      (counts[3] && counts[3] !== field.currency) || (!date && Number(counts[4]))) continue;
+    validated.add(issue.id);
+  }
+
+  const transactionKey = data.columns.find(c=>/^(order|transaction|invoice)[ _](id|number|no)$/i.test(c.name));
+  let verifiedCopies = false;
+  if (transactionKey && profile.duplicates) {
+    const key = identifier(transactionKey.name);
+    const result = await query(data, `SELECT count(distinct nullif(trim(cast(${key} AS VARCHAR)),'')) FROM ${table(data.id)}`);
+    verifiedCopies = Number(result.rows[0][0]) === data.rowCount - profile.duplicates;
+  }
+
   const items: BeginnerQualityItem[] = issues.map(issue => {
     const sig = signals?.[issue.column];
     const field = semantic.fields.find(f => f.name === issue.column);
@@ -236,6 +266,7 @@ export async function checkQuality(data: Dataset) {
           choices: [{
             id: `${issue.id}:dedup`,
             label: "Remove extra copies",
+            recommended: verifiedCopies,
             consequence: "Keeps one copy of each identical row and saves a reversible cleaned version.",
             requiresDecision: true,
             step: { column: issue.column, op: "Remove duplicates", value: "", replacement: "" },
@@ -293,10 +324,14 @@ export async function checkQuality(data: Dataset) {
             }],
           };
         }
+        if (!validated.has(issue.id)) {
+          return { issue, category:"notice", title:`Review formats in ${issue.column}`,
+            explanation:"Some values are ambiguous or incompatible. Kept the original column to avoid losing data.", choices:[] };
+        }
         const isCurrency = Boolean(sig && (sig.currencyLikeCount > 0 || ["Salary", "Revenue", "Cost", "Profit", "Price"].includes(field?.role ?? "")));
         const isPercent = issue.suggestedOp === "Normalize percentage" || Boolean(sig && sig.percentLikeCount > 0 && sig.percentLikeCount / Math.max(1, sig.nonNullCount) >= 0.7);
         const isDateText = field?.subtype === "date" && !/DATE|TIME/i.test(colInfo?.type ?? "");
-        const ambiguousDates = Boolean(sig?.ambiguousDates);
+        const ambiguousDates = !validated.has(issue.id);
         const choices: QualityFixChoice[] = [];
         if (isPercent) {
           choices.push({
@@ -306,15 +341,15 @@ export async function checkQuality(data: Dataset) {
             recommended: true,
             step: { column: issue.column, op: "Normalize percentage", value: "", replacement: "" },
           });
-        } else if (isCurrency && (!sig || sig.mixedType === false)) {
+        } else if (isCurrency && !isDateText) {
           choices.push({
             id: `${issue.id}:currency`,
             label: `Convert ${issue.column} currency text to numbers`,
-            consequence: "Lossless format fix: strips currency symbols ($/€/£/₹) and commas so sums work.",
+            consequence: "All nonblank values passed the same currency and number checks.",
             recommended: true,
             step: { column: issue.column, op: "Normalize currency", value: "", replacement: "" },
           });
-        } else if (!isDateText && sig && sig.numericCount >= 2 && !sig.mixedType) {
+        } else if (!isDateText && sig && sig.numericCount >= 2) {
           choices.push({
             id: `${issue.id}:number`,
             label: `Convert ${issue.column} text to numbers`,
@@ -405,7 +440,7 @@ export async function checkQuality(data: Dataset) {
           issue,
           category: "decision",
           title: `Missing values in ${issue.column}`,
-          explanation: plainDescription(issue) + " No missing values are changed automatically unless you select an option.",
+          explanation: plainDescription(issue) + " Keep these rows. A blank field does not invalidate the rest of the record.",
           choices,
         };
       }
@@ -413,13 +448,13 @@ export async function checkQuality(data: Dataset) {
       case "outliers":
         return {
           issue,
-          category: "decision",
+          category: "notice",
           title: `Unusual high or low values in ${issue.column}`,
-          explanation: plainDescription(issue) + " Extreme values are kept by default unless you choose to adjust them.",
+          explanation: plainDescription(issue) + " Keep these values unless you can confirm a source error. A statistical threshold is not a price or quantity limit.",
           choices: [{
             id: `${issue.id}:capoutliers`,
-            label: `Limit extreme values in ${issue.column} to typical range`,
-            consequence: "Clamps unusually high/low entries to boundary limits rather than deleting records.",
+            label: `Cap ${issue.column} at statistical bounds`,
+            consequence: "Changes source values in the working copy and can invalidate transaction totals.",
             requiresDecision: true,
             step: { column: issue.column, op: "Cap outliers (IQR)", value: "", replacement: "" },
           }],

@@ -436,7 +436,7 @@ export function buildRecommendations(snap: ProfileSnapshot, data: Dataset): Prof
         title: `${col.outliers} statistical outlier(s) in ${col.name}`,
         description: `Values outside 1.5×IQR [${fmtNum(lo)} .. ${fmtNum(hi)}].`,
         affectedCount: col.outliers,
-        suggestedOp: "Cap outliers (IQR)",
+        suggestedOp: "Inspect outliers",
         whereSql: `(${cid}::DOUBLE < ${lo} OR ${cid}::DOUBLE > ${hi})`,
       });
     }

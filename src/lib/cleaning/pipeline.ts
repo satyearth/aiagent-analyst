@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Dataset } from "@/lib/storage/catalog";
 import { database, ensureTable, identifier as id, literal, table, inspectWithMeta } from "@/lib/database/engine";
 import { compileSelect } from "@/lib/database/select";
-import { cleaningPlan } from "@/lib/cleaning/cleaning";
+import { cleaningPlan, parsedNumber } from "@/lib/cleaning/cleaning";
 import { operations, castTypes } from "@/lib/cleaning/cleaning-options";
 
 export const actions = ["Clean","Reference","Duplicate table","Calculate","Rename","Remove","Reorder","Duplicate column","Cast","Split","Merge text","Extract","Group by","Pivot","Unpivot","Transpose","Index","Bin","Fill down","Fill up","Append","Join"] as const;
@@ -45,7 +45,7 @@ async function compile(conn:Connection, data:Dataset, source:string, step:Transf
       const before=await scalar(conn,"SELECT count(*) FROM "+source);
       const after=await scalar(conn,"SELECT count(*) FROM ("+plan.sql+") reviewed");
       const deleted=before-after;
-      const modified=plan.dedup || deleted ? 0 : await scalar(conn,"SELECT count(*) FROM "+plan.source+" WHERE "+plan.condition);
+      const modified=plan.dedup || deleted || step.cleaning.op==="Rename column" ? 0 : await scalar(conn,"SELECT count(*) FROM "+plan.source+" WHERE "+plan.condition);
       changes.push(modified+deleted);
       notes.push(step.cleaning.op+": "+modified+" modified, "+deleted+" deleted, "+after+" expected rows.");
       if(step.cleaning.op==="Fuzzy duplicate merge")notes.push("Fuzzy resolution is limited to the first 400 records. Merge fills missing fields in the retained record.");
@@ -153,6 +153,57 @@ async function compile(conn:Connection, data:Dataset, source:string, step:Transf
   }
 }
 
+// Compare the actual staged result with the same original projection, including
+// numeric text. Never add unit prices together or display a partial sum as complete.
+async function financialImpact(conn: Connection, root: Dataset, final: Dataset, source: string) {
+  const names = root.columns.map(c => c.name).filter(name => final.columns.some(c => c.name === name));
+  const matching = (pattern: RegExp) => names.filter(name => pattern.test(name.replaceAll("_", " ")));
+  const quantity = matching(/^(quantity|qty|units sold)$/i);
+  const price = matching(/^(unit price|price per unit|selling price)\b/i);
+  const amounts = matching(/\b(amount|revenue|sales|expenses?|discount|profit|total cost)\b/i)
+    .filter(n => !/date|channel|id\b|name|category|code|person|percent|rate|%|quantity|price/i.test(n));
+  const measures: {name:string;fields:string[];aggregate?:"min"|"max"|"mismatch"}[] = amounts.map(name => ({name,fields:[name]}));
+  const recorded = matching(/^(?:sales? amount|net sales|revenue|total sales)(?:$|[ (])/i);
+  const discounts = matching(/^(discount|rebate)\b/i);
+  if (quantity.length === 1 && price.length === 1) {
+    measures.push({name:"Quantity × price",fields:[quantity[0],price[0]]});
+    if (recorded.length===1 && discounts.length <= 1 && discounts.every(d=>/amount|INR|USD|GBP|EUR|JPY|CAD|AUD/i.test(d) && !/rate|%|percent/i.test(d))) {
+      measures.push({name:"Sales formula mismatches",fields:[recorded[0],quantity[0],price[0],...discounts],aggregate:"mismatch"});
+    }
+  } else {
+    for (const name of matching(/\b(price|unit cost|cost per unit)\b/i)) {
+      measures.push({name:"Lowest "+name, fields:[name],aggregate:"min"},{name:"Highest "+name, fields:[name],aggregate:"max"});
+    }
+  }
+  if (!measures.length) return [];
+  const project = (data: Dataset, relation: string) => {
+    const terms = measures.map(({fields,aggregate}) => {
+      const values = fields.map(name => {
+        const type = data.columns.find(c=>c.name===name)!.type;
+        return /VARCHAR|TEXT|STRING/i.test(type) ? parsedNumber(id(name)) : `try_cast(${id(name)} AS DOUBLE)`;
+      });
+      if (aggregate==="mismatch") {
+        const [recorded,qty,price,discount="0"] = values;
+        const diff = `abs(${recorded} - (${qty} * ${price} - ${discount}))`;
+        return `CASE WHEN count(${diff}) = count(*) THEN count(*) FILTER (WHERE ${diff} > 0.005) END`;
+      }
+      const expr = values.join(" * ");
+      if (aggregate) return `${aggregate}(${expr})`;
+      return `CASE WHEN count(${expr}) = count(*) THEN coalesce(sum(${expr}),0) END`;
+    });
+    return "SELECT " + terms.join(",") + " FROM " + relation;
+  };
+  const before = await conn.query(project(root,table(root.id)));
+  const after = await conn.query(project(final,source));
+  return measures.map(({name},i) => {
+    const format = (result:typeof before) => {
+      const value = result.getChildAt(i)!.get(0);
+      return value == null ? "incomplete" : Number(value).toLocaleString("en-US",{maximumFractionDigits: 4});
+    };
+    return name + "  " + format(before) + " → " + format(after);
+  });
+}
+
 export async function runPipeline(root:Dataset, datasets:Dataset[], raw:unknown, materialize=false) {
   const steps=recipeSchema.parse(raw);
   await ensureTable(root);
@@ -164,7 +215,9 @@ export async function runPipeline(root:Dataset, datasets:Dataset[], raw:unknown,
       try {
         const sql=await compile(conn,data,source,step,datasets,notes,changes);
         source=id("stage_"+i);
-        await conn.query(`CREATE TEMP VIEW ${source} AS ${sql}`);
+        // Avoid re-evaluating all earlier conversions for every count and preview.
+        const stage = step.action === "Clean" && root.rowCount * root.columns.length <= 100_000 ? "TABLE" : "VIEW";
+        await conn.query(`CREATE TEMP ${stage} ${source} AS ${sql}`);
         const schema=await conn.query("DESCRIBE "+source);
         const columns=Array.from({length:schema.numRows},(_,r)=>({name:String(schema.getChildAt(0)!.get(r)),type:String(schema.getChildAt(1)!.get(r))}));
         data={...data,columns};
@@ -180,6 +233,8 @@ export async function runPipeline(root:Dataset, datasets:Dataset[], raw:unknown,
       const {dataset}=await inspectWithMeta(file,undefined,undefined,true);
       output={file,dataset};
     }
-    return {columns:data.columns.map(c=>c.name),rows,count,notes,changes,output};
+    const impact = !materialize && steps.every(s=>s.action==="Clean")
+      ? await financialImpact(conn,root,data,source) : [];
+    return {columns:data.columns.map(c=>c.name),rows,count,notes,changes,output,impact};
   } finally {try { if(materialize)await db.dropFile(path).catch(()=>{}); } finally {await conn.close();} }
 }

@@ -7,6 +7,27 @@ const numeric = /^(U?(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT)|FLOAT|DOUBLE|DECI
 const trimmed = (col: string) => `regexp_replace(${col}, '^\\s+|\\s+$', '', 'g')`;
 const missing = (col: string, type: string) => type === "VARCHAR" ? `(${col} IS NULL OR ${trimmed(col)} = '')` : `${col} IS NULL`;
 
+/** Parse only complete, unambiguous values. Shared by review, impact and execution. */
+export function parsedNumber(col: string, percent = false, decimalComma = false) {
+  const text = `upper(trim(CAST(${col} AS VARCHAR)))`;
+  const currency = "(?:INR|USD|EUR|GBP|CAD|AUD|JPY|[$₹€£])";
+  const digits = decimalComma
+    ? "(?:[0-9]+|[0-9]{1,3}(?:[.][0-9]{3})+)(?:,[0-9]+)?"
+    : "(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3})(?:[.][0-9]+)?";
+  const pattern = percent ? `[-+]?${digits} *%` : `(?:${currency} *)?[-+]?${digits}|[-+]?${digits} *${currency}`;
+  const stripped = `regexp_replace(${text}, '[^0-9.,+-]', '', 'g')`;
+  const value = decimalComma ? `replace(replace(${stripped}, '.', ''), ',', '.')` : `replace(${stripped}, ',', '')`;
+  return `CASE WHEN regexp_full_match(${text}, '${pattern}') AND length(regexp_replace(${value}, '[^0-9]', '', 'g')) <= 15 THEN try_cast(${value} AS DOUBLE)${percent ? " / 100.0" : ""} END`;
+}
+
+export function parsedDate(col: string) {
+  const text = `replace(trim(CAST(${col} AS VARCHAR)), '/', '-')`;
+  const parse = (fmt: string) => `try_strptime(${text}, '${fmt}')::DATE`;
+  const day = parse("%d-%m-%Y"), month = parse("%m-%d-%Y");
+  return `CASE WHEN regexp_matches(${text}, '[0-9]{4}') AND (${day} IS NULL OR ${month} IS NULL OR ${day} = ${month})
+    THEN coalesce(${["%Y-%m-%d","%d %b %Y","%d %B %Y","%b %d, %Y","%B %d, %Y","%d-%b-%Y"].map(parse).join(",")}, ${day}, ${month}) END`;
+}
+
 export async function profile(data: Dataset) {
   await ensureTable(data);
   const conn = await (await database()).connect();
@@ -162,18 +183,15 @@ export function cleaningPlan(data: Dataset, step: Step, relation = table(data.id
     case "Normalize number":
     case "Normalize percentage":
     case "Normalize currency": {
-      const decimalComma = step.locale === "decimal-comma";
-      const stripped = `regexp_replace(trim(CAST(${col} AS VARCHAR)), '[[:space:]$€£₹%]', '', 'g')`;
-      const cleaned = decimalComma ? `replace(replace(${stripped}, '.', ''), ',', '.')` : `replace(${stripped}, ',', '')`;
-      expression = `CASE WHEN ${absent} THEN NULL ELSE CAST(${cleaned} AS DOUBLE)${step.op === "Normalize percentage" ? " / 100.0" : ""} END`;
+      const parsed = parsedNumber(col, step.op === "Normalize percentage", step.locale === "decimal-comma");
+      expression = `CASE WHEN ${absent} THEN NULL ELSE coalesce(${parsed}, error('Review ambiguous or invalid numeric text before converting.')) END`;
       break;
     }
     case "Standardize date": {
       if (/^(DATE|TIMESTAMP)/.test(column.type)) { expression = `CAST(${col} AS DATE)`; break; }
       if (!step.value) throw new Error("Enter a date format such as %d/%m/%Y.");
-      const str = `trim(CAST(${col} AS VARCHAR))`;
       expression = step.value === "auto"
-        ? `CASE WHEN ${absent} THEN NULL ELSE coalesce(try_cast(${str} AS DATE), try_strptime(${str}, '%d %b %Y')::DATE, try_strptime(${str}, '%d %B %Y')::DATE, try_strptime(${str}, '%b %d, %Y')::DATE, try_strptime(${str}, '%d/%m/%Y')::DATE, try_strptime(${str}, '%m/%d/%Y')::DATE, try_strptime(${str}, '%d-%m-%Y')::DATE) END`
+        ? `CASE WHEN ${absent} THEN NULL ELSE coalesce(${parsedDate(col)}, error('Choose an explicit date format for ambiguous or invalid dates.')) END`
         : `CASE WHEN ${absent} THEN NULL ELSE strptime(CAST(${col} AS VARCHAR), ${value})::DATE END`;
       break;
     }
@@ -268,6 +286,9 @@ export function cleaningPlan(data: Dataset, step: Step, relation = table(data.id
     projection = data.columns.flatMap(c => c.name !== column.name ? [identifier(c.name)] :
       step.op === "Remove column" ? [] : [expression + " AS " + alias]).join(", ");
     if (step.op.startsWith("Fill missing (")) condition = `${absent} AND (${expression}) IS NOT NULL`;
+    else if (["Normalize number", "Normalize currency", "Normalize percentage"].includes(step.op)) {
+      condition = `try_cast(${col} AS DOUBLE) IS DISTINCT FROM (${expression})`;
+    }
     else if (expression !== col && !["Convert type", "Cap outliers (IQR)"].includes(step.op)) {
       condition = `CAST(${col} AS VARCHAR) IS DISTINCT FROM CAST(${expression} AS VARCHAR)`;
     }

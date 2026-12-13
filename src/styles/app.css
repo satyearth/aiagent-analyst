@@ -71,7 +71,7 @@ html:has(.ws) { scroll-padding-top: calc(var(--workspace-sticky-offset, 60px) + 
 .ws-confirm-x svg { width: var(--icon-size); height: var(--icon-size); }
 .ws-confirm-x:hover { background: var(--surface-alt); color: var(--text); }
 .ws-confirm-body { padding: 16px 20px; display: grid; gap: 12px; }
-.ws-confirm-body p { font-size: var(--type-body); color: var(--soft); }
+.ws-confirm-body p { white-space: pre-line; max-height: 50dvh; overflow: auto; font-size: var(--type-body); color: var(--soft); }
 .ws-confirm label { display: grid; gap: 6px; font-size: var(--type-label); font-weight: 550; }
 .ws-confirm input { width: 100%; }
 .ws-confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--line); background: var(--bg); }

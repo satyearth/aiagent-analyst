@@ -32,6 +32,8 @@ interface SheetScanResult {
   rowIndices: Record<string, number[]>;
 }
 
+const destructive = (step: Step) => ["Drop missing rows","Cap outliers (IQR)","Fill missing (median)","Clear formula errors"].includes(step.op);
+
 function IssueItem({
   sheet,
   item,
@@ -69,7 +71,7 @@ function IssueItem({
     setWaiting(true);
     setFailure("");
     try {
-      const chosenStep = item.choices.find(c => selectedChoiceIds.includes(c.id))?.step ?? item.choices[0]?.step;
+      const chosenStep = item.choices.find(c => selectedChoiceIds.includes(c.id))?.step ?? item.choices.find(c=>c.recommended)?.step;
       const [rawRows, rev] = await Promise.all([
         item.issue.kind !== "pii" ? inspectIssueRows(sheet, item.issue.whereSql, 5).catch(() => undefined) : Promise.resolve(undefined),
         chosenStep ? review(sheet, chosenStep).catch(() => undefined) : Promise.resolve(undefined),
@@ -121,7 +123,7 @@ function IssueItem({
         <div className="sc-choices">
           {item.choices.map(choice => {
             const checked = selectedChoiceIds.includes(choice.id);
-            return (
+            const control = (
               <div key={choice.id} className="bn-choice-wrap">
                 <label className="bn-check">
                   <input type="checkbox" checked={checked} disabled={disabled} onChange={() => onToggleChoice(choice)} />
@@ -130,6 +132,12 @@ function IssueItem({
                 {choice.consequence && <p className="sc-choice-note">{choice.consequence}</p>}
               </div>
             );
+            return destructive(choice.step) ? (
+              <details key={choice.id}>
+                <summary>Advanced · changes totals{checked ? " (selected)" : ""}</summary>
+                {control}
+              </details>
+            ) : control;
           })}
         </div>
       )}
@@ -172,6 +180,7 @@ export function CleaningView({ data }: { data: Dataset }) {
   const [selectedBySheet, setSelectedBySheet] = useState<Record<string, string[]>>({});
   /** Keyed by sheetId -> generic col renames */
   const [headerEditsBySheet, setHeaderEditsBySheet] = useState<Record<string, Record<string, string>>>({});
+  const [checkedBook, setCheckedBook] = useState("");
   const [connections, setConnections] = useState<ConnectionProposal[]>([]);
   const [approvedLinks, setApprovedLinks] = useState<string[]>([]);
   const [redoTargetId, setRedoTargetId] = useState<string>();
@@ -236,7 +245,7 @@ export function CleaningView({ data }: { data: Dataset }) {
             const safeIds: string[] = [];
             for (const item of r.items) {
               if (item.category !== "safe" && item.category !== "format") continue;
-              const safeChoice = item.choices.find(c => item.issue.kind === "whitespace" && c.recommended && !c.requiresDecision);
+              const safeChoice = item.choices.find(c => c.recommended && !c.requiresDecision);
               if (safeChoice) safeIds.push(safeChoice.id);
             }
             initialSelections[r.dataset.id] = safeIds;
@@ -267,9 +276,10 @@ export function CleaningView({ data }: { data: Dataset }) {
         if (!live) return;
         setConnections(imp.connections.filter(c => c.safe && !c.alreadySaved));
       })
-      .catch(() => {});
+      .catch(() => { if (live) { setConnections([]); setScanError("Worksheet connections could not be verified."); } })
+      .finally(() => { if (live) setCheckedBook(workbookSignature); });
     return () => { live = false; };
-  }, [siblings, project?.model?.relationships]);
+  }, [siblings, project?.model?.relationships, workbookSignature]);
 
   // Optionally enrich active sheet advice via local AI only when model is ready (never downloads unasked)
   useEffect(() => {
@@ -288,7 +298,7 @@ export function CleaningView({ data }: { data: Dataset }) {
     }).then(advice => {
       if (live && advice.source === "local-model") {
         setAiCleaningNotes(advice.cleaningRecommendations.flatMap(note => {
-          const match = scan.items.find(item => item.issue.column === note.column && item.choices.some(c=>c.step.op===note.operation));
+          const match = scan.items.find(item => item.issue.column === note.column && item.choices.some(c=>!destructive(c.step) && c.step.op===note.operation));
           return match ? [{...note,reason:match.explanation}] : [];
         }));
       }
@@ -337,6 +347,18 @@ export function CleaningView({ data }: { data: Dataset }) {
     }
     return map;
   }, [scanMap, data.id, data.columns]);
+
+  function selectVerified() {
+    const selections: Record<string,string[]> = {};
+    for (const scan of Object.values(scanMap)) {
+      selections[scan.dataset.id] = scan.items.flatMap(item => item.choices.filter(choice =>
+        choice.recommended || (choice.step.op === "Title case" && /^(sales channel|channel|payment status)$/i.test(choice.step.column))
+      ).map(c=>c.id));
+    }
+    setSelectedBySheet(selections);
+    setHeaderEditsBySheet({});
+    setApprovedLinks(connections.map(c=>c.id));
+  }
 
   function toggleChoice(sheetId: string, item: BeginnerQualityItem, choice: QualityFixChoice) {
     setSavedNotice("");
@@ -404,7 +426,7 @@ export function CleaningView({ data }: { data: Dataset }) {
 
     setBusy("Checking selected fixes across workbook…");
     try {
-      const previews: { scan: SheetScanResult; choices: QualityFixChoice[]; steps: Step[]; predictedRows: number }[] = [];
+      const previews: { scan: SheetScanResult; choices: QualityFixChoice[]; steps: Step[]; predictedRows: number; impact: string[]; edits: number }[] = [];
       for (const planItem of perSheetPlans) {
         const batch = await runPipeline(planItem.scan.dataset, datasets, recipeFor(planItem.scan.dataset, planItem.steps));
         previews.push({
@@ -412,19 +434,23 @@ export function CleaningView({ data }: { data: Dataset }) {
           choices: planItem.choices,
           steps: planItem.steps,
           predictedRows: batch.count,
+          impact: batch.impact,
+          edits: batch.changes.reduce((a,b)=>a+b,0) - (planItem.scan.dataset.rowCount - batch.count),
         });
       }
 
-      const summaryParts = previews.map(p =>
-        `${shortDatasetLabel(p.scan.dataset)}: ${p.steps.length} ${p.steps.length === 1 ? "fix" : "fixes"} (${p.scan.dataset.rowCount.toLocaleString()} → ${p.predictedRows.toLocaleString()} rows)`,
-      );
-      if (linksToAdd.length) {
-        summaryParts.push(`Save ${linksToAdd.length} confirmed workbook ${linksToAdd.length === 1 ? "connection" : "connections"}`);
-      }
+      const risky = previews.some(p=>p.steps.some(destructive));
+      const summaryParts = previews.map(p => [
+        `${shortDatasetLabel(p.scan.dataset)} · ${p.steps.length} fixes · ${p.edits} cell edits · ${p.scan.dataset.rowCount.toLocaleString()} → ${p.predictedRows.toLocaleString()} rows`,
+        p.choices.map(c=>c.step.op === "Title case" ? "Standardize "+c.step.column : c.label).join(", "),
+        ...p.impact,
+      ].join("\n"));
+      if (risky) summaryParts.unshift("Warning — advanced changes may discard valid records or invalidate financial totals. Cancel to keep them.");
+      if (linksToAdd.length) summaryParts.push("Connect " + linksToAdd.map(c=>shortDatasetLabel(c.left)+" ↔ "+shortDatasetLabel(c.right)+" ("+c.leftColumns.join(", ")+")").join(", "));
       summaryParts.push("Your original workbook stays untouched and reversible.");
 
       setBusy("Waiting for confirmation…");
-      const confirmed = await dialog.confirm(summaryParts.join(" · "), "Apply Fixes & Open Cleaned Workbook");
+      const confirmed = await dialog.confirm(summaryParts.join("\n\n"), "Apply Fixes & Open Cleaned Workbook", risky);
       if (!confirmed) {
         setBusy("");
         return;
@@ -440,7 +466,7 @@ export function CleaningView({ data }: { data: Dataset }) {
         if (!checked.output) throw new Error(`A cleaned copy of "${shortDatasetLabel(sheet)}" could not be saved.`);
         const { dataset, file } = checked.output;
         const label = planItem.choices.length === 1 ? planItem.choices[0].label : `${planItem.choices.length} fixes applied`;
-        const affected = checked.changes.reduce((count, cur) => count + cur, 0);
+        const affected = checked.changes.reduce((count, cur) => count + cur, 0) - (sheet.rowCount - checked.count);
         const cleanedDataset: Dataset = {
           ...dataset,
           name: `${sheet.name} · Cleaned`,
@@ -531,7 +557,7 @@ export function CleaningView({ data }: { data: Dataset }) {
   const otherScansWithIssues = allScans.filter(s => s.dataset.id !== data.id && (s.items.length + s.genericHeaders.length > 0));
 
   const totalSelectedSteps =
-    allScans.reduce((sum, s) => sum + buildStepsForSheet(s).steps.length, 0) + approvedLinks.length;
+    allScans.reduce((sum, s) => sum + buildStepsForSheet(s).steps.length, 0) + connections.filter(c=>approvedLinks.includes(c.id)).length;
   const activeSafe = (activeScan?.items ?? []).filter(i => i.category === "safe" || i.category === "format");
   const activeDecisions = (activeScan?.items ?? []).filter(i => i.category === "decision" || i.category === "notice");
 
@@ -545,7 +571,7 @@ export function CleaningView({ data }: { data: Dataset }) {
               ? `Scanning ${siblings.length} ${siblings.length === 1 ? "worksheet" : "worksheets"}…`
               : totalIssues === 0
                 ? "No formatting or quality issues detected across selected sheets."
-                : `${totalIssues} ${totalIssues === 1 ? "recommendation" : "recommendations"} across workbook`}
+                : `${totalIssues} ${totalIssues === 1 ? "finding" : "findings"} across workbook`}
           </p>
         </div>
         <button type="button" className="ws-tool" onClick={() => setPanelOpen(false)} aria-label="Collapse cleaning panel">
@@ -586,9 +612,15 @@ export function CleaningView({ data }: { data: Dataset }) {
 
       {!scanning && activeScan && (
         <div className="sc-panel-body">
+          {totalIssues > 0 && (
+            <section className="sc-group">
+              <button type="button" className="ws-tool" disabled={Boolean(busy) || (siblings.length > 1 && checkedBook !== workbookSignature)} onClick={selectVerified}>Select verified fixes &amp; links</button>
+              <p className="sc-choice-note">Replaces selections with checked formats, matching channel and payment labels, exact copies with repeated transaction IDs, and validated links. Review before saving.</p>
+            </section>
+          )}
           {activeSafe.length > 0 && (
             <section className="sc-group">
-              <h3>Safe formatting ({activeSafe.length} preselected)</h3>
+              <h3>Safe formatting ({activeSafe.filter(i=>i.choices.some(c=>selectedBySheet[activeScan.dataset.id]?.includes(c.id))).length} selected)</h3>
               {activeSafe.map(item => (
                 <IssueItem
                   key={item.issue.id}
@@ -606,7 +638,7 @@ export function CleaningView({ data }: { data: Dataset }) {
 
           {activeDecisions.length > 0 && (
             <section className="sc-group">
-              <h3>Needs your decision ({activeDecisions.length})</h3>
+              <h3>Review only if needed ({activeDecisions.length})</h3>
               {activeDecisions.map(item => (
                 <IssueItem
                   key={item.issue.id}
