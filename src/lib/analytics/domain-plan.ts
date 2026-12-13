@@ -1,9 +1,9 @@
 import type { UnderstandResult } from "./semantic-analysis";
 import { words } from "./semantic-analysis";
-import { identifier, table } from "@/lib/database/engine";
+import { identifier, table, literal } from "@/lib/database/engine";
 import { numeric, query } from "./analytics";
 import type { Dataset } from "@/lib/storage/catalog";
-import type { WorkbookKpi } from "./workbook-analytics";
+import type { DashboardFilters, WorkbookAnalysis, WorkbookKpi } from "./workbook-analytics";
 
 // Prefer stable entity keys to counting rows (transactions, repeated visits,
 // multiple marks per student, etc.). Never infer identity from a name.
@@ -61,4 +61,291 @@ export async function domainMetrics(data:Dataset, semantic:UnderstandResult, whe
     metrics.push({title:p.title,value:Number(v).toLocaleString(undefined,{maximumFractionDigits:2})+(p.percent?"%":""),rawValue:Number(v),note:p.note,calculation:p.note,sourceTable:data.workbookTableName??data.name,sourceVersion:data.step?.label??"Original"});
   });
   return metrics;
+}
+
+// Domain plans bind semantic roles, never tab positions or file names. A lookup
+// can enrich a fact only after its approved key has passed a fresh uniqueness test.
+type DomainPlan = Pick<WorkbookAnalysis,"primary"|"charts"|"kpis"|"definitions"|"insights"|"limitations"|"filterOptions"|"reportingPeriod"|"supporting"|"title">;
+type Rows = (string|null)[][];
+const labelOf = (d:Dataset)=>d.workbookTableName ?? d.sheet ?? d.name;
+function field(d:Dataset,re:RegExp,measure=false) {
+  const matches=d.columns.filter(c=>re.test(words(c.name).replace(/ (inr|usd|eur|gbp|aud|cad|jpy)$/,"")) && (!measure || numeric(c.type)));
+  return matches.length===1 ? identifier(matches[0].name) : "";
+}
+const moneyCode=(col:string)=>col.match(/\b(INR|USD|EUR|GBP|CAD|AUD|JPY)\b/i)?.[1].toUpperCase();
+const keySql=(key:string)=>`nullif(trim(cast(${key} as varchar)),'')`;
+const fmt=(n:number)=>n.toLocaleString("en-US",{maximumFractionDigits:4});
+
+export async function planDomain(tables:Dataset[],filters:DashboardFilters|undefined,
+  linked:(fact:Dataset, lookup:Dataset, key:string)=>Promise<boolean>):Promise<DomainPlan|undefined> {
+  const find=(...patterns:RegExp[])=>tables.find(t=>patterns.every(re=>field(t,re)));
+  const employee=/^(employee|staff|worker) (id|code|number)$/;
+  const student=/^(student|learner|pupil) (id|code|number)$/;
+  const subject=/^(subject|course|module) (id|code)$/;
+  const product=/^(product id|item id|sku)$/;
+  const warehouse=/^(warehouse|location|depot) (id|code)$/;
+  const date=/^(snapshot|as of|stock|inventory) date$/;
+  const stock=/^(stock quantity|units on hand|stock|on hand|stock on hand)$/;
+  const marks=/^(obtained marks|marks obtained|marks|score|points earned)$/;
+  const flow=/^(transaction type|type|flow type|direction)$/;
+  const amount=/^(transaction amount|amount|value)$/;
+  const status=/^(attendance status|attendance|presence status)$/;
+  const att=find(employee,status), edu=find(student,subject,marks), inv=find(product,date,stock);
+  const ledger=find(flow,amount,/^(transaction date|date|posting date)$/);
+  const selected=att??edu??inv??ledger;
+  if(!selected)return;
+  const primary:Dataset=selected;
+  const plan:DomainPlan={primary,kpis:[],charts:[],definitions:[],insights:[],limitations:[]};
+  const run=async(sql:string)=>(await query(primary,sql)).rows;
+  const one=async(sql:string)=>(await run(sql))[0];
+  const metric=(title:string,v:unknown,note:string,src:Dataset=primary,unit?:string)=>{
+    if(v==null || !Number.isFinite(Number(v)))return;
+    const rawValue=Number(v);
+    const value=unit && unit!=="%" ? new Intl.NumberFormat("en-US",{style:"currency",currency:unit,minimumFractionDigits:0,maximumFractionDigits:2}).format(rawValue)
+      :fmt(rawValue)+(unit??"");
+    plan.kpis.push({title,value,rawValue,note,sourceTable:labelOf(src),sourceVersion:src.step?.label??"Original",calculation:note});
+  };
+  function plot(section:string,title:string,dimension:string,measure:string,rows:Rows,kind:"bar"|"line"="bar",src:Dataset=primary) {
+    if(!rows.length)return;
+    const ranked=rows.filter(r=>r[1]!=null).sort((a,b)=>Number(b[1])-Number(a[1]));
+    const top=ranked[0],last=ranked.at(-1);
+    const finding=top && last && ranked.length>1 && Number(top[1])!==Number(last[1])
+      ? `${top[0]} led with ${fmt(Number(top[1]))} · ${last[0]} had the lowest value at ${fmt(Number(last[1]))}.` : undefined;
+    plan.charts.push({section,title,note:measure,finding,result:{columns:[dimension,measure],rows},
+      sourceTable:labelOf(src),sourceVersion:src.step?.label??"Original",
+      mapping:{kind,dimension,measure,second:measure,aggregation:"sum",sort:"dimension"}});
+  }
+  async function scope(name:string,expr:string,from:string) {
+    const values=(await run(`SELECT DISTINCT ${expr} FROM ${from} WHERE ${expr} IS NOT NULL ORDER BY 1 LIMIT 500`)).map(r=>r[0]!);
+    plan.filterOptions={categoryColumn:name,categoryValues:values};
+    const selected=filters?.categoryValue;
+    if(selected && values.includes(selected)){
+      plan.definitions.push({term:"Active filter",meaning:name+" · "+selected});
+      return ` WHERE ${expr} = ${literal(selected)}`;
+    }
+    return "";
+  }
+  async function evidence(source:string){
+    plan.supporting=await query(primary,`SELECT * FROM ${source} LIMIT 50`);
+  }
+  const source=table(primary.id);
+  if(att){
+    plan.title="Workforce & attendance";
+    const dep=/^(department|team|division) (id|code)$/;
+    const staff=find(employee,/^(employment status|employee status)$/) ?? find(employee,/^(employee name|staff name)$/);
+    const departments=find(dep,/^(department|team|division)( name)?$/);
+    const pay=find(employee,/^(base pay|basic pay|gross pay|net pay|payroll amount)$/);
+    const id=field(att,employee), day=field(att,/^(attendance date|work date|date)$/);
+    const hours=field(att,/^(hours worked|work hours|hours)$/ ,true);
+    const state=`lower(trim(${field(att,status)}))`;
+    let predicate="";
+    if(staff && await linked(att,staff,id)){
+      const directory=table(staff.id), staffId=field(staff,employee), depId=field(staff,dep);
+      const activity=field(staff,/^(employment status|employee status|status)$/);
+      let staffScope="";
+      if(departments && depId && await linked(staff,departments,depId)){
+        const name=field(departments,/^(department|team|division)( name)?$/);
+        const from=`${directory} e LEFT JOIN ${table(departments.id)} d ON ${keySql("e."+depId)}=${keySql("d."+field(departments,dep))}`;
+        const group=`coalesce(d.${name},'Unmatched')`;
+        const where=await scope("Department",group,from);
+        if(where) staffScope=` WHERE ${staffId} IN (SELECT e.${staffId} FROM ${from}${where})`;
+        plot("Workforce","Headcount by department","Department","Employees",await run(`SELECT ${group}, count(*) FROM ${from}${where} GROUP BY 1 ORDER BY 2 DESC,1`),"bar",staff);
+      }
+      const head=await one(`SELECT count(*),${activity?`count(*) FILTER(WHERE lower(trim(${activity}))='active')`:"NULL"} FROM ${directory}${staffScope}`);
+      metric("Employees",head[0],"Distinct employee records",staff);
+      metric("Active employees",head[1],"Current employment status",staff);
+      if(staffScope) predicate=` WHERE ${id} IN (SELECT ${staffId} FROM ${directory}${staffScope})`;
+      if(pay && await linked(pay,staff,field(pay,employee))){
+        const base=field(pay,/^(base pay|basic pay|gross pay|net pay|payroll amount)$/,true);
+        const bonus=/base|basic/i.test(base)? field(pay,/^(bonus|bonus pay)$/,true):"";
+        const period=field(pay,/^(pay period|pay date|payroll date|month)$/);
+        if(base && (!bonus || moneyCode(base)===moneyCode(bonus))){
+          const value=base+(bonus?" + "+bonus:"");
+          const payroll=table(pay.id)+(staffScope?` WHERE ${field(pay,employee)} IN (SELECT ${staffId} FROM ${directory}${staffScope})`:"");
+          const totals=await one(`SELECT count(*),CASE WHEN count(*)=count(${value}) THEN sum(${value}) END,${period?`min(${period}),max(${period})`:"NULL,NULL"} FROM ${payroll}`);
+          const covered=totals[2]?String(totals[2])+(totals[3]!==totals[2]?" to "+totals[3]:""):"Recorded pay periods";
+          metric("Total payroll",totals[1],(bonus?"Base pay + bonus · ":"Pay · ")+covered,pay,moneyCode(base));
+          metric("Payroll records",totals[0],covered,pay);
+          plan.definitions.push({term:"Payroll",meaning:"Pay records are totaled separately from attendance. Base salaries are never annualized."});
+          if(bonus)plot("Payroll","Payroll components","Component",moneyCode(base)??"Pay",await run(`SELECT 'Base pay',sum(${base}) FROM ${payroll} UNION ALL SELECT 'Bonus',sum(${bonus}) FROM ${payroll}`),"bar",pay);
+        }
+      }
+    } else plan.limitations.push("Confirm the employee directory in Clean to include headcount and pay.");
+    const from=source+predicate;
+    const [all,present,absent,leave,total,start,end]=await one(`SELECT count(*),count(*) FILTER(WHERE ${state}='present'),count(*) FILTER(WHERE ${state}='absent'),count(*) FILTER(WHERE ${state}='leave'),${hours?`sum(${hours})`:"NULL"},${day?`min(${day}),max(${day})`:"NULL,NULL"} FROM ${from}`);
+    if(start)plan.reportingPeriod="Attendance · "+start+" to "+end;
+    metric("Present share",Number(all)?100*Number(present)/Number(all):null,"Present / all attendance records",att,"%");
+    metric("Hours worked",total,"Recorded hours");
+    metric("Attendance records",all,"Employee observations");
+    metric("Present",present,"Attendance records");metric("Absent",absent,"Attendance records");metric("Leave",leave,"Attendance records");
+    const byStatus=await run(`SELECT ${state},count(*) FROM ${from} GROUP BY 1 ORDER BY 2 DESC`);
+    plot("Attendance","Attendance breakdown","Status","Records",byStatus);
+    if(day){
+      const daily=await run(`SELECT ${day},count(*) FILTER(WHERE ${state}='absent') FROM ${from} GROUP BY 1 ORDER BY 1`);
+      plot("Attendance","Absences by day","Date","Absences",daily,"line");
+      const peak=[...daily].sort((a,b)=>Number(b[1])-Number(a[1]))[0];
+      if(peak)plan.insights.push(`${peak[0]} had ${peak[1]} absences, the highest daily count in this period. Review coverage on that date.`);
+    }
+    plan.insights.push(`${present} of ${all} attendance records show presence. Leave accounts for ${leave} records and is separate from absence.`);
+    await evidence(from);
+  }
+  else if(edu){
+    plan.title="Academic performance";
+    const grade=field(edu,marks,true), sid=field(edu,subject), pupil=field(edu,student);
+    if(!grade)return;
+    const courses=find(subject,/^(subject|course|module) name$/);
+    const linkedCourses=courses && await linked(edu,courses,sid);
+    const subjectName=linkedCourses?`coalesce(c.${field(courses,/^(subject|course|module) name$/)},'Unmatched')`:"r."+sid;
+    const threshold=linkedCourses?field(courses,/^(pass marks?|passing score|minimum pass marks?)$/,true):"";
+    const max=linkedCourses?field(courses,/^(maximum marks|max marks|maximum score)$/,true):"";
+    const from=source+" r"+(linkedCourses?` LEFT JOIN ${table(courses.id)} c ON ${keySql("r."+sid)}=${keySql("c."+field(courses,subject))}`:"");
+    const where=await scope("Subject",subjectName,from);
+    const score="r."+grade;
+    const valid=max?`CASE WHEN ${score} BETWEEN 0 AND c.${max} THEN ${score} END`:score;
+    const [records,students,subjects,missing,graded,total,mean,passed,failed]=await one(`SELECT count(*),count(distinct r.${pupil}),count(distinct r.${sid}), count(*)-count(${score}), count(${valid}),sum(${valid}),avg(${valid}),
+      ${threshold?`count(*) FILTER(WHERE ${valid}>=c.${threshold}),count(*) FILTER(WHERE ${valid}<c.${threshold})`:"NULL,NULL"} FROM ${from}${where}`);
+    metric("Students",students,"Distinct student IDs");metric("Mean score",mean,"Graded results only");
+    metric("Graded results",graded,"Known scores within range");
+    if(threshold && Number(graded) && Number(passed)+Number(failed)===Number(graded)){
+      metric("Subject pass rate",100*Number(passed)/Number(graded),"Passed results / graded results",edu,"%");
+      metric("Passed results",passed,"At or above the subject pass mark");metric("Failed results",failed,"Below the subject pass mark");
+    } else plan.limitations.push("Complete subject pass marks are needed to determine a pass rate.");
+    metric("Missing marks",missing,"Excluded from grading");metric("Result records",records,"Subject results");
+    metric("Subjects",subjects,"Distinct subject IDs");metric("Total marks",total,"Graded scores");
+    if(Number(records)>Number(graded)+Number(missing))plan.limitations.push("Scores outside subject bounds or without matching bounds are excluded.");
+    const results=await run(`SELECT ${subjectName},round(avg(${valid}),4),count(*)-count(${score}),count(${valid}) FROM ${from}${where} GROUP BY 1 ORDER BY 2 DESC NULLS LAST`);
+    plot("Performance","Average score by subject","Subject","Mean score",results.map(r=>r.slice(0,2)));
+    plot("Subjects","Graded results by subject","Subject","Graded results",results.map(r=>[r[0],r[3]]));
+    const roster=find(student,/^(student name|learner name)$/) ?? find(student,/^(class section|class|section)$/);
+    const section=roster&&field(roster,/^(class section|class|section)$/);
+    if(roster && section && await linked(edu,roster,pupil)){
+      const groups=await run(`SELECT coalesce(s.${section},'Unmatched'),round(avg(${valid}),4) FROM ${from} LEFT JOIN ${table(roster.id)} s ON ${keySql("r."+pupil)}=${keySql("s."+field(roster,student))}${where} GROUP BY 1 ORDER BY 2 DESC`);
+      plot("Students","Average score by class","Class","Mean score",groups);
+    }
+    if(results.length>1 && results.at(-1)?.[1]!=null)plan.insights.push(`${results[0][0]} averaged ${results[0][1]} marks compared with ${results.at(-1)![1]} in ${results.at(-1)![0]}. Check assessment difficulty before interpreting the gap.`);
+    plan.insights.push(`${missing} missing scores are excluded. The pass rate describes graded subject results, not individual students.`);
+    plan.definitions.push({term:"Grading",meaning:"Compare each recorded mark with its subject’s pass threshold. Exclude blank results from the mean and pass rate."});
+    await evidence(`(SELECT r.* FROM ${from}${where})`);
+  }
+  else if(inv){
+    plan.title="Inventory position";
+    const qty=field(inv,stock,true), snapshot=field(inv,date), key=field(inv,product), wh=field(inv,warehouse);
+    if(!qty)return;
+    const products=find(product,/^(unit cost|cost per unit)$/) ?? find(product,/^reorder level$/);
+    const catalog=products && products!==inv && await linked(inv,products,key);
+    const price=catalog&&field(products,/^(unit cost|cost per unit)$/,true);
+    const level=catalog&&field(products,/^(reorder level|reorder point|minimum stock)$/,true);
+    const where=wh?await scope("Warehouse",wh,source):"";
+    const base=`(SELECT *,try_cast(${snapshot} as date) as __snapshot FROM ${source}${where})`;
+    const [count,latest,dates]=await one(`SELECT count(*),max(__snapshot),count(__snapshot) FROM ${base}`);
+    if(!latest || dates!==count)return;
+    const current=`(SELECT * FROM ${base} WHERE __snapshot=DATE ${literal(latest)})`;
+    const joined=current+" i"+(catalog?` LEFT JOIN ${table(products.id)} p ON ${keySql("i."+key)}=${keySql("p."+field(products,product))}`:"");
+    const [records,unique,units,zero,low,value,complete,grain]=await one(`SELECT count(*),count(distinct i.${key}),sum(i.${qty}),count(*) FILTER(WHERE i.${qty}=0),
+      ${level?`CASE WHEN count(p.${level})=count(*) THEN count(*) FILTER(WHERE i.${qty}<p.${level}) END`:"NULL"},
+      ${price?`CASE WHEN count(p.${price})=count(*) THEN sum(i.${qty}*p.${price}) END`:"NULL"},
+      count(i.${qty}), count(distinct row(i.${key}${wh?",i."+wh:""})) FROM ${joined}`);
+    plan.reportingPeriod="As of "+latest;
+    if(records!==complete || records!==grain){
+      plan.limitations.push("The latest snapshot has missing quantities or repeated product locations. Resolve these before totaling stock.");
+      return plan;
+    }
+    metric("Stock units",units,"Latest snapshot");metric("Products",unique,"Distinct products on "+latest);
+    if(price)metric("Inventory cost",value,"Units × matched unit cost",inv,moneyCode(price));
+    if(unique===records){
+      metric("Out of stock",zero,"Products with zero units");
+      metric("Below reorder level",low,"Strictly below the product threshold");
+      if(low!=null)plan.insights.push(`${low} of ${unique} products are below their reorder level. Review the ${zero} zero-stock products first.`);
+    }
+    metric("Snapshot records",count,"Across all observed dates");
+    const history=await run(`SELECT strftime(__snapshot,'%Y-%m-%d'),sum(${qty}) FROM ${base} GROUP BY 1 ORDER BY 1`);
+    if(history.length>1){
+      plot("Inventory","Stock by snapshot","Snapshot date","Units on hand",history,"line");
+      const change=Number(units)-Number(history.at(-2)![1]);
+      plan.insights.push(`Stock changed by ${fmt(change)} units since ${history.at(-2)![0]}. Only the latest snapshot contributes to current stock.`);
+    }
+    if(wh){
+      const depots=find(warehouse,/^(warehouse city|warehouse name|location name|city)$/);
+      const verified=depots && await linked(inv,depots,wh);
+      const groups=await run(`SELECT ${wh},sum(${qty}) FROM ${current} GROUP BY 1 ORDER BY 2 DESC`);
+      plot("Warehouses","Latest stock by warehouse","Warehouse","Units",groups);
+      if(verified)plan.definitions.push({term:"Warehouse codes",meaning:"Warehouse IDs checked against "+labelOf(depots)+"."});
+    }
+    const tickets=find(/^(ticket|case) id$/,/^(ticket status|status)$/);
+    if(tickets){
+      const state=field(tickets,/^(ticket status|status)$/);
+      const rows=await run(`SELECT lower(trim(${state})),count(*) FROM ${table(tickets.id)} GROUP BY 1 ORDER BY 2 DESC`);
+      metric("Support tickets",tickets.rowCount,"Independent of stock filters",tickets);
+      for(const [s,n] of rows)if(s==="open"||s==="closed")metric(s==="open"?"Open tickets":"Closed tickets",n,"All support records",tickets);
+      plot("Support","Support tickets by status","Status","Tickets · independent of stock filters",rows,"bar",tickets);
+      plan.limitations.push("Support tickets have no verified inventory key. Their totals are separate and cover all locations.");
+    }
+    plan.definitions.push({term:"Current inventory",meaning:"Quantities on the most recent snapshot date only. No stock is summed across dates."});
+    await evidence(current);
+  }
+  else if(ledger){
+    plan.title="Cash flow & expense budget";
+    const category=/^(category|expense category|account group)$/;
+    const day=field(ledger,/^(transaction date|date|posting date)$/), cat=field(ledger,category), amt=field(ledger,amount,true);
+    const kind=`lower(trim(${field(ledger,flow)}))`;
+    if(!cat || !amt)return;
+    async function unit(d:Dataset,col:string) {
+      const code=field(d,/^currency( code)?$/),header=moneyCode(col);
+      if(!code)return header;
+      const value=`nullif(upper(trim(${code})),'')`;
+      const [n,all,u]=await one(`SELECT count(distinct ${value}),count(${value})=count(*),min(${value}) FROM ${table(d.id)}`);
+      return Number(n)===1 && all==="true" && u && /^[A-Z]{3}$/.test(u) && (!header || header===u) ? u : false;
+    }
+    const currency=await unit(ledger,amt);
+    const month=`strftime(try_cast(${day} as date),'%Y-%m')`;
+    const where=await scope("Month",month,source);
+    const normalized=`(SELECT ${month} AS period,lower(trim(${cat})) AS bucket,${kind} AS flow,${amt} AS amount FROM ${source}${where})`;
+    const [n,valid,income,spent,start,end]=await one(`SELECT count(*),count(amount) FILTER(WHERE period IS NOT NULL AND flow IN ('income','expense') AND amount>=0),
+      sum(if(flow='income',amount,0)),sum(if(flow='expense',amount,0)),min(period),max(period) FROM ${normalized}`);
+    if(currency===false || n!==valid){
+      plan.limitations.push("Check amounts, currency, dates and income or expense labels before comparing cash flow.");
+      return plan;
+    }
+    plan.reportingPeriod=start===end?String(start):start+" to "+end;
+    const net=Number(income)-Number(spent);
+    metric("Income",income,"Recorded inflows",ledger,currency);
+    metric("Expenses",spent,"Expense entries only",ledger,currency);
+    metric("Net cash flow",net,"Income less expenses",ledger,currency);
+    metric("Transactions",n,"Ledger entries");
+    const months=await run(`SELECT period,sum(if(flow='income',amount,0)),sum(if(flow='expense',amount,0)) FROM ${normalized} GROUP BY 1 ORDER BY 1`);
+    for(const [i,name] of ["Income","Expenses"].entries())plot("Cash flow","Monthly "+name.toLowerCase(),"Month",name,months.map(r=>[r[0],r[i+1]]),months.length>1?"line":"bar");
+    const expenses=await run(`SELECT trim(${cat}),sum(${amt}) FROM ${source}${where || " WHERE true"} AND ${kind}='expense' GROUP BY 1 ORDER BY 2 DESC`);
+    plot("Expenses","Expenses by category","Category","Expenses",expenses);
+    if(months.length>1 && expenses.length>1 && expenses.length<=12){
+      const grid=await run(`SELECT ${month},trim(${cat}),sum(${amt}) FROM ${source} WHERE ${kind}='expense' GROUP BY 1,2 ORDER BY 1,2`);
+      plan.charts.push({title:"Monthly spending by category",section:"Expenses",note:"Recorded expense totals",
+        result:{columns:["Month","Category","Expenses"],rows:grid},
+        mapping:{kind:"heatmap",dimension:"Month",measure:"Expenses",second:"Category",aggregation:"sum",sort:"dimension"}});
+    }
+    if(expenses.length && Number(spent))plan.insights.push(`${expenses[0][0]} accounts for ${(100*Number(expenses[0][1])/Number(spent)).toFixed(1)}% of spending. Compare this category with its monthly plan.`);
+    const budget=find(/^(expense budget|budget amount|budget|planned amount)$/,category,/^(month|budget month|period)$/);
+    if(budget){
+      const value=field(budget,/^(expense budget|budget amount|budget|planned amount)$/,true);
+      const period=field(budget,/^(month|budget month|period)$/);
+      const bucket=field(budget,category);
+      if(value && currency && currency===await unit(budget,value)){
+        const b=`(SELECT substr(cast(${period} as varchar),1,7) AS period,lower(trim(${bucket})) AS bucket,${value} AS planned FROM ${table(budget.id)})`;
+        const matched=`WITH actual AS (SELECT period,bucket,sum(amount) AS spent FROM ${normalized} WHERE flow='expense' GROUP BY 1,2),
+          budget AS (SELECT period,bucket,min(planned) AS planned,count(*) AS entries FROM ${b} WHERE period BETWEEN ${literal(String(start))} AND ${literal(String(end))} GROUP BY 1,2)
+          SELECT period,bucket,planned,coalesce(spent,0) AS spent,entries FROM budget FULL OUTER JOIN actual USING(period,bucket)`;
+        const [count,budgeted,total]=await one(`SELECT count(*),count(planned) FILTER(WHERE entries=1 AND bucket IS NOT NULL),sum(planned) FROM (${matched})`);
+        if(count===budgeted && Number(count)>0){
+          const diff=Number(total)-Number(spent);
+          metric("Expense budget",total,"Matching months",budget,currency);
+          metric("Budget remaining",diff,"Budget less actual expenses",budget,currency);
+          const gaps=await run(`SELECT bucket,sum(planned)-sum(spent) FROM (${matched}) GROUP BY 1 ORDER BY 2 DESC`);
+          plot("Budget","Budget remaining by category","Category","Budget less expenses",gaps,"bar",budget);
+          plan.definitions.push({term:"Budget comparison",meaning:"Sum expenses by calendar month and category before comparing with a single budget per group. Income is excluded."});
+        }else plan.limitations.push("Missing or repeated monthly budget entries prevent a reliable variance.");
+      }else plan.limitations.push("A compatible currency is required for the expense budget.");
+    }
+    plan.insights.unshift(`${net<0?"Spending exceeded income by":"Income covered spending with"} ${fmt(Math.abs(net))} ${currency??""} in the reporting period. This measures cash flow, not accounting profit.`);
+    await evidence(source+where);
+  }
+  return plan;
 }

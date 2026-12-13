@@ -37,6 +37,32 @@ export function buildChartOption(
   const rows = result.rows;
   const cats = rows.map(r => r[0] ?? "NULL");
   const values = rows.map(r => (r[1] === null ? null : Number(r[1])));
+  if(kind==="waterfall"){
+    let running=0;
+    const steps=values.map((amount,index)=>{
+      const start=index===values.length-1 ? 0 : running;
+      running=start+(amount??0);
+      return [index,start,running,amount??0];
+    });
+    return {
+      ...chartChrome(theme), grid:{left:10,right:12,top:28,bottom:12,containLabel:true},
+      xAxis:{...chartAxis(theme,true),type:"category",data:cats},
+      yAxis:{...chartAxis(theme),type:"value",axisLabel:{...chartAxis(theme).axisLabel,formatter:chartNumber}},
+      tooltip:{...chartTooltip(theme),trigger:"item",renderMode:"richText"},
+      series:[{type:"custom",data:steps,encode:{x:0,y:[1,2],tooltip:3},
+        renderItem:(params,api)=>{
+          const [x,y]=api.coord([params.dataIndex,api.value(1)]);
+          const end=api.coord([params.dataIndex,api.value(2)])[1];
+          const w=Math.min(56,api.getWidth()/10);
+          const value=Number(api.value(3));
+          return {type:"group",children:[
+            {type:"rect",shape:{x:x-w/2,y:Math.min(y,end),width:w,height:Math.abs(y-end)},style:{fill:value<0?palette[1]:baseColor}},
+            {type:"text",style:{x,y:Math.min(y,end)-7,text:chartNumber(value),align:"center",verticalAlign:"bottom",fill:theme.text,fontSize:11}}
+          ]};
+        }
+      }]
+    };
+  }
   const pie = ["pie", "donut"].includes(kind);
   const treemap = kind === "treemap";
   const ys = Array.from(new Set(rows.map(r => r[1] ?? "NULL")));

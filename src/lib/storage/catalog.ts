@@ -64,7 +64,7 @@ export interface Dataset {
   beginnerImportKey?: string;
   beginnerQuestions?: unknown[];
   beginnerDashboard?: {
-    filters?: { dateFrom?: string; dateTo?: string; categoryValue?: string; dimension?: string; values?: string[]; combine?: boolean };
+    filters?: { tableId?: string; dateFrom?: string; dateTo?: string; categoryValue?: string; dimension?: string; values?: string[]; combine?: boolean };
     hiddenCharts?: string[];
     chartOrder?: string[];
     chartStyles?: Record<string, { kind: string; color: string }>;

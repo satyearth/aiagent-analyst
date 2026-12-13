@@ -1,5 +1,5 @@
 import { parsedDate } from "@/lib/cleaning/cleaning";
-import { domainMetrics } from "./domain-plan";
+import { domainMetrics, planDomain } from "./domain-plan";
 import { monthChange, salesPivots } from "./sales-pivots";
 import { numeric, query, type Mapping, type Result } from "@/lib/analytics/analytics";
 import { analyzeBeginner, checkQuality, inspectConnectionSafety, type BeginnerAnalysis, type BeginnerQualityItem } from "@/lib/analytics/data-analysis";
@@ -241,6 +241,11 @@ export async function proposeWorkbookImprovements(
     for (let j = i + 1; j < tables.length; j++) {
       const t1 = tables[i];
       const t2 = tables[j];
+      if (t1.columns.length===t2.columns.length && t1.columns.every((c,k)=>c.name===t2.columns[k].name)) continue;
+      // Two fact tables may share an entity key without sharing a record grain.
+      const event = (t:Dataset)=>t.columns.some(c=>/\b(date|period|timestamp)\b/i.test(c.name)) &&
+        t.columns.some(c=>/\b(hours|pay|bonus|quantity|amount|units)\b/i.test(c.name));
+      if (event(t1) && event(t2)) continue;
       const f1 = semanticsByTable.get(t1.id)!.fields.filter(f => f.role === "Identifier");
       const f2 = semanticsByTable.get(t2.id)!.fields.filter(f => f.role === "Identifier");
 
@@ -256,7 +261,7 @@ export async function proposeWorkbookImprovements(
         if (!match) continue;
 
         // Orient many-side (fact) as left and lookup/smaller-side (dimension) as right when clear
-        const [left, lCol, right, rCol] = t1.rowCount >= t2.rowCount
+        const [left, lCol, right, rCol] = event(t1) || (!event(t2) && t1.rowCount >= t2.rowCount)
           ? [t1, k1.name, t2, match.name]
           : [t2, match.name, t1, k1.name];
         const pairKey = `${left.id}:${lCol}->${right.id}:${rCol}`;
@@ -399,6 +404,7 @@ export interface WorkbookKpi {
 }
 
 export interface WorkbookChartCard {
+  section?: string;
   details?: Result;
   title: string;
   note: string;
@@ -411,6 +417,7 @@ export interface WorkbookChartCard {
 }
 
 export interface DashboardFilters {
+  tableId?: string;
   dateFrom?: string;
   dateTo?: string;
   categoryValue?: string;
@@ -427,9 +434,11 @@ export interface DashboardFilterOptions {
   categoryValues: string[];
   dimensions?: string[];
   combineLabel?: string;
+  combined?: boolean;
 }
 
 export interface WorkbookAnalysis {
+  title?: string;
   supporting?: Result;
   primary: Dataset;
   tables: Dataset[];
@@ -447,6 +456,17 @@ export interface WorkbookAnalysis {
   filterOptions?: DashboardFilterOptions;
 }
 
+// The optional local model can select only existing findings, KPI facts and chart
+// comparisons. Share the same bounded choices with the report and dashboard.
+export function verifiedWorkbookFacts(analysis: WorkbookAnalysis) {
+  return [
+    ...analysis.insights.slice(0, 3),
+    ...analysis.kpis.slice(0, 3).map(k => `${k.title} · ${k.value} (${k.note})`),
+    ...analysis.charts.flatMap(c => c.finding ? [c.title+" · "+c.finding] : []),
+  ].slice(0, 8);
+}
+
+const fmtPercent=(n:number)=>n.toLocaleString(undefined,{maximumFractionDigits:2})+"%";
 function findColumn(fields: FieldInterpretation[], pattern: RegExp, numericOnly = false) {
   return fields.find(f => pattern.test(words(f.name)) && (!numericOnly || numeric(f.type)));
 }
@@ -490,7 +510,12 @@ export function computeWorkbookAnalysis(active:Dataset, all:Dataset[], relations
   const versions = activeProjectTables(active,all).map(d=>[d.id,d.storageKey,d.fingerprint,d.step?.at,d.rowCount,d.name,d.columns]);
   const key = JSON.stringify([active.id,versions,relationships,domain,filters]);
   if (cached?.key===key) return cached.result;
-  const result = analyzeWorkbook(active,all,relationships,domain,filters);
+  const result = analyzeWorkbook(active,all,relationships,domain,filters).then(analysis => {
+    const scope = analysis.tables.find(t=>t.id===filters?.tableId);
+    if (scope) analysis.definitions.unshift({term:"Analysis scope", meaning:(scope.workbookTableName ?? scope.sheet ?? scope.name)+" · selected table"});
+    if (analysis.singleTable && filters?.categoryValue) analysis.definitions.push({term:"Active filter",meaning:filters.categoryValue});
+    return analysis;
+  });
   cached = {key,result};
   void result.catch(()=>{if(cached?.result===result) cached=undefined;});
   return result;
@@ -505,7 +530,23 @@ async function analyzeWorkbook(
 ): Promise<WorkbookAnalysis> {
   const allTables = activeProjectTables(active, allDatasets);
   const { classifications, usableTables, appendCandidates } = classifyWorkbookTables(allTables, relationships);
-  const tables = usableTables;
+  const tables = [...usableTables];
+  // A copy hint is a candidate only. EXCEPT ALL preserves duplicate multiplicity.
+  for (const item of classifications.filter(c=>c.role==="duplicate")) {
+    const source = tables.find(t=>(t.workbookTableName ?? t.sheet ?? t.name)===item.duplicateOf);
+    const candidate = item.dataset;
+    let verified = false;
+    if (source && source.rowCount===candidate.rowCount && source.columns.every((c,i)=>c.name===candidate.columns[i]?.name && c.type===candidate.columns[i]?.type)) {
+      await ensureTable(candidate);
+      verified = !(await query(source,`SELECT * FROM (SELECT * FROM ${table(source.id)} EXCEPT ALL SELECT * FROM ${table(candidate.id)}) LIMIT 1`)).rows.length;
+    }
+    if (verified) item.reason = "All records match "+item.duplicateOf+". Counted once.";
+    else {
+      item.role = "independent";
+      item.reason = "The records differ. Kept as a separate table.";
+      tables.push(candidate);
+    }
+  }
   await Promise.all(tables.map(t => ensureTable(t)));
 
   const insights: string[] = [];
@@ -515,7 +556,10 @@ async function analyzeWorkbook(
   for (const dup of classifications.filter(c => c.role === "duplicate")) {
     limitations.push(`Excluded "${dup.label}" (${dup.reason})`);
   }
-  if (appendCandidates.length && !filters?.combine) {
+  for (const candidate of classifications.filter(c=>c.role==="independent" && c.duplicateOf)) {
+    limitations.push(`Duplicate check for "${candidate.label}" · ${candidate.reason}`);
+  }
+  if (appendCandidates.length && filters?.combine === false) {
     limitations.push(`Matching-schema sheets detected (${appendCandidates.join("; ")}) — analyzed separately unless combined cleanly.`);
   }
 
@@ -525,17 +569,25 @@ async function analyzeWorkbook(
   const tableSemantics = tables.map(t => ({ dataset: t, semantic: understandDataset(t) }));
 
   // Detect transaction sales table (never promote a duplicate or helper region!)
-  const independent = classifications.some(c=>c.dataset.id===active.id && c.role==="independent");
-  const scoped = independent || active.workbookTableRole === "primary"
-    ? tableSemantics.filter(e=>e.dataset.id===active.id) : tableSemantics;
+  const scoped = filters?.tableId ? tableSemantics.filter(e=>e.dataset.id===filters.tableId) : tableSemantics;
   const salesEntry = scoped.map(entry => ({
     ...entry,
     measures: salesMeasures(entry.semantic.fields),
   })).find(entry => entry.measures);
 
   if (!salesEntry?.measures) {
+    const plan = !filters?.tableId && await planDomain(tables, filters, async (fact,lookup,key)=>{
+      const link = activeLink(relationships,fact.id,lookup.id);
+      if(!link)return false;
+      const from = link.fromDatasetId===fact.id ? link.fromColumns : link.toColumns;
+      const to = link.fromDatasetId===fact.id ? link.toColumns : link.fromColumns;
+      return from.length===1 && to.length===1 && identifier(from[0])===key
+        && words(from[0])===words(to[0]) && await uniqueLookup(lookup,to);
+    });
+    if(plan)return {...plan,tables,tableClassifications:classifications,appendCandidates,isBusinessModel:true,limitations:[...limitations,...plan.limitations]};
     // Choose an analytical/primary table if active points to a helper or duplicate sheet
-    const primaryTarget = tables.find(t => t.id === active.id)
+    const primaryTarget = tables.find(t=>t.id===filters?.tableId)
+      ?? tables.find(t=>classifications.some(c=>c.dataset.id===t.id && c.role==="primary"))
       ?? tables.find(t => t.workbookTableRole === "primary")
       ?? tables[0]
       ?? active;
@@ -699,11 +751,11 @@ async function analyzeWorkbook(
   const salesVersion = sales.step?.label ?? "Original";
   const salesFields = salesEntry.semantic.fields;
   const { quantity: qtyCol, price: priceCol, recorded } = salesEntry.measures;
-  const order = findColumn(salesFields, /^order (id|number|no|key)$/);
+  const order = findColumn(salesFields, /^(order|invoice|transaction) (id|number|no|key)$/);
   const discount = findColumn(salesFields, /\b(discount|rebate)\b/);
   const discountCol = discount && numeric(discount.type) && (discount.currency || /\bamount\b/i.test(discount.name))
     && !/%|rate|pct|percent/i.test(discount.name) && (!discount.currency || discount.currency === priceCol.currency) ? discount : undefined;
-  const dateCol = salesFields.find(f => f.role === "Date and time" && /\b(order|sale|sales|transaction)\b/.test(words(f.name)))
+  const dateCol = salesFields.find(f => f.role === "Date and time" && /\b(order|invoice|sale|sales|transaction)\b/.test(words(f.name)))
     ?? salesFields.find(f => f.role === "Date and time");
   const channelCol = findColumn(salesFields, /^(channel|sales channel|medium|source)$/);
   const dimensions = [/^(product |item )?category$/, /^(product|item)( name)?$/, /^region$/, /^state$/, /^city$/, /^(customer|client)( name)?$/, /^segment$/, /^country$/, /^store( name)?$/]
@@ -731,7 +783,7 @@ async function analyzeWorkbook(
   let combineLabel: string | undefined;
   const candidates = tables.filter(t=> t.columns.length===sales.columns.length &&
     t.columns.every((c,i)=>c.name===sales.columns[i].name && c.type===sales.columns[i].type));
-  if (order && dateCol && candidates.length>1 && candidates.length<=24) {
+  if (!filters?.tableId && order && dateCol && candidates.length>1 && candidates.length<=24) {
     const key = `nullif(trim(cast(${identifier(order.name)} as varchar)),'')`;
     const day = safeDateSql(identifier(dateCol.name),dateCol.type);
     const union = candidates.map(t=>`SELECT * FROM ${table(t.id)}`).join(" UNION ALL ");
@@ -743,7 +795,7 @@ async function analyzeWorkbook(
       FROM (${union})`);
     if (safe.rows[0][0]==="true") {
       combineLabel = candidates.map(t=>t.workbookTableName ?? t.sheet ?? t.name).join(" + ");
-      if (filters?.combine) {
+      if (filters?.combine !== false) {
         salesSource = `(${union})`;
         salesLabel = combineLabel;
         limitations.push("Combined disjoint order registers with unique IDs. Lookup costs and operating results are kept separate.");
@@ -771,6 +823,7 @@ async function analyzeWorkbook(
     dateMax: fullSalesEnd || undefined,
     categoryColumn: category?.name,
     combineLabel,
+    combined: Boolean(combineLabel && filters?.combine !== false),
     dimensions: filterFields.map(f=>f.name),
     categoryValues,
   };
@@ -815,10 +868,10 @@ async function analyzeWorkbook(
   const kpis: WorkbookKpi[] = [];
   const metric = (title:string,rawValue:number,value:string,note:string,formula:string) =>
     ({title,rawValue,value,note,sourceTable:salesLabel,sourceVersion:salesVersion,calculation:formula});
-  if (orders !== undefined) kpis.push(metric("Orders",orders,formatNumber(orders),qtyCount === records ? `${formatNumber(unitsSold)} units sold` : "Distinct order IDs", `Distinct ${order!.name}`));
+  if (orders !== undefined) kpis.push(metric(/invoice/i.test(order!.name) ? "Invoices" : "Orders",orders,formatNumber(orders),qtyCount === records ? `${formatNumber(unitsSold)} units sold` : "Distinct order IDs", `Distinct ${order!.name}`));
   else kpis.push(metric("Sales records",records,formatNumber(records),"Each row counts once","Count of matching rows"));
   if (qtyCount) kpis.push(metric("Units sold",unitsSold,formatNumber(unitsSold),`${formatNumber(qtyCount)} records with quantity`,`Sum of ${qtyCol.name}`));
-  if (salesWhere || filters?.combine) definitions.push({term:"Sales scope",meaning:salesLabel+" · "+formatNumber(records)+" records"});
+  if (salesWhere || filterOptions.combined) definitions.push({term:"Sales scope",meaning:salesLabel+" · "+formatNumber(records)+" records"});
   if (!valid || unitCount !== 1 || knownUnits !== records) {
     limitations.push(!records ? "No records match the selected filters." : !valid ? "No valid sale amounts." : "Sales amounts have different or missing currency codes. Analyze one currency at a time.");
     return {primary:sales,tables,kpis,charts:[],insights,limitations,definitions,tableClassifications:classifications,appendCandidates,isBusinessModel:true,filterOptions};
@@ -880,12 +933,12 @@ async function analyzeWorkbook(
 
   // 2. Check approved Products catalog relationship for COGS & Gross Profit & Categories
   const charts: WorkbookChartCard[] = [];
-  const productEntry = tableSemantics.find(({ dataset, semantic }) =>
+  const productEntry = scoped.find(({ dataset, semantic }) =>
     dataset.id !== sales.id
     && Boolean(findColumn(semantic.fields, /\b(unit cost|cost per unit)\b/, true)),
   );
   async function validatedLookup(target: Dataset) {
-    if (filters?.combine) return;
+    if (filterOptions.combined) return;
     const link = activeLink(relationships,sales.id,target.id);
     if (!link) return;
     const names = link.fromDatasetId===sales.id ? link.toColumns : link.fromColumns;
@@ -1069,7 +1122,7 @@ async function analyzeWorkbook(
   }
 
   // 6. Customer coverage & validated LEFT JOIN check
-  const customerEntry = tableSemantics.find(({ dataset, semantic }) =>
+  const customerEntry = scoped.find(({ dataset, semantic }) =>
     dataset.id !== sales.id
     && (/\bcustomer\b/i.test(dataset.workbookTableName ?? dataset.sheet ?? dataset.name) || Boolean(findColumn(semantic.fields, /\b(customer name|preferred contact)\b/))),
   );
@@ -1120,7 +1173,7 @@ async function analyzeWorkbook(
   }
 
   // 7. Independent Expenses & Operating Result (validated currency + period!)
-  const expenseEntry = tableSemantics.find(({ dataset, semantic }) =>
+  const expenseEntry = scoped.find(({ dataset, semantic }) =>
     dataset.id !== sales.id
     && (/\bexpenses?\b/i.test(dataset.workbookTableName ?? dataset.sheet ?? dataset.name)
       || Boolean(findColumn(semantic.fields, /\b(expense id|payment method)\b/)))
@@ -1218,7 +1271,7 @@ async function analyzeWorkbook(
   }
 
   // 8. Independent Inventory Snapshot summary (never summed over order rows)
-  const invEntry = tableSemantics.find(({ dataset, semantic }) =>
+  const invEntry = scoped.find(({ dataset, semantic }) =>
     dataset.id !== sales.id
     && Boolean(findColumn(semantic.fields, /\b(stock quantity|stock|on hand)\b/, true)),
   );
@@ -1265,11 +1318,23 @@ async function analyzeWorkbook(
     }
   }
 
+  if (grossProfit!==undefined && netSales>0) {
+    const margin = 100*grossProfit/netSales;
+    definitions.push({term:"Gross margin",meaning:fmtPercent(margin)+" of net sales after product costs."});
+    insights.push("Product costs absorb "+fmtPercent(100-margin)+" of sales. Gross margin is "+fmtPercent(margin)+" before overhead.");
+    const operating=kpis.find(k=>k.title==="Operating result");
+    if (operating && cogs!=null) charts.push({
+      title:"From sales to operating result",section:"Finance",note:currency ?? "Amounts",
+      result:{columns:["Stage","Amount"],rows:[["Sales",String(netSales)],["Products",String(-cogs)],["Expenses",String(operating.rawValue!-grossProfit)],["Result",String(operating.rawValue)]]},
+      mapping:{kind:"waterfall",dimension:"Stage",measure:"Amount",second:"Amount",aggregation:"sum",sort:"dimension"}
+    });
+  }
   if (kpis.length < 6) kpis.push(averageKpi);
   else definitions.push({term:"Average per record",meaning:averageKpi.value + " per recorded sales amount"});
   const supporting = await query(sales,`SELECT * FROM ${salesSource}${salesWhere} LIMIT 50`);
   return {
     supporting,
+    title: grossProfit!==undefined ? "Sales & profitability" : "Sales performance",
     primary: sales,
     tables,
     kpis,
@@ -1305,12 +1370,12 @@ export function buildWorkbookReport(
   const bookTitle = data.workbookName?.replace(/\.[^.]+$/, "") ?? data.workbookTableName ?? data.name;
   const totalAnalyzedRows = analysis.tables.reduce((s, d) => s + d.rowCount, 0);
   const cleaningNote = opts?.cleanedSheetsCount !== undefined
-    ? `${opts.cleanedSheetsCount} of ${analysis.tables.length} active sheets cleaned${opts.unresolvedIssuesCount ? ` · ${opts.unresolvedIssuesCount} items still require manual review` : " · 0 unresolved issues"}`
+    ? `${opts.cleanedSheetsCount} of ${analysis.tables.length} active sheets cleaned${opts.unresolvedIssuesCount ? ` · ${opts.unresolvedIssuesCount} decisions left open` : ""}`
     : `${analysis.tables.filter(d => Boolean(d.parentId)).length} of ${analysis.tables.length} active sheets cleaned`;
 
   const execSummaryText = [
     analysis.insights.slice(0,2).join(" ") || analysis.kpis.map(k=>k.title+" — "+k.value).join(" · ") || "No measurable fields were found in this selection.",
-    ...analysis.definitions.filter(d=>d.term.includes("filter") || d.term==="Sales scope").map(d=>d.term+" · "+d.meaning),
+    ...analysis.definitions.filter(d=>d.term.includes("filter") || d.term==="Sales scope" || d.term==="Analysis scope").map(d=>d.term+" · "+d.meaning),
     opts?.aiSummary ? `Local AI summary: ${opts.aiSummary}` : "",
   ].filter(Boolean).join("\n\n");
 
@@ -1375,7 +1440,7 @@ export function buildWorkbookReport(
   const closingSections: Section[] = [
     section({
       kind: "narrative",
-      title: "Trend analysis & key findings",
+      title: "Findings and next steps",
       text: analysis.insights.length
         ? analysis.insights.map(item => `• ${item}`).join("\n")
         : "A comparison needs more than one group or reporting period with valid measurements.",
@@ -1409,7 +1474,7 @@ export function buildWorkbookReport(
   const base = freshReport(analysis.primary);
   const report: Report = {
     ...base,
-    title: `${bookTitle} Executive Report`.slice(0, 240),
+    title: `${analysis.title ?? bookTitle} · Executive report`.slice(0, 240),
     reportingPeriod: analysis.reportingPeriod,
     description: `${data.workbookName ?? data.name} · ${analysis.reportingPeriod ?? `${totalAnalyzedRows.toLocaleString()} analyzed rows`}`,
     headerText: "CLEANLYTICS · EXECUTIVE ANALYSIS",
