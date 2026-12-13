@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-13
 
-Current milestone: **P0 real-world analytical accuracy**. See the latest dated entry for verification and remaining scope.
+Current milestone: **Workbook-wide cleaning and seven-domain acceptance**. See the latest dated entry for verification and remaining scope.
 
 ---
 
@@ -502,3 +502,27 @@ Baseline preserved on local branch `codex/pre-expert-367718e`. The homepage and 
 - Verified 65 cell edits and eight removals. All 492 exported rows reconcile. O0065 remains 96,000 and O0077 retains quantity 45. All products match. 491 customer matches plus unmatched O0181 (2,280) contribute to sales. Product and inventory keys match 20 of 20. Checked all months, categories, regions, channels and expense categories, top product and customer rankings, Online filtering, dashboard/report parity, all eleven downloaded PDF values and byte-identical original download. A deliberate cap plus Salesperson deletion previewed and saved 487 rows and INR 3,801,873, including O0065 at 24,550. Cancel and undo were exercised and undo restored the verified workbook rows.
 - Scope limits include ambiguous formats left for review, transaction comparisons skipped when keys cannot be resolved, and snapshot totals independent of sales filters. The answer-key text file was unavailable. See TESTING.md for the independent reference method.
 - Final checks passed on 2026-12-13. TypeScript, lint, production build (14 outputs), 17 unit tests and all six Edge suites passed. Each suite intercepted zero external requests. npm audit found zero vulnerabilities. The restarted production server returned HTTP 200 on localhost, IPv4 and IPv6 loopback at port 3000.
+
+## 2026-12-13 — Workbook-wide cleaning and seven-domain acceptance
+
+- The original education import lost two result rows when a blank mark appeared near the header. The parser now retains all 500 results. Import also includes the warehouse lookup beside the product catalog. The HR planner now identifies the employee directory by employment status and validates lookups before aggregating payroll separately from attendance.
+- The default cleaning review shows proposed operations, example conversions where available, expected row counts, cell edits, applicable monetary impact and connections together. Advanced overrides remain optional. Statistical exceptions are retained and, for eligible product fields, compared with repeated observations for that product. Worksheet selection no longer selects the dashboard’s analytical scope.
+- The training workbook exposed an incorrect assumption in the old copy test. Employees Copy differs in case and spacing. It stays separate, with a mean salary of 79,400 in the selected five-record employee table. Only the identical January copy is excluded from the monthly case. A security test initially timed out on a hidden CSV action. It now opens Downloads before checking formula-safe CSV.
+- Independently recalculated the supplied synthetic answer key with local openpyxl, including time and category groups, regional totals, departmental counts, subject averages, snapshot history and warehouse quantities. The project application continues to calculate locally with DuckDB. The key and workbook files are test inputs only.
+
+| Workbook | Verified results | Required actions through PDF |
+| --- | --- | ---: |
+| Clean sales | 500 records, 3,249 units, 5,155,650 sales with no inferred currency | 6 |
+| Messy retail | 68 cell edits, 8 copies removed, 492 orders, INR 12,543,720 net sales and 4,455,360 operating result | 7 |
+| HR | 100 employees, 74 active, 84.8% present, 3,406 hours, INR 4,914,000 January payroll | 7 |
+| Finance | INR 1,296,900 income, 3,916,600 expenses, −2,619,700 cash flow and 10,458,400 budget remaining | 7 |
+| Education | 493 graded results, 7 missing, mean 62.0568 and 388 passes, 78.7018% of graded results | 7 |
+| Monthly append | 500 invoices, 2,761 units, INR 2,305,500 across three months | 6 |
+| Inventory | 2,749 units at 28 May 2025, INR 2,101,100 cost, 5 zero stock, 21 below threshold, 75 separate tickets | 7 |
+
+- Messy 500 retained all eleven reference figures in the earlier entry. Tested the advanced override and undo path, the 492 exported sales lines, unmodified original, grouped totals, channel filter and PDF. Real World, generated sales, security and backup, and intelligent workbook regressions also passed on Edge. The removed SQL route returned the expected 404.
+- Inspected screenshots of the ten active screens and seven overviews in both themes, including desktop, tablet and mobile layouts. Reviewed rasterized PDF pages for the seven cases, including waterfall and spending heatmap. The approval workflow uses one extra action when changes or links require confirmation. No homepage or theme redesign.
+- TypeScript, lint, 17 unit tests, 14 production build outputs and dependency audit passed with zero audit vulnerabilities. The production process answered HTTP 200 on localhost, 127.0.0.1 and IPv6 loopback at port 3000.
+
+- The seven-case UI suite passed on Edge. After the final review and filter refinements, rechecked retail, HR and finance on Edge and all seven on Chromium and Brave with extra assertions on regenerated Excel values. Chromium also passed dataset isolation and restart recovery. The default Chromium headless shell was absent, so the installed Chromium executable was used. No external requests were observed in the browser suites.
+- Limits remain. Automatic planning requires recognizable fields, compatible units and validated keys. It does not infer arbitrary joins or refresh Excel formulas. For large grids, scrolling stays within bounded row windows. The regenerated files contain data values. Download the original for formulas and formatting. Filtered report previews were checked against filtered dashboard metrics, and downloaded PDF figures against the reset scope. This run exercised the deterministic path without downloading or testing an optional model.

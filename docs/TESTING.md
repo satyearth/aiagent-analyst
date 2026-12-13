@@ -8,6 +8,14 @@ The permanent fixture `tests/fixtures/Cleanlytics_Messy_500.xlsx` matches the Do
 
 To reproduce the calculation, take Sales A4:K503, excluding the unrelated side table. Deduplicate exact eleven-field tuples before normalization. Parse ISO/year-first or named-month dates and integer INR amounts. Check every recorded amount against quantity times unit price less line discount. Index Customers by Customer ID and Products by Product ID. Group by calendar month, category, region including unmatched, product, customer and normalized channel. Sum quantity times matched product unit cost. Aggregate Expenses and the single Inventory snapshot separately. The browser test compares the pivot values, ranked top ten, original bytes, every exported sales line, dashboard and report figures, and downloaded PDF text.
 
+## Seven synthetic workbook cases
+
+The seven numbered .xlsx files and Cleanlytics_7_Answer_Key.txt at repository root are permanent test inputs. The application never reads the key. After a production build run `node tests/run.mjs --seven`. Set TEST_URL to use a running production instance, TEST_CASES to a subset such as 27, BROWSER_EXECUTABLE to a browser binary, and REAL_WORKBOOK_SCREENSHOTS to a local output directory for screenshots and PDFs. Edge is the default.
+
+Each case starts with a separate persistent profile. The test switches to the last worksheet in multi-table workbooks, checks the proposed plan, opens the dashboard, compares metrics and grouped results with the key, filters, reloads, compares the report, resets scope, checks PDF text and regenerated Excel values, checks original bytes, then closes and reopens the profile. Any cross-origin request fails the case. Action counts include choosing the file and downloading the PDF. They exclude test-only worksheet switches, filter checks, reloads, restart and extra downloads.
+
+Independent reconciliation uses raw workbook rows. Count repeated names as records. For retail, deduplicate complete sales tuples, index product costs and customer regions by key, and keep unknown customers. Count employees from the directory and sum base pay plus bonus from pay records. Group expenses separately from income by month and category. For education, exclude missing marks and use each subject’s pass mark. Compare the January copy with the full original before appending three disjoint registers. For stock, calculate units and cost at the latest date and count tickets separately.
+
 ## Test Commands
 
 | Command | Scope | Runner |
@@ -16,7 +24,7 @@ To reproduce the calculation, take Sales A4:K503, excluding the unrelated side t
 | `npm run test:isolation` | Browser E2E: explicit sample loading, multi-file sequential uploads, corrupt error handling, reloads, and My Files switching | `tests/e2e/dataset-isolation.mjs` |
 | `npm run test:workbook` | Browser E2E: `tests/fixtures/Cleanlytics_Real_World_Test.xlsx` vs. `Cleanlytics_Test_Answer_Key.txt`, live filter recalculation, inline edits, exports, Light/Dark screenshots | `tests/e2e/real-workbook.mjs` |
 | `node tests/run.mjs --messy` | 500-row Excel cleaning, relationships, exports, overrides and undo | `tests/e2e/real-workbook.mjs` |
-| `npm run test:e2e` | Runs E2E suites (`isolation`, `workbook`, `messy-500`) sequentially against production build | `tests/run.mjs --e2e` |
+| `npm run test:e2e` | Runs E2E suites (`seven`, `isolation`, `workbook`, `messy-500`) sequentially against production build | `tests/run.mjs --e2e` |
 | `npm run test:bench` | 10K, 100K, and 1M row upload, cleaning preview, spreadsheet preview, and dashboard timings | `tests/benchmarks/excel-benchmark.mjs` |
 | `npm run test:all` | Runs unit, integration (DuckDB cleaning, ZIP backup/security, intelligent workbook), and E2E suites | `tests/run.mjs --all` |
 
