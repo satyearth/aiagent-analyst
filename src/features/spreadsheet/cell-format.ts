@@ -29,7 +29,10 @@ export function formatExcelDisplay(raw: string | null, type: string, colName: st
   if (timestamp) return `${timestamp[1]} ${timestamp[2]}`;
   if (isNumericCol(type) && !isIdLikeCol(colName) && /^-?\d+(?:\.\d+)?$/.test(raw)) {
     const n = Number(raw);
-    if (Number.isFinite(n)) return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(n);
+    const currency=colName.match(/\b(INR|USD|EUR|GBP|CAD|AUD|JPY)\b/i)?.[1].toUpperCase();
+    if (Number.isFinite(n)) return new Intl.NumberFormat("en-US", currency
+      ? { style:"currency", currency, minimumFractionDigits:0, maximumFractionDigits:6 }
+      : { maximumFractionDigits:8 }).format(n);
   }
   return raw;
 }

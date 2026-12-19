@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Brand } from "@/components/ui/brand";
 import { Glyph } from "@/components/ui/glyph";
 import { useDatasets } from "@/providers/dataset-provider";
@@ -78,6 +78,45 @@ function StageBar({ pathname, hasData }: { pathname: string; hasData: boolean })
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  useEffect(()=>{
+    const menu="details:is(.db-actions,.ws-action-menu,.db-filter-menu)";
+    function outside(event:Event){
+      document.querySelectorAll<HTMLDetailsElement>(menu+"[open]").forEach(el=>{
+        if(!el.contains(event.target as Node)) el.open=false;
+      });
+    }
+    function keys(event:KeyboardEvent){
+      const el=(event.target as Element).closest<HTMLDetailsElement>(menu);
+      if(!el?.open)return;
+      const summary=el.querySelector("summary");
+      if(event.key==="Escape"){el.open=false;summary?.focus();return;}
+      if(!["ArrowDown","ArrowUp"].includes(event.key))return;
+      const buttons=Array.from(el.querySelectorAll<HTMLButtonElement>("button:enabled"));
+      if(!buttons.length)return;
+      event.preventDefault();
+      const i=buttons.indexOf(event.target as HTMLButtonElement);
+      buttons[i<0 ? event.key==="ArrowDown"?0:buttons.length-1 : (i+buttons.length+(event.key==="ArrowDown"?1:-1))%buttons.length]?.focus();
+    }
+    function place(event:Event){
+      const el=event.target;
+      if(!(el instanceof HTMLDetailsElement) || !el.matches(menu) || !el.open)return;
+      const popup=el.querySelector("div");
+      if(!popup || getComputedStyle(popup).position!=="absolute")return;
+      popup.style.translate="";
+      const r=popup.getBoundingClientRect();
+      popup.style.translate=`${Math.max(8-r.left,Math.min(0,innerWidth-8-r.right))}px ${Math.min(0,innerHeight-r.bottom-8)}px`;
+    }
+    document.addEventListener("toggle",place,true);
+    document.addEventListener("pointerdown",outside);
+    document.addEventListener("focusin",outside);
+    document.addEventListener("keydown",keys);
+    return ()=>{
+      document.removeEventListener("toggle",place,true);
+      document.removeEventListener("pointerdown",outside);
+      document.removeEventListener("focusin",outside);
+      document.removeEventListener("keydown",keys);
+    };
+  },[]);
   const dark = useWorkspaceTheme();
   const { project, active, error } = useDatasets();
   const stageIdx = resolveStageIndex(pathname);
@@ -91,7 +130,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     || pathname.startsWith("/cleaned/");
 
   return (
-    <div className="ws app-shell" data-dark={dark}>
+    <div className="ws app-shell" data-dark={dark} data-workbook={isFullWidth}>
       <a href="#app-main" className="skip">Skip to main content</a>
 
       <header className="app-header">
@@ -140,8 +179,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         tabIndex={-1}
       >
         {error && <p role="alert" className="bn-message">{error}</p>}
-        {project ? (
-          <WorkspaceDialogs key={`${project.id}:${pathname}`}>
+        {project || pathname === "/sources" ? (
+          <WorkspaceDialogs key={`${project?.id}:${pathname}`}>
             {children}
           </WorkspaceDialogs>
         ) : (

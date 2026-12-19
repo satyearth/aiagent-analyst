@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { checkQuality, type BeginnerQualityItem, type QualityFixChoice } from "@/lib/analytics/data-analysis";
 import { type Dataset } from "@/lib/storage/catalog";
-import { review, type Step } from "@/lib/cleaning/cleaning";
+import { cleaningPlan, review, type Step } from "@/lib/cleaning/cleaning";
 import { ensureTable } from "@/lib/database/engine";
 import { emptyModel, validateModel } from "@/lib/analytics/modeling";
 import { newTransform, runPipeline, type CleaningImpact } from "@/lib/cleaning/pipeline";
@@ -30,6 +30,8 @@ interface SheetScanResult {
   genericHeaders: string[];
   /** Affected 0-based row indices per issue ID */
   rowIndices: Record<string, number[]>;
+  examples:Record<string,string[]>;
+  counts:Record<string,number>;
 }
 
 const destructive = (step: Step) => ["Drop missing rows","Cap outliers (IQR)","Fill missing (median)","Clear formula errors"].includes(step.op);
@@ -268,11 +270,22 @@ export function CleaningView({ data }: { data: Dataset }) {
     void Promise.all(
       siblings.map(async sheet => {
         const res = await checkQuality(sheet);
+        const counts:Record<string,number>={};
+        const examples:Record<string,string[]>={};
         const rowIndices: Record<string, number[]> = {};
         await Promise.all(
           res.items.slice(0, 20).map(async item => {
             if (sheet.columns.some(c => c.name === item.issue.column)) {
-              rowIndices[item.issue.id] = await inspectIssueCellIndices(sheet, item.issue.whereSql, 20);
+              const choice=item.choices.find(c=>c.recommended) ?? item.choices.find(c=>c.step.op==="Title case");
+              let where=item.issue.whereSql;
+              if(choice && (!choice.requiresDecision || choice.step.op==="Title case")){
+                const plan=cleaningPlan(sheet,choice.step);
+                if(!plan.dedup && plan.condition) where=plan.condition;
+                const result=await review(sheet,choice.step).catch(()=>undefined);
+                if(result) counts[item.issue.id]=result.affected;
+                if(result?.rows[0]) examples[item.issue.id]=result.rows[0];
+              }
+              rowIndices[item.issue.id] = await inspectIssueCellIndices(sheet, where, 100);
             }
           }),
         );
@@ -280,7 +293,7 @@ export function CleaningView({ data }: { data: Dataset }) {
           dataset: sheet,
           items: res.items,
           genericHeaders: res.genericHeaders,
-          rowIndices,
+          rowIndices,examples,counts,
         } satisfies SheetScanResult;
       }),
     ).then(
@@ -396,8 +409,6 @@ export function CleaningView({ data }: { data: Dataset }) {
         for (const r of rows) {
           map.set(`${r}:${item.issue.column}`, { tone, message: item.title });
         }
-      } else {
-        map.set(`*:${item.issue.column}`, { tone, message: item.title });
       }
     }
     return map;
@@ -436,7 +447,7 @@ export function CleaningView({ data }: { data: Dataset }) {
   }
 
   function jumpToCell(sheetId: string, rowIdx: number, colName: string) {
-    const seq = Date.now();
+    const seq = Math.max(focusTarget?.seq??0,pendingFocus?.seq??0)+1;
     if (sheetId === data.id) {
       setFocusTarget({ rowIndex: rowIdx, colName, seq });
     } else {
@@ -635,7 +646,7 @@ export function CleaningView({ data }: { data: Dataset }) {
   const activeDecisions = (activeScan?.items ?? []).filter(i => i.category === "decision" || i.category === "notice");
 
   const cleaningPanel = panelOpen ? (
-    <div className="sc-panel">
+    <div className="sc-panel" role="region" aria-label="Review workbook issues">
       <div className="sc-panel-head">
         <div>
           <h2>Smart Cleaning</h2>
@@ -685,14 +696,29 @@ export function CleaningView({ data }: { data: Dataset }) {
         <div className="sc-panel-body">
           <section className="sc-group sc-plan">
             <h3>{canReview ? customPlan ? "Your selection" : "Recommended changes" : "Ready to analyze"}</h3>
-            {!customPlan && !!corrections.length && <ul>{corrections.map(({scan,item})=>
-              <li key={scan.dataset.id+item.issue.id}>
-                {item.issue.kind==="duplicates" ? "Remove "+item.issue.affectedCount+" repeated transaction copies" :
-                 item.issue.kind==="whitespace" ? "Trim spaces in "+item.issue.column :
-                 item.issue.kind==="inconsistent_categories" ? "Match capitalization in "+item.issue.column :
-                 "Standardize "+item.issue.column}
-                <small>{shortDatasetLabel(scan.dataset)}</small>
-              </li>)}</ul>}
+            {!customPlan && !!corrections.length && <ul>{corrections.map(({scan,item})=>{
+              const issue=item.issue;
+              const row=scan.rowIndices[issue.id]?.[0];
+              const example=scan.examples[issue.id];
+              const action=issue.kind==="duplicates"?"Review repeated rows":
+                issue.kind==="whitespace"?"Trim extra spaces":
+                issue.kind==="inconsistent_categories"?"Match capitalization":
+                issue.kind==="inconsistent_type"?"Convert text to "+(issue.suggestedOp==="Standardize date"?"dates":"numbers"):item.title;
+              return <li key={scan.dataset.id+issue.id}>
+                <button type="button" className="fix-target" disabled={Boolean(busy)} onClick={()=>{
+                  if(row!=null)jumpToCell(scan.dataset.id,row,issue.column);
+                  else {
+                    if(scan.dataset.id!==data.id)void select(scan.dataset.id);
+                    const details=document.querySelector<HTMLDetailsElement>(".sc-custom");
+                    if(details){details.open=true;details.querySelector("summary")?.focus();}
+                  }
+                }}>
+                  <strong>{action} · {(scan.counts[issue.id]??issue.affectedCount).toLocaleString()}</strong>
+                  <small>{shortDatasetLabel(scan.dataset)}{issue.column?" / "+issue.column:""}</small>
+                  {example && <span>{JSON.stringify(example[0])} → {Number.isFinite(Number(example[1])) ? Number(example[1]).toLocaleString("en-US",{maximumFractionDigits:8}) : example[1]}</span>}
+                </button>
+              </li>;
+            })}</ul>}
             {!customPlan && connections.length>0 && <details>
               <summary>{connections.length} verified sheet connections</summary>
               {connections.map(c=><p className="sc-choice-note" key={c.id}>{c.explanation}</p>)}
@@ -830,7 +856,7 @@ export function CleaningView({ data }: { data: Dataset }) {
           >
             {customPlan ? "Review selection ("+totalSelectedSteps+")" : "Review recommended changes"}
           </button> : <Link className="ws-primary" href="/cleaned">Continue unchanged</Link>}
-          {canReview && !busy && <Link className="ws-tool" href="/cleaned">Skip</Link>}
+          {canReview && !busy && <Link className="ws-tool" href="/cleaned">Skip cleaning</Link>}
         </div>
       )}
     </div>

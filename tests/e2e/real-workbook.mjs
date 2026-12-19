@@ -61,11 +61,13 @@ async function captureStage(page, name) {
 export async function verifyRealWorkbook(page, base) {
   await page.setViewportSize({ width: 1440, height: 960 });
 
-  // 1. Homepage -> Data Source selection (/sources) -> Upload (/upload)
+  // 1. Homepage -> Upload -> Data Source selection (/sources) -> Upload (/upload)
   await page.goto(base + "/");
   await page.getByRole("heading", { level: 1, name: "Make sense of your data.", exact: true }).waitFor();
   await captureStage(page, "homepage");
   await page.getByRole("link", { name: "Start Excel analysis", exact: true }).first().click();
+  await page.waitForURL("**/upload");
+  await page.getByRole("link",{name:"All data sources"}).click();
   await page.waitForURL("**/sources");
 
   await page.getByRole("heading", { level: 1, name: "Choose your data source", exact: true }).waitFor();
@@ -241,7 +243,7 @@ export async function verifyRealWorkbook(page, base) {
   // 7. Prepare PDF Report (/report) -> Paginated Preview + Real PDF/XLSX/Original Downloads + Start new analysis
   await page.getByRole("link", { name: "Prepare PDF Report", exact: true }).click();
   await page.waitForURL("**/report", { timeout: 30000 });
-  await page.getByRole("heading", { level: 1, name: "Your analysis is complete", exact: true }).waitFor();
+  await page.getByRole("heading", { level: 1, name: "Executive report", exact: true }).waitFor();
   await page.locator(".rp-sheet").first().waitFor({ timeout: 20000 });
   await page.waitForFunction(() => [...document.querySelectorAll(".ws-chart")].every(c => c.querySelector("svg")));
   const reportText = await page.locator("main").innerText();
@@ -442,6 +444,7 @@ function exportedRows(xml) {
 export async function verifyExcelSuite(chromium, launchOpts, base, subset) {
   const {mkdtemp, rm} = await import("node:fs/promises");
   const source=await readFile("Cleanlytics_7_Answer_Key.txt","utf8");
+  const skip = process.env.SKIP_CLEAN === "1";
   const cases=source.split(/^(?=0\d_.*\.xlsx)/m).slice(1);
   assert.equal(cases.length,7);
   const metrics={
@@ -503,7 +506,9 @@ export async function verifyExcelSuite(chromium, launchOpts, base, subset) {
       const panel=page.locator(".sc-panel");
       assert.doesNotMatch(await panel.innerText(),/Cap outliers|Remove rows missing|imputation|IQR/);
       if(process.env.REAL_WORKBOOK_SCREENSHOTS && [2,3].includes(index+1))await captureStage(page,"review-"+id);
-      if(await page.getByRole("button",{name:"Review recommended changes"}).count()){
+      if(skip){
+        await panel.getByRole("link",{name:/^Skip$|^Skip cleaning$|^Continue/}).first().click();actions++;
+      }else if(await page.getByRole("button",{name:"Review recommended changes"}).count()){
         await click("Review recommended changes");
         const approval = page.getByRole("dialog");
         const review=await approval.innerText();
@@ -613,48 +618,50 @@ export async function verifyExcelSuite(chromium, launchOpts, base, subset) {
       }
       await page.getByText("Excel downloads",{exact:true}).click();
       const archive=unzipSync(await download(/Download (cleaned Excel|unchanged data)/));
-      if(key.distinct_orders)sizes[0]=key.sales_records;
+      if(!skip && key.distinct_orders)sizes[0]=key.sales_records;
       const sheets=[];
       for(const [i,size] of sizes.entries()){
         const xml=strFromU8(archive["xl/worksheets/sheet"+(i+1)+".xml"]);
         sheets.push(exportedRows(xml));
         assert.equal(sheets[i].length,size,"Exported rows "+name);
       }
-      const [first,second,third,fourth]=sheets;
-      const sum=(rows,col)=>rows.reduce((s,r)=>s+Number(r[col]),0);
-      if(key.recorded_sales)assert.equal(sum(first,"H"),key.recorded_sales);
-      if(key.net_sales_INR){
-        assert.equal(sum(first,"H"),key.net_sales_INR);
-        assert.equal(new Set(first.map(r=>r.A)).size,key.distinct_orders);
-        assert.ok(first.every(r=>r.E*r.F-r.G===Number(r.H)));
-        assert.equal(first.filter(r=>!r.J).length,7);
-        assert.equal(first.filter(r=>!r.K).length,5);
-        assert.equal(Math.max(...first.map(r=>Number(r.E))),45);
-        assert.equal(first.filter(r=>r.C==="C999").length,key.unmatched_customer_rows);
-      }
-      if(key.hours_worked){
-        assert.equal(sum(third,"D"),key.hours_worked);
-        assert.equal(sum(fourth,"C")+sum(fourth,"D"),key.total_payroll_INR);
-      }
-      if(key.net_cash_flow_INR){
-        assert.equal(sum(first.filter(r=>r.C==="Expense"),"E"),key.total_expenses_INR);
-        assert.equal(sum(second,"C"),key.total_expense_budget_INR);
-      }
-      if(key.graded_results){
-        const graded=first.filter(r=>r.D);
-        assert.equal(graded.length,key.graded_results);
-        assert.equal(sum(graded,"D"),key.total_marks);
-      }
-      if(key.unique_invoices)assert.equal(sum([...first,...second,...third],"G"),key.sales_INR);
-      if(key.latest_snapshot_date){
-        const latest=first.map(r=>r.B).sort().at(-1);
-        assert.equal(sum(first.filter(r=>r.B===latest),"D"),key.latest_stock_units);
+      if(!skip){
+        const [first,second,third,fourth]=sheets;
+        const sum=(rows,col)=>rows.reduce((s,r)=>s+Number(r[col]),0);
+        if(key.recorded_sales)assert.equal(sum(first,"H"),key.recorded_sales);
+        if(key.net_sales_INR){
+          assert.equal(sum(first,"H"),key.net_sales_INR);
+          assert.equal(new Set(first.map(r=>r.A)).size,key.distinct_orders);
+          assert.ok(first.every(r=>r.E*r.F-r.G===Number(r.H)));
+          assert.equal(first.filter(r=>!r.J).length,7);
+          assert.equal(first.filter(r=>!r.K).length,5);
+          assert.equal(Math.max(...first.map(r=>Number(r.E))),45);
+          assert.equal(first.filter(r=>r.C==="C999").length,key.unmatched_customer_rows);
+        }
+        if(key.hours_worked){
+          assert.equal(sum(third,"D"),key.hours_worked);
+          assert.equal(sum(fourth,"C")+sum(fourth,"D"),key.total_payroll_INR);
+        }
+        if(key.net_cash_flow_INR){
+          assert.equal(sum(first.filter(r=>r.C==="Expense"),"E"),key.total_expenses_INR);
+          assert.equal(sum(second,"C"),key.total_expense_budget_INR);
+        }
+        if(key.graded_results){
+          const graded=first.filter(r=>r.D);
+          assert.equal(graded.length,key.graded_results);
+          assert.equal(sum(graded,"D"),key.total_marks);
+        }
+        if(key.unique_invoices)assert.equal(sum([...first,...second,...third],"G"),key.sales_INR);
+        if(key.latest_snapshot_date){
+          const latest=first.map(r=>r.B).sort().at(-1);
+          assert.equal(sum(first.filter(r=>r.B===latest),"D"),key.latest_stock_units);
+        }
       }
       assert.ok((await download("Download original workbook")).equals(await readFile(name)));
       await context.close();await open("/dashboard");await page.locator(".bn-metrics").waitFor();
       assert.deepEqual(await figures(".db-kpi-cell"),dash);
       assert.deepEqual(external,[]);
-      console.log("PASS",name,actions,"actions",Object.keys(dash).length,"KPIs, filters, PDF, Excel and restart");
+      console.log("PASS",skip?"unchanged":"reviewed",name,actions,"actions",Object.keys(dash).length,"KPIs, filters, PDF, Excel and restart");
     }catch(err){
       failures.push(name);console.error("FAIL",name,err.message.slice(0,490),err.stack.split("\n").find(line=>line.includes(".mjs:")));
       if(page && !page.isClosed())console.error((await page.locator("main").innerText({timeout:1000}).catch(()=>"")).slice(0,300));

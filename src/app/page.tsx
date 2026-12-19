@@ -26,7 +26,7 @@ export default function Home() {
               Turn messy Excel workbooks into clean spreadsheets, interactive dashboards, and PDF reports — right in your browser.
             </p>
             <div className="lp-hero-actions">
-              <Link className="lp-cta-primary" href="/sources">Start Excel analysis</Link>
+              <Link className="lp-cta-primary" href="/upload">Start Excel analysis</Link>
               <Link className="lp-cta-link" href="/files">Open My Files</Link>
             </div>
             <div className="lp-hero-proof" aria-label="Core privacy guarantees">
@@ -99,7 +99,7 @@ export default function Home() {
           </div>
           <div className="lp-footer-bottom">
             <span>Zero telemetry · 100% browser-local execution</span>
-            <Link href="/sources">Start Excel analysis</Link>
+            <Link href="/upload">Start Excel analysis</Link>
           </div>
         </div>
       </footer>

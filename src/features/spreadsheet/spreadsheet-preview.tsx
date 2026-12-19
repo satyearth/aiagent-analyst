@@ -37,7 +37,7 @@ export interface WorkbookWorkspaceProps {
   data: Dataset;
   mode?: WorkbookWorkspaceMode;
   issueCounts?: Record<string, number>;
-  /** Keyed by `${rowIdx}:${colName}` or `*:${colName}` for whole-column issue markers */
+  /** Keyed by the source row index and column name. */
   cellHighlights?: Map<string, CellIssueHighlight>;
   focusTarget?: WorkbookFocusTarget;
   onSelectSheet?: (targetDatasetId: string) => void;
@@ -185,9 +185,15 @@ export function WorkbookWorkspace({
     });
   }, [shownDataset.id, search, filterCol, filterOp, filterVal]);
 
+  const lastJump=useRef<number>(0);
   // Jump straight to target row/column when user clicks an affected cell link in Smart Cleaning
   useEffect(() => {
-    if (!focusTarget) return;
+    if (!focusTarget || lastJump.current===focusTarget.seq) return;
+    if(search || filterCol || sorting.length){
+      queueMicrotask(()=>{setSearch("");setFilterCol("");setFilterVal("");setSorting([]);});
+      return;
+    }
+    lastJump.current=focusTarget.seq;
     const colIdx = shownDataset.columns.findIndex(c => c.name === focusTarget.colName);
     if (colIdx === -1) return;
     const targetWindowOffset = Math.floor(Math.max(0, focusTarget.rowIndex) / WINDOW_SIZE) * WINDOW_SIZE;
@@ -199,9 +205,10 @@ export function WorkbookWorkspace({
       setSelectedCell(cell);
       if (scrollRef.current) {
         scrollRef.current.scrollTop = Math.max(0, localRow * ROW_HEIGHT - 120);
+        scrollRef.current.scrollLeft=Math.max(0,shownDataset.columns.slice(0,colIdx).reduce((x,c)=>x+(colWidths[c.name]??150),0)-72);
       }
     });
-  }, [focusTarget, shownDataset.columns, offset, WINDOW_SIZE]);
+  }, [focusTarget, shownDataset.columns, offset, WINDOW_SIZE, search, filterCol, sorting, colWidths]);
 
   const origColIndex = useMemo(() => {
     const map = new Map<string, number>();
@@ -289,16 +296,18 @@ export function WorkbookWorkspace({
 
   function startResize(colName: string, startX: number) {
     const startW = colWidths[colName] ?? 150;
-    const onMove = (ev: MouseEvent) => {
+    const onMove = (ev: PointerEvent) => {
       const w = Math.max(84, Math.min(480, startW + (ev.clientX - startX)));
       setColWidths(prev => ({ ...prev, [colName]: w }));
     };
     const onUp = () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
     };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
   }
 
   async function copySelection() {
@@ -753,12 +762,12 @@ export function WorkbookWorkspace({
                     <th className="ss-corner" scope="col">Row</th>
                     {shownDataset.columns.map((col, idx) => {
                       const sort = sorting.find(s => s.id === String(idx));
-                      const colHighlight = cellHighlights?.get(`*:${col.name}`);
+
                       return (
                         <th
                           key={col.name}
                           scope="col"
-                          data-issue={colHighlight ? colHighlight.tone : undefined}
+
                           style={{ width: colWidths[col.name] ?? 150, minWidth: 84 }}
                         >
                           <div className="ss-th-inner">
@@ -776,7 +785,18 @@ export function WorkbookWorkspace({
                               role="separator"
                               aria-orientation="vertical"
                               aria-label={`Resize ${col.name}`}
-                              onMouseDown={e => { e.preventDefault(); startResize(col.name, e.clientX); }}
+                              tabIndex={0}
+                              aria-valuemin={84}
+                              aria-valuemax={480}
+                              aria-valuenow={colWidths[col.name]??150}
+                              onKeyDown={e=>{
+                                if(e.key!=="ArrowLeft" && e.key!=="ArrowRight")return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const delta=e.key==="ArrowLeft"?-16:16;
+                                setColWidths(prev=>({...prev,[col.name]:Math.max(84,Math.min(480,(prev[col.name]??150)+delta))}));
+                              }}
+                              onPointerDown={e => { e.preventDefault(); startResize(col.name, e.clientX); }}
                             />
                           </div>
                         </th>
@@ -810,12 +830,12 @@ export function WorkbookWorkspace({
                             && origVal.replace(/\.0+$/, "") === raw.replace(/\.0+$/, "");
                           const isChanged = origVal !== undefined && !equivalentNumber && (origVal ?? "") !== (raw ?? "");
                           const isMissing = raw === null || raw === "";
-                          const cellIssue = cellHighlights?.get(`${globalRow}:${col.name}`) ?? cellHighlights?.get(`*:${col.name}`);
+                          const cellIssue = cellHighlights?.get(`${globalRow}:${col.name}`);
 
                           return (
                             <td
                               key={col.name}
-                              className={isNumericCol(col.type) ? "ss-cell ss-cell-num" : "ss-cell"}
+                              className={isNumericCol(col.type) || (/amount|price|cost|budget/i.test(col.name) && /[0-9]/.test(raw??"")) ? "ss-cell ss-cell-num" : "ss-cell"}
                               data-selected={isPrimarySel}
                               data-in-range={inRange && !isPrimarySel ? "true" : undefined}
                               data-changed={isChanged}

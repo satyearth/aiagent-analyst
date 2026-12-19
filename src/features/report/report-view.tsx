@@ -49,7 +49,7 @@ export function ReportView({ data }: { data: Dataset }) {
     [activeTables],
   );
   const relKey = useMemo(
-    () => (project?.model?.relationships ?? []).map(r => `${r.id}:${r.active}`).join(","),
+    () => JSON.stringify(project?.model?.relationships ?? []),
     [project?.model?.relationships],
   );
 
@@ -186,8 +186,8 @@ export function ReportView({ data }: { data: Dataset }) {
   return (
     <div className="bn-page">
       <PageHeader
-        title="Your analysis is complete"
-        description="Your PDF uses the current dashboard filters. Your original workbook stays on this device."
+        title="Executive report"
+        description="Review the figures and filters before downloading your PDF."
       >
         <button
           type="button"
@@ -356,7 +356,7 @@ export function ReportView({ data }: { data: Dataset }) {
           </article>
         ))}
       </div>
-      <div className="bn-actions"><Link className="ws-tool" href="/sources">Start new analysis</Link></div>
+      <div className="bn-actions"><Link className="ws-tool" href="/upload">Start new analysis</Link></div>
     </div>
   );
 }

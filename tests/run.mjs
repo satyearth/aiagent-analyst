@@ -62,6 +62,9 @@ try {
     const runE2e = runAll || flags.has("--e2e") || flags.size === 0;
     const runIntegration = runAll || flags.has("--integration");
 
+    if(flags.has("--unchanged-retail") || runE2e){
+      await import("./e2e/unchanged-retail.mjs").then(m=>m.unchangedRetail(chromium,launchOpts,base));
+    }
     if (flags.has("--seven") || runE2e) {
       await import("./e2e/real-workbook.mjs").then(m=>m.verifyExcelSuite(chromium,launchOpts,base,process.env.TEST_CASES));
     }

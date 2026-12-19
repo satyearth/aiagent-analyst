@@ -38,6 +38,7 @@ export function MyFilesView() {
   const [catalogView, setCatalogView] = useState<{ projects: Project[]; allDatasets: Dataset[] }>();
   const [reloadTick, setReloadTick] = useState(0);
   const [draft, setDraft] = useState<BeginnerUploadDraft>();
+  const [search,setSearch] = useState("");
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -252,14 +253,14 @@ export function MyFilesView() {
       <header className="ws-page-head">
         <div>
           <h1>My Files</h1>
-          <p>All Excel workbooks, CSV files, cleaned versions, and dashboards saved in this browser.</p>
+          <p>Workbooks saved in this browser.</p>
         </div>
         <div className="ws-bar-group">
           <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => backupInput.current?.click()}>
             Restore backup
           </button>
           <input hidden aria-label="Restore backup" ref={backupInput} type="file" accept=".zip,.cleanlytics.zip" onChange={e => void importBackup(e.target.files?.[0])} />
-          <Link className="ws-primary" href="/sources">Upload workbook</Link>
+          <Link className="ws-primary" href="/upload">Upload workbook</Link>
         </div>
       </header>
 
@@ -280,9 +281,11 @@ export function MyFilesView() {
       {notice && <p role="status" className="bn-message">{notice}</p>}
       {error && <p role="alert" className="bn-message">{error}</p>}
 
+      {groups.length>0 && <input className="files-search" aria-label="Search workbooks" type="search" placeholder="Search workbooks" value={search} onChange={event=>setSearch(event.target.value)}/>}
+      {groups.length>0 && !groups.some(g=>g.title.toLowerCase().includes(search.trim().toLowerCase())) && <p role="status">No workbooks match your search.</p>}
       {groups.length > 0 ? (
         <ul className="bn-list">
-          {groups.map(group => {
+          {groups.filter(g=>g.title.toLowerCase().includes(search.trim().toLowerCase())).map(group => {
             const primary = group.items[0].latest;
             const root = group.items[0].root;
             const isActiveGroup = group.project.id === project.id;
@@ -296,22 +299,16 @@ export function MyFilesView() {
                       {isActiveGroup && <span className="ws-badge ws-badge-ok">Active</span>}
                     </div>
                     <p className="bn-soft">
-                      {group.items.length} {group.items.length === 1 ? "sheet" : "sheets"} · {group.totalRows.toLocaleString()} rows · {group.hasCleaned ? "Cleaned" : "Original"}
+                      {group.items.length} {group.items.length === 1 ? "sheet" : "sheets"} · {group.totalRows.toLocaleString()} rows · {group.hasCleaned ? "Cleaned" : "Original"} · Last opened {new Date(group.project.opened).toLocaleDateString()}
                     </p>
                   </div>
                   <div className="bn-actions">
-                    <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void openTarget(group.project.id, primary.id, "/clean")}>
-                      Clean
-                    </button>
-                    <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void openTarget(group.project.id, primary.id, group.hasCleaned ? "/cleaned" : "/preview")}>
-                      {group.hasCleaned ? "Cleaned Workbook" : "Original Workbook"}
-                    </button>
-                    <button type="button" className="ws-primary" disabled={Boolean(busy)} onClick={() => void openTarget(group.project.id, primary.id, "/dashboard")}>
-                      Dashboard
-                    </button>
+                    <button type="button" className="ws-primary" aria-label={group.hasCleaned?"Resume Cleaned Workbook":"Resume Original Workbook"} disabled={Boolean(busy)} onClick={() => void openTarget(group.project.id,primary.id,group.hasCleaned?"/cleaned":"/preview")}>Resume</button>
                     <details className="ws-action-menu">
                       <summary className="ws-tool">More</summary>
                       <div className="ws-action-menu-list">
+                        <button className="ws-tool" onClick={()=>void openTarget(group.project.id,primary.id,"/clean")}>Clean</button>
+                        <button className="ws-tool" onClick={()=>void openTarget(group.project.id,primary.id,"/dashboard")}>Dashboard</button>
                         <button type="button" className="ws-tool" onClick={() => void downloadCleanedFile(group)}>Download Cleaned Excel</button>
                         <button type="button" className="ws-tool" onClick={() => void downloadOriginalFile(root, group.title)}>Download Original</button>
                         <button type="button" className="ws-tool" onClick={() => void renameFolder(group.project)}>Rename</button>
@@ -324,7 +321,7 @@ export function MyFilesView() {
                 </div>
 
                 {group.items.length > 1 && (
-                  <div className="bn-wb-strip">
+                  <details><summary>View sheets</summary><div className="bn-wb-strip">
                     {group.items.map(({ root: itemRoot, latest }) => (
                       <button
                         key={itemRoot.id}
@@ -337,7 +334,7 @@ export function MyFilesView() {
                         <small>{latest.rowCount.toLocaleString()}</small>
                       </button>
                     ))}
-                  </div>
+                  </div></details>
                 )}
               </li>
             );
@@ -347,9 +344,9 @@ export function MyFilesView() {
         <section className="bn-panel bn-line">
           <div>
             <h2>No files saved yet</h2>
-            <p className="bn-soft">Upload an Excel workbook or CSV spreadsheet to get started locally.</p>
+            <p className="bn-soft">Open a workbook to see it here.</p>
           </div>
-          <Link className="ws-primary" href="/upload">Upload Excel or CSV</Link>
+          <Link className="ws-primary" href="/upload">Upload Excel</Link>
         </section>
       )}
     </div>

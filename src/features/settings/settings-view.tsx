@@ -100,9 +100,9 @@ export function SettingsView() {
       <header className="ws-page-head">
         <div>
           <h1>Settings</h1>
-          <p>Simple preferences and local browser storage controls.</p>
+          <p>Manage appearance, local files and optional features.</p>
         </div>
-        <span className="ws-badge ws-badge-ok">100% Browser-Local</span>
+
       </header>
 
       <div className="ws-panel ws-data">
@@ -160,7 +160,7 @@ export function SettingsView() {
           <div className="ws-bar">
             <div>
               <h2 style={{ border: 0, padding: 0 }}>Enhanced local intelligence</h2>
-              <p className="ws-card-sub">Optional browser-local language model with explicit consent and removable cache.</p>
+              <p className="ws-card-sub">Optional AI explains results on this device. Download a model only if you want to use it.</p>
             </div>
           </div>
           <LocalIntelligenceControl showClearCache />

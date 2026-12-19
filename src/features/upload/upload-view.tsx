@@ -6,6 +6,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { excelAccept, inspectUploads, inspectUploadTable, type UploadTable } from "@/lib/parsing/file-import";
 import { discard } from "@/lib/database/engine";
 import {
+  listAllCatalogWorkbooks,
   readBeginnerUpload,
   writeBeginnerUpload,
   type BeginnerUploadDraft,
@@ -78,8 +79,34 @@ function SheetPreviewCard({ item, checked, toggle, update, disabled }: {
 
 export function UploadView() {
   const router = useRouter();
-  const { active, saveUpload, project, datasets, refreshAll } = useDatasets();
+  const { openProjectDataset, saveUpload, project, datasets, refreshAll } = useDatasets();
   const projectId = project!.id;
+  const [recent,setRecent] = useState<Dataset[]>([]);
+  useEffect(()=>{
+    let live=true;
+    void listAllCatalogWorkbooks().then(({projects,allDatasets})=>{
+      if(!live)return;
+      const seen=new Set<string>();
+      const items=projects.sort((a,b)=>b.opened-a.opened).flatMap(p=>
+        allDatasets.filter(d=>d.projectId===p.id).sort((a,b)=>Number(b.id===p.active)-Number(a.id===p.active))
+      ).filter(d=>{
+        const key=JSON.stringify([d.projectId,d.workbookName,d.fingerprint??d.rootOriginalId??d.id]);
+        if(seen.has(key))return false;
+        seen.add(key);
+        return true;
+      });
+      setRecent(items.slice(0,3));
+    }).catch(()=>setRecent([]));
+    return ()=>{live=false;};
+  },[projectId]);
+  async function resume(item:Dataset){
+    if(!item.projectId)return;
+    setBusy("Opening workbook…");
+    try{
+      await openProjectDataset(item.projectId,item.id);
+      router.push(item.parentId?"/cleaned":"/preview");
+    }catch(e){setError(errorText(e));setBusy("");}
+  }
 
   const [step, setStep] = useState<"drop" | "select">("drop");
   const [items, setItems] = useState<UploadTable[]>([]);
@@ -350,14 +377,8 @@ export function UploadView() {
 
   if (step === "drop") {
     return (
-      <div className="bn-page">
-        <PageHeader
-          title="Upload your Excel workbook"
-          description="Start with an Excel file (.xlsx). You’ll see the original before making any changes."
-        >
-          <Link href="/sources" className="ws-tool">All data sources</Link>
-        </PageHeader>
-
+      <div className="entry-page">
+        <h1>Upload your Excel workbook</h1>
         {hasDraft && (
           <section className="bn-panel bn-line">
             <div>
@@ -367,23 +388,6 @@ export function UploadView() {
             <div className="bn-actions">
               <button className="ws-primary" disabled={Boolean(busy)} onClick={() => void runInspection([], true)}>Resume saved work</button>
               <button className="ws-tool" disabled={Boolean(busy)} onClick={resetAll}>Discard draft</button>
-            </div>
-          </section>
-        )}
-
-        {!hasDraft && active && !error && (
-          <section className="bn-panel bn-line">
-            <div>
-              <h2>
-                {active.retailDemo ? "Resume example workbook: " : "Resume saved work: "}
-                {active.workbookName ?? shortDatasetLabel(active)}
-              </h2>
-              <p className="bn-soft">{active.rowCount.toLocaleString()} rows · {active.columns.length} columns stored locally in your browser.</p>
-            </div>
-            <div className="bn-actions">
-              <Link className="ws-tool" href="/preview">Original Workbook</Link>
-              <Link className="ws-tool" href="/clean">Smart Cleaning</Link>
-              <Link className="ws-tool" href="/dashboard">Dashboard</Link>
             </div>
           </section>
         )}
@@ -398,8 +402,8 @@ export function UploadView() {
             onDrop={event => { event.preventDefault(); setDragged(false); void runInspection(Array.from(event.dataTransfer.files)); }}
           >
             <div className="bn-upload-icon"><Glyph name="spreadsheet" /></div>
-            <h2>Drop your Excel workbook here</h2>
-            <p className="bn-soft">Your file stays on this device. We’ll check every sheet in your browser.</p>
+            <h2>Drop an Excel file here</h2>
+            <p className="bn-soft">Excel workbooks (.xlsx)</p>
             <input
               ref={input}
               className="sr-only"
@@ -410,8 +414,8 @@ export function UploadView() {
               onChange={event => { void runInspection(Array.from(event.target.files ?? [])); event.target.value = ""; }}
             />
             <div className="bn-actions">
-              <button className="ws-primary" disabled={Boolean(busy) || loadingDraft} onClick={() => input.current?.click()}>Choose workbook</button>
-              <button className="ws-tool" disabled={Boolean(busy)} onClick={() => void handleSample()}>Try an example workbook</button>
+              <button className="ws-primary" disabled={Boolean(busy) || loadingDraft} onClick={() => input.current?.click()}>Choose Excel File</button>
+              <button className="entry-link" aria-label="Try an example workbook" disabled={Boolean(busy)} onClick={() => void handleSample()}>Try an example</button>
             </div>
           </section>
         )}
@@ -423,6 +427,14 @@ export function UploadView() {
           </div>
         )}
         {error && <p role="alert" className="bn-message">{error}</p>}
+        <p className="entry-meta">Your workbook stays in this browser. <Link href="/sources">All data sources</Link></p>
+        {recent.length>0 && !busy && !error && <section className="entry-recent">
+          <h2>Recent workbooks</h2>
+          {recent.map(item=><div key={item.id}>
+            <span>{item.retailDemo?"Sample · ":""}{item.workbookName ?? shortDatasetLabel(item)}</span>
+            <button className="ws-tool" onClick={()=>void resume(item)}>Continue</button>
+          </div>)}
+        </section>}
       </div>
     );
   }

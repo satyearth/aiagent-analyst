@@ -65,7 +65,7 @@ export function DashboardView({ data }: { data: Dataset }) {
     [activeTables],
   );
   const relKey = useMemo(
-    () => (project?.model?.relationships ?? []).map(r => `${r.id}:${r.active}`).join(","),
+    () => JSON.stringify(project?.model?.relationships ?? []),
     [project?.model?.relationships],
   );
 
@@ -132,12 +132,11 @@ export function DashboardView({ data }: { data: Dataset }) {
   }, [fullscreenChart]);
 
   async function persistDashboard(next: NonNullable<Dataset["beginnerDashboard"]>) {
-    const targetId = analysis?.primary.id ?? data.id;
+    const targetId = activeTables[0]?.id ?? data.id;
     try {
       await editDataset(targetId, () => ({ beginnerDashboard: next }));
-      const anchor=activeTables[0]?.id;
-      if (anchor && anchor!==targetId) await editDataset(anchor,()=>({beginnerDashboard:next}));
       await refreshAll();
+      return true;
     } catch {
       setActionError("Dashboard settings could not be saved. Check browser storage before opening the report.");
     }
@@ -154,10 +153,9 @@ export function DashboardView({ data }: { data: Dataset }) {
     void persistDashboard({ filters, hiddenCharts, chartOrder, chartStyles: nextStyles });
   }
 
-  function hideChart(title: string) {
+  async function hideChart(title: string) {
     const nextHidden = [...new Set([...hiddenCharts, title])];
-    setHiddenCharts(nextHidden);
-    void persistDashboard({ filters, hiddenCharts: nextHidden, chartOrder, chartStyles });
+    if(await persistDashboard({ filters, hiddenCharts: nextHidden, chartOrder, chartStyles }))setHiddenCharts(nextHidden);
   }
 
   function restoreHidden() {
@@ -334,12 +332,12 @@ export function DashboardView({ data }: { data: Dataset }) {
   const fOpts = analysis.filterOptions;
   const hasFilters = Boolean(fOpts?.dateMin || fOpts?.categoryColumn || analysis.tables.length>1);
   const summaryChart = visibleCharts.find(c => c.mapping.kind === "bar" && c.result.rows.length > 0);
-  const priority = ["Net sales","Recorded sales","Gross profit","Operating result","Orders","Units sold","Employees","Active employees","Present share","Total payroll","Hours worked","Students","Mean score","Mean score (%)","Subject pass rate","Graded results"];
+  const priority = ["Income","Expenses","Net cash flow","Budget remaining","Expense budget","Net sales","Recorded sales","Gross profit","Operating result","Orders","Units sold","Employees","Active employees","Present share","Total payroll","Hours worked","Students","Mean score","Mean score (%)","Subject pass rate","Graded results"];
   const metrics=[...analysis.kpis].sort((a,b)=>(priority.includes(a.title)?0:1)-(priority.includes(b.title)?0:1));
   const leadTrendIdx = visibleCharts.findIndex(c => c.mapping.kind === "line");
 
   return (
-    <div className="bn-page">
+    <div className="bn-page dashboard-page">
       <header className="ss-head">
         <div className="ss-head-title">
           <h1>{filters.tableId ? shortDatasetLabel(analysis.primary) : analysis.title ?? bookLabel}</h1>
@@ -492,9 +490,10 @@ export function DashboardView({ data }: { data: Dataset }) {
       {(actionError || loadError) && <p role="alert" className="bn-message">{actionError || loadError}</p>}
 
       {filters.values?.length ? <p className="bn-soft">{fOpts?.categoryColumn} · {filters.values.join(", ")}</p> : null}
+      {analysis.scopeNote && <p className="bn-soft">{analysis.scopeNote}</p>}
       {analysis.kpis.length > 0 && (
         <section className="bn-metrics db-kpis-strip" aria-label="Key numbers">
-          {metrics.slice(0,6).map(k => (
+          {metrics.slice(0,5).map(k => (
             <div className="bn-metric db-kpi-cell" key={k.title}>
               <span className="db-kpi-label">{k.title}</span>
               <strong className="db-kpi-val">{k.value}</strong>
@@ -504,9 +503,9 @@ export function DashboardView({ data }: { data: Dataset }) {
         </section>
       )}
 
-      {metrics.length>6 && <details className="db-secondary">
-        <summary>More metrics ({metrics.length-6})</summary>
-        {metrics.slice(6).map(k=><div key={k.title} className="db-kpi-cell"><span>{k.title}</span><strong>{k.value}</strong><small>{k.note}</small></div>)}
+      {metrics.length>5 && <details className="db-secondary">
+        <summary>More metrics ({metrics.length-5})</summary>
+        {metrics.slice(5).map(k=><div key={k.title} className="db-kpi-cell"><span>{k.title}</span><strong>{k.value}</strong><small>{k.note}</small></div>)}
       </details>}
       {analysis.insights[0] && <p className="db-lead">{analysis.insights[0]}</p>}
       {sections.size > 0 && <nav aria-label="Analysis sections" className="db-sections">
@@ -517,9 +516,9 @@ export function DashboardView({ data }: { data: Dataset }) {
           {visibleCharts.map((chart, idx) => (
             <DashboardChartCard
               key={chart.title}
-              chart={chart}
-              onPick={fOpts?.dimensions?.includes(chart.mapping.dimension) ? value => updateFilters({...filters,dimension:chart.mapping.dimension,categoryValue:value,values:undefined}) : undefined}
-              featured={visibleCharts.length % 2 === 1 && idx === Math.max(0,leadTrendIdx)}
+              chart={chart.finding===analysis.insights[0]?{...chart,finding:undefined}:chart}
+              onPick={(fOpts?.dimensions?.includes(chart.mapping.dimension) || fOpts?.categoryColumn===chart.mapping.dimension) ? value => updateFilters({...filters,dimension:chart.mapping.dimension,categoryValue:value,values:undefined}) : undefined}
+              featured={chart.result.rows.length>3 && visibleCharts.length % 2 === 1 && idx === Math.max(0,leadTrendIdx)}
               style={chartStyles[chart.title] ?? { kind: chart.mapping.kind, color: "" }}
               canMoveLeft={idx > 0}
               canMoveRight={idx < visibleCharts.length - 1}
@@ -562,7 +561,7 @@ export function DashboardView({ data }: { data: Dataset }) {
         )}
 
         <section className="bn-panel bn-stack" aria-label="Workbook tables and data scope">
-          <h2>Workbook tables &amp; sources</h2>
+          <h2>Data details &amp; sources</h2>
           <div className="bn-preview">
             <ResultTable
               result={{
