@@ -1,3 +1,5 @@
+import { monthChange } from "./sales-pivots";
+import { parsedDate } from "@/lib/cleaning/cleaning";
 import type { UnderstandResult } from "./semantic-analysis";
 import { words } from "./semantic-analysis";
 import { identifier, table, literal } from "@/lib/database/engine";
@@ -77,8 +79,12 @@ const keySql=(key:string)=>`nullif(trim(cast(${key} as varchar)),'')`;
 const fmt=(n:number)=>n.toLocaleString("en-US",{maximumFractionDigits:4});
 
 export async function planDomain(tables:Dataset[],filters:DashboardFilters|undefined,
-  linked:(fact:Dataset, lookup:Dataset, key:string)=>Promise<boolean>):Promise<DomainPlan|undefined> {
-  const find=(...patterns:RegExp[])=>tables.find(t=>patterns.every(re=>field(t,re)));
+  linked:(fact:Dataset, lookup:Dataset, key:string)=>Promise<boolean>,
+  relation = table, inferredUnit:(id:string,col:string)=>string|undefined = ()=>undefined):Promise<DomainPlan|undefined> {
+  function find(...patterns:RegExp[]){
+    const matches=tables.filter(t=>patterns.every(re=>field(t,re)));
+    return matches.length===1 ? matches[0] : undefined;
+  }
   const employee=/^(employee|staff|worker) (id|code|number)$/;
   const student=/^(student|learner|pupil) (id|code|number)$/;
   const subject=/^(subject|course|module) (id|code)$/;
@@ -87,11 +93,11 @@ export async function planDomain(tables:Dataset[],filters:DashboardFilters|undef
   const date=/^(snapshot|as of|stock|inventory) date$/;
   const stock=/^(stock quantity|units on hand|stock|on hand|stock on hand)$/;
   const marks=/^(obtained marks|marks obtained|marks|score|points earned)$/;
-  const flow=/^(transaction type|type|flow type|direction)$/;
-  const amount=/^(transaction amount|amount|value)$/;
+  const flow=/^(transaction type|type|flow type|direction|entry type|cash flow)$/;
+  const amount=/^(transaction amount|amount|value|entry amount|payment amount)$/;
   const status=/^(attendance status|attendance|presence status)$/;
   const att=find(employee,status), edu=find(student,subject,marks), inv=find(product,date,stock);
-  const ledger=find(flow,amount,/^(transaction date|date|posting date)$/);
+  const ledger=find(flow,amount,/^(transaction date|date|posting date|entry date|payment date)$/);
   const selected=att??edu??inv??ledger;
   if(!selected)return;
   const primary:Dataset=selected;
@@ -128,7 +134,7 @@ export async function planDomain(tables:Dataset[],filters:DashboardFilters|undef
   async function evidence(source:string){
     plan.supporting=await query(primary,`SELECT * FROM ${source} LIMIT 50`);
   }
-  const source=table(primary.id);
+  const source=relation(primary.id);
   if(att){
     plan.title="Workforce & attendance";
     const dep=/^(department|team|division) (id|code)$/;
@@ -140,12 +146,12 @@ export async function planDomain(tables:Dataset[],filters:DashboardFilters|undef
     const state=`lower(trim(${field(att,status)}))`;
     let predicate="";
     if(staff && await linked(att,staff,id)){
-      const directory=table(staff.id), staffId=field(staff,employee), depId=field(staff,dep);
+      const directory=relation(staff.id), staffId=field(staff,employee), depId=field(staff,dep);
       const activity=field(staff,/^(employment status|employee status|status)$/);
       let staffScope="";
       if(departments && depId && await linked(staff,departments,depId)){
         const name=field(departments,/^(department|team|division)( name)?$/);
-        const from=`${directory} e LEFT JOIN ${table(departments.id)} d ON ${keySql("e."+depId)}=${keySql("d."+field(departments,dep))}`;
+        const from=`${directory} e LEFT JOIN ${relation(departments.id)} d ON ${keySql("e."+depId)}=${keySql("d."+field(departments,dep))}`;
         const group=`coalesce(d.${name},'Unmatched')`;
         const where=await scope("Department",group,from);
         if(where) staffScope=` WHERE ${staffId} IN (SELECT e.${staffId} FROM ${from}${where})`;
@@ -161,7 +167,7 @@ export async function planDomain(tables:Dataset[],filters:DashboardFilters|undef
         const period=field(pay,/^(pay period|pay date|payroll date|month)$/);
         if(base && (!bonus || moneyCode(base)===moneyCode(bonus))){
           const value=base+(bonus?" + "+bonus:"");
-          const payroll=table(pay.id)+(staffScope?` WHERE ${field(pay,employee)} IN (SELECT ${staffId} FROM ${directory}${staffScope})`:"");
+          const payroll=relation(pay.id)+(staffScope?` WHERE ${field(pay,employee)} IN (SELECT ${staffId} FROM ${directory}${staffScope})`:"");
           const totals=await one(`SELECT count(*),CASE WHEN count(*)=count(${value}) THEN sum(${value}) END,${period?`min(${period}),max(${period})`:"NULL,NULL"} FROM ${payroll}`);
           const covered=totals[2]?String(totals[2])+(totals[3]!==totals[2]?" to "+totals[3]:""):"Recorded pay periods";
           metric("Total payroll",totals[1],(bonus?"Base pay + bonus · ":"Pay · ")+covered,pay,moneyCode(base));
@@ -175,6 +181,7 @@ export async function planDomain(tables:Dataset[],filters:DashboardFilters|undef
     const [all,present,absent,leave,total,start,end]=await one(`SELECT count(*),count(*) FILTER(WHERE ${state}='present'),count(*) FILTER(WHERE ${state}='absent'),count(*) FILTER(WHERE ${state}='leave'),${hours?`sum(${hours})`:"NULL"},${day?`min(${day}),max(${day})`:"NULL,NULL"} FROM ${from}`);
     if(start)plan.reportingPeriod="Attendance · "+start+" to "+end;
     metric("Present share",Number(all)?100*Number(present)/Number(all):null,"Present / all attendance records",att,"%");
+    metric("Absence rate",Number(all)?100*Number(absent)/Number(all):null,"Absent / all attendance records",att,"%");
     metric("Hours worked",total,"Recorded hours");
     metric("Attendance records",all,"Employee observations");
     metric("Present",present,"Attendance records");metric("Absent",absent,"Attendance records");metric("Leave",leave,"Attendance records");
@@ -198,7 +205,7 @@ export async function planDomain(tables:Dataset[],filters:DashboardFilters|undef
     const subjectName=linkedCourses?`coalesce(c.${field(courses,/^(subject|course|module) name$/)},'Unmatched')`:"r."+sid;
     const threshold=linkedCourses?field(courses,/^(pass marks?|passing score|minimum pass marks?)$/,true):"";
     const max=linkedCourses?field(courses,/^(maximum marks|max marks|maximum score)$/,true):"";
-    const from=source+" r"+(linkedCourses?` LEFT JOIN ${table(courses.id)} c ON ${keySql("r."+sid)}=${keySql("c."+field(courses,subject))}`:"");
+    const from=source+" r"+(linkedCourses?` LEFT JOIN ${relation(courses.id)} c ON ${keySql("r."+sid)}=${keySql("c."+field(courses,subject))}`:"");
     const where=await scope("Subject",subjectName,from);
     const score="r."+grade;
     const valid = max ? `CASE WHEN c.${max}>0 AND ${score} BETWEEN 0 AND c.${max} THEN ${score} END` : score;
@@ -235,7 +242,7 @@ export async function planDomain(tables:Dataset[],filters:DashboardFilters|undef
     const roster=find(student,/^(student name|learner name)$/) ?? find(student,/^(class section|class|section)$/);
     const section=roster&&field(roster,/^(class section|class|section)$/);
     if(roster && section && await linked(edu,roster,pupil)){
-      const groups=await run(`SELECT coalesce(s.${section},'Unmatched'),round(avg(${comparison}),4) FROM ${from} LEFT JOIN ${table(roster.id)} s ON ${keySql("r."+pupil)}=${keySql("s."+field(roster,student))}${where} GROUP BY 1 ORDER BY 2 DESC`);
+      const groups=await run(`SELECT coalesce(s.${section},'Unmatched'),round(avg(${comparison}),4) FROM ${from} LEFT JOIN ${relation(roster.id)} s ON ${keySql("r."+pupil)}=${keySql("s."+field(roster,student))}${where} GROUP BY 1 ORDER BY 2 DESC`);
       plot("Students","Average score by class","Class",meanLabel,groups.filter(row => row[1] != null));
     }
     if (mixed) {
@@ -264,7 +271,7 @@ export async function planDomain(tables:Dataset[],filters:DashboardFilters|undef
     const [count,latest,dates,dateCount]=await one(`SELECT count(*),max(__snapshot),count(__snapshot),count(distinct __snapshot) FROM ${base}`);
     if(!latest || dates!==count)return;
     const current=`(SELECT * FROM ${base} WHERE __snapshot=DATE ${literal(latest)})`;
-    const joined=current+" i"+(catalog?` LEFT JOIN ${table(products.id)} p ON ${keySql("i."+key)}=${keySql("p."+field(products,product))}`:"");
+    const joined=current+" i"+(catalog?` LEFT JOIN ${relation(products.id)} p ON ${keySql("i."+key)}=${keySql("p."+field(products,product))}`:"");
     // Check the same normalized product/location grain on every date before comparing snapshots.
     const productKey = keySql("i." + key);
     const locationKey = wh ? keySql("i." + wh) : undefined;
@@ -310,7 +317,7 @@ export async function planDomain(tables:Dataset[],filters:DashboardFilters|undef
     const tickets=find(/^(ticket|case) id$/,/^(ticket status|status)$/);
     if(tickets){
       const state=field(tickets,/^(ticket status|status)$/);
-      const rows=await run(`SELECT lower(trim(${state})),count(*) FROM ${table(tickets.id)} GROUP BY 1 ORDER BY 2 DESC`);
+      const rows=await run(`SELECT lower(trim(${state})),count(*) FROM ${relation(tickets.id)} GROUP BY 1 ORDER BY 2 DESC`);
       metric("Support tickets",tickets.rowCount,"Independent of stock filters",tickets);
       for(const [s,n] of rows)if(s==="open"||s==="closed")metric(s==="open"?"Open tickets":"Closed tickets",n,"All support records",tickets);
       plot("Support","Support tickets by status","Status","Tickets · independent of stock filters",rows,"bar",tickets);
@@ -320,67 +327,115 @@ export async function planDomain(tables:Dataset[],filters:DashboardFilters|undef
     await evidence(current);
   }
   else if(ledger){
-    plan.title="Cash flow & expense budget";
-    const category=/^(category|expense category|account group)$/;
-    const day=field(ledger,/^(transaction date|date|posting date)$/), cat=field(ledger,category), amt=field(ledger,amount,true);
-    const kind=`lower(trim(${field(ledger,flow)}))`;
-    if(!cat || !amt)return;
+    plan.title="Cash flow";
+    const category=/^(category|expense category|account group|spending category|cost category)$/;
+    const day=field(ledger,/^(transaction date|date|posting date|entry date|payment date)$/), cat=field(ledger,category), amt=field(ledger,amount,true);
+    const label=`lower(trim(cast(${field(ledger,flow)} as varchar)))`;
+    const kind=`CASE WHEN ${label} IN ('income','inflow') THEN 'income' WHEN ${label} IN ('expense','outflow','expenses') THEN 'expense' END`;
+    if(!amt){
+      plan.limitations.push("Check the amount column for missing numbers or conflicting currencies before totaling money.");
+      await evidence(source);
+      return plan;
+    }
     async function unit(d:Dataset,col:string) {
-      const code=field(d,/^currency( code)?$/),header=moneyCode(col);
+      const code=field(d,/^currency( code)?$/),header=moneyCode(col) ?? inferredUnit(d.id,col);
+      if(d.columns.filter(c=>/^currency( code)?$/.test(words(c.name))).length>1)return false;
       if(!code)return header;
       const value=`nullif(upper(trim(${code})),'')`;
-      const [n,all,u]=await one(`SELECT count(distinct ${value}),count(${value})=count(*),min(${value}) FROM ${table(d.id)}`);
+      const [n,all,u]=await one(`SELECT count(distinct ${value}),count(${value})=count(*),min(${value}) FROM ${relation(d.id)}`);
       return Number(n)===1 && all==="true" && u && /^[A-Z]{3}$/.test(u) && (!header || header===u) ? u : false;
     }
+    const transaction=field(ledger,/^(transaction|entry|payment) (id|number|code)$/);
+    if(transaction){
+      const key=keySql(transaction);
+      const [repeats]=await one(`SELECT count(${key})-count(distinct ${key}) FROM ${source}`);
+      if(Number(repeats)){
+        plan.limitations.push(repeats+" repeated transaction identifiers. Review these entries before totaling cash flow.");
+        await evidence(source);
+        return plan;
+      }
+    }
     const currency=await unit(ledger,amt);
-    const month=`strftime(try_cast(${day} as date),'%Y-%m')`;
+    const parsed=ledger.columns.some(c=>identifier(c.name)===day && /DATE|TIME/.test(c.type))?day:parsedDate(day);
+    const month=`strftime(${parsed},'%Y-%m')`;
     const where=await scope("Month",month,source);
-    const normalized=`(SELECT ${month} AS period,lower(trim(${cat})) AS bucket,${kind} AS flow,${amt} AS amount FROM ${source}${where})`;
-    const [n,valid,income,spent,start,end]=await one(`SELECT count(*),count(amount) FILTER(WHERE period IS NOT NULL AND flow IN ('income','expense') AND amount>=0),
+    const normalized=`(SELECT ${month} AS period,${cat?"nullif(lower(trim("+cat+")),'')":"NULL"} AS bucket,${kind} AS flow,${amt} AS amount FROM ${source}${where})`;
+    const [n,valid,income,spent,start,end]=await one(`SELECT count(*),count(amount) FILTER(WHERE period IS NOT NULL AND flow IN ('income','expense') AND isfinite(amount)),
       sum(if(flow='income',amount,0)),sum(if(flow='expense',amount,0)),min(period),max(period) FROM ${normalized}`);
     if(currency===false || n!==valid){
       plan.limitations.push("Check amounts, currency, dates and income or expense labels before comparing cash flow.");
       return plan;
     }
+    const [negatives,positives]=await one(`SELECT count(*) FILTER(WHERE flow='expense' AND amount<0),count(*) FILTER(WHERE flow='expense' AND amount>0) FROM ${normalized}`);
+    if(Number(negatives) && !Number(positives)){
+      plan.limitations.push("All expense amounts are negative. Confirm the sign convention before comparing expenses.");
+      return plan;
+    }
+    if(Number(negatives))plan.limitations.push("Negative expenses reduce spending. Verify these adjustments against the original entries.");
     plan.reportingPeriod=start===end?String(start):start+" to "+end;
     const net=Number(income)-Number(spent);
     metric("Income",income,"Recorded inflows",ledger,currency);
     metric("Expenses",spent,"Expense entries only",ledger,currency);
     metric("Net cash flow",net,"Income less expenses",ledger,currency);
-    metric("Transactions",n,"Ledger entries");
+    if(Number(income)>0)metric("Savings rate",100*net/Number(income),"Net cash flow / income",ledger,"%");
     const months=await run(`SELECT period,sum(if(flow='income',amount,0)),sum(if(flow='expense',amount,0)) FROM ${normalized} GROUP BY 1 ORDER BY 1`);
-    for(const [i,name] of ["Income","Expenses"].entries())plot("Cash flow","Monthly "+name.toLowerCase(),"Month",name,months.map(r=>[r[0],r[i+1]]),months.length>1?"line":"bar");
-    const expenses=await run(`SELECT trim(${cat}),sum(${amt}) FROM ${source}${where || " WHERE true"} AND ${kind}='expense' GROUP BY 1 ORDER BY 2 DESC`);
-    plot("Expenses","Expenses by category","Category","Expenses",expenses);
+    const [firstDay,lastDay,fullMonths]=await one(`SELECT min(${parsed}),max(${parsed}),last_day(max(${parsed}))=max(${parsed}) FROM ${source}${where}`);
+    if(firstDay && lastDay){
+      plan.reportingPeriod=firstDay===lastDay ? firstDay : firstDay+" to "+lastDay;
+      for(const [index,measure] of ["income","expenses"].entries()){
+        const change=monthChange(months.map(r=>[r[0],r[index+1]]),firstDay,lastDay,measure);
+        if(change)plan.insights.push(change);
+      }
+      if(!firstDay.endsWith("-01") || fullMonths!=="true")
+        plan.limitations.push("The first or last month may be partial. Budget figures cover full calendar months with recorded activity.");
+    }
+    plan.charts.push({section:"Cash flow",title:"Income and expenses by month",note:currency??"Recorded amounts",
+      result:{columns:["Month","Income","Expenses"],rows:months},
+      details:{columns:["Month","Expenses"],rows:months.map(r=>[r[0],r[2]])},
+      mapping:{kind:months.length>1?"paired-line":"grouped",dimension:"Month",measure:"Income",second:"Expenses",aggregation:"sum",sort:"dimension"}});
+    const expenses=cat?await run(`SELECT min(trim(${cat})),sum(${amt}) FROM ${source}${where || " WHERE true"} AND ${kind}='expense' GROUP BY lower(trim(${cat})) ORDER BY 2 DESC`):[];
+    plot("Expenses","Where your money went","Category","Expenses",expenses);
+    const method=field(ledger,/^(payment method|payment mode|payment channel)$/);
+    if(method)plot("Expenses","Spending by payment method","Method","Expenses",await run(`SELECT coalesce(nullif(lower(trim(${method})),''),'Unknown'),sum(${amt}) FROM ${source}${where || " WHERE true"} AND ${kind}='expense' GROUP BY 1 ORDER BY 2 DESC`));
     if(months.length>1 && expenses.length>1 && expenses.length<=12){
       const grid=await run(`SELECT ${month},trim(${cat}),sum(${amt}) FROM ${source} WHERE ${kind}='expense' GROUP BY 1,2 ORDER BY 1,2`);
       plan.charts.push({title:"Monthly spending by category",section:"Expenses",note:"Recorded expense totals",
         result:{columns:["Month","Category","Expenses"],rows:grid},
         mapping:{kind:"heatmap",dimension:"Month",measure:"Expenses",second:"Category",aggregation:"sum",sort:"dimension"}});
     }
-    if(expenses.length && Number(spent))plan.insights.push(`${expenses[0][0]} accounts for ${(100*Number(expenses[0][1])/Number(spent)).toFixed(1)}% of spending. Compare this category with its monthly plan.`);
-    const budget=find(/^(expense budget|budget amount|budget|planned amount)$/,category,/^(month|budget month|period)$/);
-    if(budget){
-      const value=field(budget,/^(expense budget|budget amount|budget|planned amount)$/,true);
-      const period=field(budget,/^(month|budget month|period)$/);
+    if(expenses.length && Number(spent)>0 && !Number(negatives))plan.insights.push(`${expenses[0][0]??"Uncategorized"} accounted for ${(100*Number(expenses[0][1])/Number(spent)).toFixed(1)}% of spending (${fmt(Number(expenses[0][1]))} ${currency??""}).`);
+    const budget=find(/^(expense budget|budget amount|budget|planned amount|planned spend)$/,category,/^(month|budget month|period|calendar month)$/);
+    if(budget && cat){
+      const value=field(budget,/^(expense budget|budget amount|budget|planned amount|planned spend)$/,true);
+      const period=field(budget,/^(month|budget month|period|calendar month)$/);
       const bucket=field(budget,category);
       if(value && currency && currency===await unit(budget,value)){
-        const b=`(SELECT substr(cast(${period} as varchar),1,7) AS period,lower(trim(${bucket})) AS bucket,${value} AS planned FROM ${table(budget.id)})`;
+        const b=`(SELECT CASE WHEN regexp_full_match(trim(cast(${period} as varchar)), '[0-9]{4}-[0-9]{2}') THEN strftime(try_cast(trim(cast(${period} as varchar))||'-01' as date),'%Y-%m') ELSE strftime(try_cast(${period} as date),'%Y-%m') END AS period,nullif(lower(trim(${bucket})),'') AS bucket,${value} AS planned FROM ${relation(budget.id)})`;
         const matched=`WITH actual AS (SELECT period,bucket,sum(amount) AS spent FROM ${normalized} WHERE flow='expense' GROUP BY 1,2),
-          budget AS (SELECT period,bucket,min(planned) AS planned,count(*) AS entries FROM ${b} WHERE period BETWEEN ${literal(String(start))} AND ${literal(String(end))} GROUP BY 1,2)
+          budget AS (SELECT period,bucket,min(planned) AS planned,count(*) AS entries FROM ${b} WHERE period IN (SELECT DISTINCT period FROM ${normalized}) OR period IS NULL GROUP BY 1,2)
           SELECT period,bucket,planned,coalesce(spent,0) AS spent,entries FROM budget FULL OUTER JOIN actual USING(period,bucket)`;
-        const [count,budgeted,total]=await one(`SELECT count(*),count(planned) FILTER(WHERE entries=1 AND bucket IS NOT NULL),sum(planned) FROM (${matched})`);
+        const [count,budgeted,total]=await one(`SELECT count(*),count(planned) FILTER(WHERE entries=1 AND bucket IS NOT NULL AND period IS NOT NULL),sum(planned) FROM (${matched})`);
         if(count===budgeted && Number(count)>0){
           const diff=Number(total)-Number(spent);
+          plan.title="Cash flow & expense budget";
           metric("Expense budget",total,"Matching months",budget,currency);
           metric("Budget remaining",diff,"Budget less actual expenses",budget,currency);
+          const comparison=await run(`SELECT bucket,sum(planned),sum(spent) FROM (${matched}) GROUP BY 1 ORDER BY 3 DESC`);
+          plan.charts.splice(2,0,{section:"Budget",title:"Spending compared with budget",note:currency,
+            result:{columns:["Category","Budget","Expenses"],rows:comparison},
+            mapping:{kind:"grouped",dimension:"Category",measure:"Budget",second:"Expenses",aggregation:"sum",sort:"dimension"}});
+          const over=comparison.filter(r=>Number(r[2])>Number(r[1]));
+          if(over.length)plan.insights.push("Over budget: "+over.map(r=>r[0]+" by "+fmt(Number(r[2])-Number(r[1]))+" "+currency).join(", ")+".");
           const gaps=await run(`SELECT bucket,sum(planned)-sum(spent) FROM (${matched}) GROUP BY 1 ORDER BY 2 DESC`);
           plot("Budget","Budget remaining by category","Category","Budget less expenses",gaps,"bar",budget);
           plan.definitions.push({term:"Budget comparison",meaning:"Sum expenses by calendar month and category before comparing with a single budget per group. Income is excluded."});
         }else plan.limitations.push("Missing or repeated monthly budget entries prevent a reliable variance.");
       }else plan.limitations.push("A compatible currency is required for the expense budget.");
     }
-    plan.insights.unshift(`${net<0?"Spending exceeded income by":"Income covered spending with"} ${fmt(Math.abs(net))} ${currency??""} in the reporting period. This measures cash flow, not accounting profit.`);
+    if(!budget && tables.some(t=>field(t,/^(expense budget|budget amount|budget|planned amount|planned spend)$/)))plan.limitations.push("No single monthly budget could be matched. Check the category and month fields.");
+    metric("Transactions",n,"Ledger entries");
+    const gap=plan.kpis.find(k=>k.title==="Net cash flow")?.value.replace(/^-/,"") ?? fmt(Math.abs(net));
+    plan.insights.unshift(net===0?"Income matched expenses.":(net<0?"Spending exceeded income by ":"Income exceeded expenses by ")+gap+".");
     await evidence(source+where);
   }
   return plan;

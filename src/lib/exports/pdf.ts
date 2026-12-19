@@ -97,7 +97,7 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
   doc.setFontSize(18);
   doc.setTextColor(23, 32, 56);
   const resolvedTitle = resolveReportTokens(report.title.trim() || `${data.name} report`, data);
-  const titleLines = doc.splitTextToSize(resolvedTitle, width) as string[];
+  const titleLines = doc.splitTextToSize(printable(resolvedTitle), width) as string[];
   doc.text(titleLines, m.left, y);
   y += titleLines.length * 7;
 
@@ -105,7 +105,7 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
     doc.setFont(fontFamily, "normal");
     doc.setFontSize(10);
     doc.setTextColor(89, 100, 121);
-    const descLines = doc.splitTextToSize(resolveReportTokens(report.description.trim(), data), width) as string[];
+    const descLines = doc.splitTextToSize(printable(resolveReportTokens(report.description.trim(), data)), width) as string[];
     doc.text(descLines, m.left, y);
     y += descLines.length * 4.8 + 2;
   }
@@ -248,7 +248,12 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
             doc.rect(m.left, y, width, height, "F");
           }
           doc.setTextColor(60, 56, 52);
-          cells.forEach((lines,idx)=>doc.text(lines,m.left+idx*colW+1.5,y+4.1));
+          cells.forEach((lines,idx)=>{
+            const figure=section.title==="Key business figures" && idx===1;
+            doc.setFont(fontFamily,figure?"bold":"normal");
+            doc.text(lines, m.left+(figure?(idx+1)*colW-1.5:idx*colW+1.5),y+4.1,{align:figure?"right":"left"});
+          });
+          doc.setFont(fontFamily,"normal");
           doc.setDrawColor(232, 228, 220);
           doc.line(m.left, y+height, m.left+width, y+height);
           y += height;
@@ -267,7 +272,7 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
         y += 3;
       } else if (section.result && section.result.rows.length) {
         ensureSpace(88);
-        const png = await renderChartPng(section.result, section.kind, dpr, section.color ?? report.theme?.palette?.[0], section.labels);
+        const png = await renderChartPng(section.result, section.kind, dpr, section.color, section.labels);
         doc.addImage(png, "PNG", m.left, y, width, 85, undefined, "FAST");
         y += 90;
       }

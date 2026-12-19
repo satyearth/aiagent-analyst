@@ -3,7 +3,7 @@ import type { Dataset } from "@/lib/storage/catalog";
 import { identifier } from "@/lib/database/engine";
 import type { WorkbookChartCard } from "./workbook-analytics";
 
-export function monthChange(rows: (string | null)[][], start: string, end: string) {
+export function monthChange(rows: (string | null)[][], start: string, end: string, measure="sales") {
   const periods = rows.filter(([key]) => {
     if (!key) return false;
     const first = new Date(key + "-01T00:00:00Z");
@@ -16,7 +16,7 @@ export function monthChange(rows: (string | null)[][], start: string, end: strin
     const next = new Date(prior + "-01T00:00:00Z");
     next.setUTCMonth(next.getUTCMonth() + 1);
     if (next.toISOString().startsWith(month!) && Number(base) > 0) {
-      return `${month} sales changed by ${((Number(current) / Number(base) - 1) * 100).toFixed(1)}% from ${prior} (observed date range).`;
+      return `${month} ${measure} changed by ${((Number(current) / Number(base) - 1) * 100).toFixed(1)}% from ${prior} (observed date range).`;
     }
   }
 }

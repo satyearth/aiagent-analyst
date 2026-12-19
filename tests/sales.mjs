@@ -98,6 +98,24 @@ export async function verifySales(page, base) {
   assert.equal(await page.getByLabel(/Combine non-overlapping/).count(),0);
   assert.match(await page.locator("main").innerText(),/repeated IDs/);
 
+  // Original text values, alternative headers, reversed sheets and ambiguous budgets.
+  const ledger=[["Entry Date","Direction","Spending Category","Entry Amount"],
+    ["2025-01-01","Inflow","Fees","₹ 1,200"],["2025-01-05","Outflow","Travel","₹300"],
+    ["2025-01-06","Outflow","Travel","₹-20"],["2025-02-02","Inflow","Fees","₹800"]];
+  const plan=[["Calendar Month","Cost Category","Planned Spend"],["2025-01","Travel","₹ 400"],["2025-02","Travel","₹500"]];
+  await upload(null,[["Targets",plan],["Journal",ledger]]);
+  await dashboard();
+  const values=()=>page.locator(".db-kpi-cell").allTextContents();
+  assert.ok((await values()).some(x=>x.includes("Net cash flow₹1,720")));
+  assert.ok((await values()).some(x=>x.includes("Budget remaining₹620")));
+  await upload(null,[["Journal",ledger],["Targets",[...plan,plan[1]]]]);
+  await dashboard();
+  assert.ok(!(await values()).some(x=>x.includes("Budget remaining")));
+  await upload(null,[["Journal",[...ledger,["2025-02-03","Outflow","Travel",null]]]]);
+  await page.goto(base+"/dashboard");
+  await page.getByText(/Check amounts, currency/).first().waitFor({state:"attached"});
+  assert.equal(await page.locator(".db-kpi-cell").count(),0);
+
   // A missing reorder threshold must not count as a product safely above its limit.
   const stock = [["Product ID","Stock Quantity","Reorder Level"],
     ["P01",0,5],["P02",6,null],["P03",7,7],["P04",3,4]];

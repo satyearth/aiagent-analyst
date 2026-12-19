@@ -37,6 +37,23 @@ export function buildChartOption(
   const rows = result.rows;
   const cats = rows.map(r => r[0] ?? "NULL");
   const values = rows.map(r => (r[1] === null ? null : Number(r[1])));
+  if (["paired-line","grouped","stacked"].includes(kind)) {
+    const trend = kind==="paired-line";
+    return {
+      ...chartChrome(theme),color:palette,
+      tooltip:{...chartTooltip(theme),trigger:"axis"},
+      legend:{...chartLegend(theme),show:true,top:0,bottom:undefined},
+      grid:{left:8,right:16,top:40,bottom:12,containLabel:true},
+      xAxis:{...chartAxis(theme,true),type:"category",data:cats,
+        axisLabel:{...chartAxis(theme,true).axisLabel,hideOverlap:true}},
+      yAxis:{...chartAxis(theme),type:"value",axisLabel:{...chartAxis(theme).axisLabel,formatter:chartNumber}},
+      series:result.columns.slice(1).map((name,i)=>({
+        name,type:trend?"line":"bar",stack:kind==="stacked"?"total":undefined,
+        symbol:"circle",symbolSize:6,barMaxWidth:36,
+        data:rows.map(row=>row[i+1]==null?null:Number(row[i+1]))
+      }))
+    } as EChartsOption;
+  }
   if(kind==="waterfall"){
     let running=0;
     const steps=values.map((amount,index)=>{

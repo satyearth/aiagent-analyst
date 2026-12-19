@@ -614,8 +614,8 @@ export async function analyzeBeginner(data: Dataset, domain?: string) {
     const bottom = valid.at(-1)!;
     const fmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
     let finding: string | undefined;
-    if (definition.kind === "bar" && top[0] && bottom[0] && valid.length > 1 && Number(top[1]) > Number(bottom[1])) {
-      finding = `${top[0]} is highest (${fmt.format(Number(top[1]))}); ${bottom[0]} is lowest (${fmt.format(Number(bottom[1]))}).`;
+    if (definition.kind === "bar" && definition.aggregation !== "count" && top[0] && bottom[0] && valid.length > 1 && Number(top[1]) > Number(bottom[1])) {
+      finding = `${top[0]} led with ${fmt.format(Number(top[1]))}, compared with ${fmt.format(Number(bottom[1]))} for ${bottom[0]}.`;
     }
     if (definition.kind === "line" && valid.length > 1) {
       finding = `Starts at ${fmt.format(Number(top[1]))} and ends at ${fmt.format(Number(bottom[1]))}.`;
