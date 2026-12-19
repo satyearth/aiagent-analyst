@@ -1,8 +1,8 @@
 # Cleanlytics — Progress Log
 
-Last updated: 2026-12-13
+Last updated: 2026-12-19
 
-Current milestone: **Workbook-wide cleaning and seven-domain acceptance**. See the latest dated entry for verification and remaining scope.
+Current milestone: **Inventory checks and filtered executive reports**. See the latest dated entry for verification and remaining scope.
 
 ---
 
@@ -526,3 +526,14 @@ Baseline preserved on local branch `codex/pre-expert-367718e`. The homepage and 
 
 - The seven-case UI suite passed on Edge. After the final review and filter refinements, rechecked retail, HR and finance on Edge and all seven on Chromium and Brave with extra assertions on regenerated Excel values. Chromium also passed dataset isolation and restart recovery. The default Chromium headless shell was absent, so the installed Chromium executable was used. No external requests were observed in the browser suites.
 - Limits remain. Automatic planning requires recognizable fields, compatible units and validated keys. It does not infer arbitrary joins or refresh Excel formulas. For large grids, scrolling stays within bounded row windows. The regenerated files contain data values. Download the original for formulas and formatting. Filtered report previews were checked against filtered dashboard metrics, and downloaded PDF figures against the reset scope. This run exercised the deterministic path without downloading or testing an optional model.
+
+## 2026-12-19 - Inventory checks and filtered executive reports
+
+- Recalculated the seven synthetic workbooks locally with openpyxl against Cleanlytics_7_Answer_Key.txt. The totals and group comparisons match the previous acceptance table. Messy 500 still has 492 records, 2,243 units, INR 5,574,086 net sales, INR 2,040,716 gross profit and INR 1,588,168 operating result.
+- The first production run passed all seven on Edge, Chromium and Brave. tests/e2e/real-workbook.mjs now checks the filtered PDF itself for the selected value and each displayed KPI before resetting. It also exercises the optional full chart set, exported Excel data, byte-for-byte original download and browser restart. The retail case has 12 KPIs including 8 products below reorder level, independent of sales channel. The operating result stays hidden for a channel selection.
+- Inspected the ten active screens and seven dashboard overviews at 1440, 768 and 390 pixels in both themes. The report previously showed workbook tabs and a source table before the figures. ReportView now places the summary and figures first, explains Excel export scope, and uses the dashboard chart order and visibility. The overview includes up to four charts. Source table sizes are labeled as pre-filter counts. The preview numbers sections because long tables can span PDF pages.
+- Inventory checks in workbook-analytics.ts require complete reorder levels for the sales workbook comparison. In domain-plan.ts each snapshot must have complete quantities and unique, nonblank product/location keys after trimming. Invalid history suppresses the trend without discarding a valid latest count. The original files, approval defaults and saved data schema are unchanged.
+- The generated depot case reproduced an invalid comparison before the snapshot change. Two observations of one item at the same location summed to 22 in January. February had 11 units across two locations. Chromium verified that the new code keeps 11 and suppresses that comparison. A second case retained 16 units and omitted the incomplete reorder count. Tests also hide a chart before opening the report.
+- After the inventory and compression changes, reran all seven on Edge and the inventory case on Brave and Chromium. The seven default Edge PDFs were four pages each, 132,948 to 212,288 bytes. The clean sales overview dropped from 26,456,906 to 198,161 bytes using lossless image compression. Inspected rendered PDF pages and checked page numbers and text bounds with PDFium. The default preview and PDF now use straight segments for observed trends.
+- TypeScript, lint, 17 unit tests, the production build (14 static outputs) and npm audit (zero vulnerabilities) passed. Dataset isolation and restart passed in Edge and Chromium. Edge Real World and Messy 500 passed including approval overrides, undo, export and original-file checks. The final Edge run also passed generated sales, security and backup, and the intelligent workbook regression with a 16-sheet switcher.
+- Remaining scope: education and inventory still leave extra white space on the last chart page. Test denser pagination with long labels and more source tables next. PDF output uses built-in fonts with limited Unicode coverage. Dashboard style overrides are not reproduced in the report. Very large regenerated workbooks may export only the selected table as values. The optional model was not downloaded or exercised.
