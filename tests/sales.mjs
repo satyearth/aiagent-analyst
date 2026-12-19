@@ -58,8 +58,33 @@ export async function verifySales(page, base) {
   assert.equal(await page.getByRole("heading",{name:"Monthly recorded sales",exact:true}).count(),0);
   await upload([[...header,"Order ID"],...rows.map((r,i)=>[...r,"A"+Math.floor(i/2)])]);
   assert.match(await dashboard(),/Orders\s+3/);
-  await upload([[...header,"Currency"],...rows.map((r,i)=>[...r,i%2?"INR":"EUR"])]);
+  const mixed = rows.map((r,i)=>[...r,i%2?"INR":"EUR"]);
+  mixed[0][2] = "  Leeds  ";
+  await upload([[...header,"Currency"],...mixed]);
+  await page.goto(base+"/clean");
+  await page.getByRole("button",{name:"Review recommended changes"}).click();
+  const approval = page.getByRole("dialog");
+  assert.match(await approval.innerText(), /Money totals are hidden/);
+  assert.doesNotMatch(await approval.innerText(), /371/);
+  await page.keyboard.press("Escape");
+  await approval.waitFor({state:"hidden"});
   assert.match(await dashboard(),/different or missing currency/);
+  assert.doesNotMatch(await page.locator(".bn-metrics").innerText(),/371/);
+
+  const controls = page.getByLabel("Dashboard filters");
+  await controls.getByLabel("Group by").selectOption("Currency");
+  const currency = controls.getByLabel("Currency", {exact:true});
+  await currency.selectOption("EUR");
+  await page.locator(".db-kpi-val").filter({hasText:"€210"}).waitFor();
+  await currency.selectOption("INR");
+  await page.locator(".db-kpi-val").filter({hasText:"₹161"}).waitFor();
+  await page.getByRole("link",{name:"Prepare PDF Report"}).click();
+  await page.locator(".rp-kpi-value").filter({hasText:"₹161"}).waitFor();
+  assert.doesNotMatch(await page.locator("main").innerText(), /€210/);
+
+  const conflicting = header.map(h => h === "Sales Amount" ? "Sales Amount (USD)" : h);
+  await upload([[...conflicting,"Currency"],...rows.map(r=>[...r,"EUR"])]);
+  assert.match(await dashboard(), /currency column and amount headings/);
   assert.doesNotMatch(await page.locator(".bn-metrics").innerText(),/371/);
 
   const monthly = (month,offset) => [[...header,"Order ID"],...rows.slice(offset,offset+2).map((r,i)=>[...r,month+i])];

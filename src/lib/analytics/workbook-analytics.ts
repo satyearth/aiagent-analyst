@@ -762,11 +762,13 @@ async function analyzeWorkbook(
   const channelCol = findColumn(salesFields, /^(channel|sales channel|medium|source)$/);
   const dimensions = [/^(product |item )?category$/, /^(product|item)( name)?$/, /^region$/, /^state$/, /^city$/, /^(customer|client)( name)?$/, /^segment$/, /^country$/, /^store( name)?$/]
     .map(re => findColumn(salesFields,re)).filter((f): f is FieldInterpretation => !!f && f.role !== "Identifier" && !numeric(f.type));
-  const filterFields = [...(channelCol ? [channelCol] : []), ...dimensions];
+  const unitFields = salesFields.filter(f => f.role === "Currency unit" || /^(currency|currency code)$/.test(words(f.name)));
+  const unitField = unitFields[0];
+  const filterFields = [...(channelCol ? [channelCol] : []), ...dimensions, ...unitFields];
   const category = filterFields.find(f => f.name === filters?.dimension) ?? filterFields[0];
   const payStatusCol = findColumn(salesFields, /\b(payment status|status)\b/);
   const custKeyCol = findColumn(salesFields, /^(customer|cust|client) (id|number|code)$/);
-  const currency = recorded ? recorded.currency : priceCol.currency;
+  const declaredCurrency = recorded ? recorded.currency : priceCol.currency;
   if (discount && !discountCol) limitations.push("Discount units are unclear. No discount was deducted from quantity × price.");
   if (dimensions.some(f => /customer|client/i.test(f.name))) limitations.push("Customer names group records by spelling. Different people may share a name.");
   let amountLabel = recorded ? "Recorded sales" : discountCol ? "Net sales" : "Gross sales";
@@ -777,8 +779,7 @@ async function analyzeWorkbook(
   const lineNetExpr = recorded ? num(recorded.name) : derived();
   const joinedSales = recorded ? num(recorded.name,"s.") : derived("s.");
   const calculation = recorded ? `Sum of ${recorded.name}` : `Sum of ${qtyCol.name} × ${priceCol.name}${discountCol ? " less " + discountCol.name : ""}`;
-  const money = (n:number) => formatMoney(n,currency,2);
-  const unitField = salesFields.find(f=>f.role==="Currency unit" || /^(currency|currency code)$/.test(words(f.name)));
+  const code = unitField && `nullif(upper(trim(cast(${identifier(unitField.name)} as varchar))),'')`;
   const checkable = !recorded || (recorded.currency === priceCol.currency && (!discount || discountCol));
   // Offer an append only for like-typed, disjoint monthly order registers.
   let salesSource = table(sales.id);
@@ -858,16 +859,21 @@ async function analyzeWorkbook(
   }
   // 1. Core Sales metrics directly from DuckDB
   const orderKey = order ? `nullif(trim(CAST(${identifier(order.name)} AS VARCHAR)), '')` : "NULL";
-  const stats = (await query(sales, `SELECT count(*), sum(${qExpr}), sum(${lineNetExpr}),
+  const statsRow = (await query(sales, `SELECT count(*), sum(${qExpr}), sum(${lineNetExpr}),
     count(DISTINCT ${orderKey}), count(${orderKey}), count(${lineNetExpr}), count(${qExpr}),
     count(*) FILTER (WHERE abs(${lineNetExpr} - ${derived()}) > 0.005),
-    count(${derived()}), ${unitField ? `count(DISTINCT upper(trim(${identifier(unitField.name)}))),count(nullif(trim(${identifier(unitField.name)}),''))` : "1,count(*)"},
+    count(${derived()}), ${code ? `count(distinct ${code}), count(${code})` : "1,count(*)"},
     avg(${lineNetExpr}),median(${lineNetExpr}),min(${lineNetExpr}),max(${lineNetExpr}),
     quantile_cont(${lineNetExpr}, 0.25), quantile_cont(${lineNetExpr}, 0.75),
     stddev_samp(${lineNetExpr}), var_samp(${lineNetExpr}),
     ${dateCol ? `count(${safeDateSql(identifier(dateCol.name),dateCol.type)})` : "count(*)"},
-    sum(${qExpr} * ${pExpr}), ${discountCol ? `sum(${num(discountCol.name)})` : "0"}
-    FROM ${salesSource}${salesWhere}`)).rows[0].map(Number);
+    sum(${qExpr} * ${pExpr}), ${discountCol ? `sum(${num(discountCol.name)})` : "0"},
+    ${code ? `min(${code})` : "NULL"}
+    FROM ${salesSource}${salesWhere}`)).rows[0];
+  const stats = statsRow.slice(0, -1).map(Number);
+  const rowCurrency = statsRow.at(-1);
+  const currency = declaredCurrency ?? rowCurrency ?? undefined;
+  const money = (n:number) => formatMoney(n,currency,2);
   const [records,unitsSold,netSales,distinctOrders,keyCount,valid,qtyCount,mismatch,comparable,unitCount,knownUnits,average,median,min,max,q1,q3,sd,variance,dated,gross,discountTotal] = stats;
   const reconciled = checkable && valid === records && comparable === records && mismatch === 0;
   if (recorded && discountCol && reconciled) amountLabel = "Net sales";
@@ -879,8 +885,14 @@ async function analyzeWorkbook(
   else kpis.push(metric("Sales records",records,formatNumber(records),"Each row counts once","Count of matching rows"));
   if (qtyCount) kpis.push(metric("Units sold",unitsSold,formatNumber(unitsSold),`${formatNumber(qtyCount)} records with quantity`,`Sum of ${qtyCol.name}`));
   if (salesWhere || filterOptions.combined) definitions.push({term:"Sales scope",meaning:salesLabel+" · "+formatNumber(records)+" records"});
-  if (!valid || unitCount !== 1 || knownUnits !== records) {
-    limitations.push(!records ? "No records match the selected filters." : !valid ? "No valid sale amounts." : "Sales amounts have different or missing currency codes. Analyze one currency at a time.");
+  const conflict = unitFields.length > 1 || (rowCurrency && (
+    !/^[A-Z]{3}$/.test(rowCurrency) || [declaredCurrency, priceCol.currency, discountCol?.currency].some(c => c && c !== rowCurrency)
+  ));
+  if (conflict || !valid || unitCount !== 1 || knownUnits !== records) {
+    limitations.push(!records ? "No records match the selected filters."
+      : !valid ? "No valid sale amounts."
+      : conflict ? "Check the currency column and amount headings. Sales totals are hidden because the units are unclear or disagree."
+      : "Sales amounts have different or missing currency codes. Analyze one currency at a time.");
     return {primary:sales,tables,kpis,charts:[],insights,limitations,definitions,tableClassifications:classifications,appendCandidates,isBusinessModel:true,filterOptions};
   }
   kpis.unshift(metric(amountLabel,netSales,money(netSales),`${formatNumber(valid)} sales records`,calculation));
