@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-19
 
-Current milestone: **Cleaning approval and currency checks**. See the latest dated entry for verification and remaining scope.
+Current milestone: **Comparable grades and shorter executive reports**. See the latest dated entry for verification and remaining scope.
 
 ---
 
@@ -547,3 +547,12 @@ Baseline preserved on local branch `codex/pre-expert-367718e`. The homepage and 
 - All seven UI cases passed on Edge, Brave and Chromium through filtered and unfiltered PDF downloads, regenerated Excel checks, original byte comparisons and restart. Inspected all ten active screens and the approval dialog in light and dark themes at desktop, tablet and phone sizes. The seven default reports stayed at four pages each. Rendering the 28 pages with PDFium at scale 1 produced no pixel differences against the previous pass. Text bounds and page numbering passed.
 - TypeScript, lint, 17 unit tests, 14 production build outputs and npm audit passed with no audit vulnerabilities. Edge and Chromium passed multi-file isolation and restart. Edge passed the Real World and Messy 500 edit, undo and export workflows plus generated sales, security and backup, and 16-sheet integration checks.
 - Limits and next checks: currency checks do not convert or verify exchange rates. Unknown currency markers and multiple code columns need more coverage. Approval previews show a short example per changed table when available. Next, test long multilingual labels and improve the remaining single-chart page spacing without losing report content. No optional model was downloaded or tested.
+
+## 2026-12-19 - Comparable grades and shorter executive reports
+
+- The previous education analysis averaged raw marks even when subjects had different maximum scores. planDomain now computes each valid mark as a share of its own maximum when more than one scale is present. The mean gives each graded result equal weight. Subject and class comparisons use the same units. The raw total is omitted for mixed scales. A single scale retains scores in marks. Missing, negative and above-maximum pass thresholds no longer produce a pass rate for affected graded results.
+- In tests/sales.mjs a new generated workbook uses 50- and 100-mark subjects with one zero and one blank. Chromium returned 52% for the mean and 40% for the pass rate over five graded results. Selecting Mechanics returned 20 marks and 33.3333% passing. A 110-mark threshold for a 100-mark course withheld the pass rate. An Edge check with long subject names showed the full names in the PDF narrative and a 52% mean. At 320 px, Enter opened Excel downloads without horizontal page overflow.
+- ReportView keeps the PDF action and dashboard link together. Excel downloads are under a keyboard-accessible disclosure and Start new analysis follows the report. buildWorkbookReport places a lone final chart alongside the notes. exportReportPdf measures wrapped chart captions before positioning the heading. Both the education and inventory examples fell from four pages to three with their final charts and source notes intact.
+- Recalculated all seven synthetic cases locally with openpyxl and reconciled the separate Messy 500 grouped results and eleven totals, including INR 5,574,086 net sales and INR 1,588,168 operating result. TypeScript, lint, 17 unit tests, 14 production build outputs and the dependency audit passed with zero reported vulnerabilities.
+- All seven cases passed on Edge, Brave and Chromium from upload through PDF, Excel and restart. Edge ran the two pagination cases separately from the other five. Edge and Chromium passed dataset isolation. Edge passed Real World and Messy 500 including edit, undo and original download checks. Generated sales, security, backup and the 16-sheet regression also passed. Inspected ten screens at desktop, tablet and phone sizes in light and dark themes with the Impeccable guidance.
+- PDFium confirmed page numbering and text bounds across 26 pages (previously 28). Reports for cases 1, 2, 3, 4 and 6 were pixel-identical to the last pass at scale 1. Long chart labels may be abbreviated on the axes. The tested narrative retained the full names. Built-in PDF font coverage remains limited. Additional languages and large source tables are priorities for future testing. No optional model download or deployment.
