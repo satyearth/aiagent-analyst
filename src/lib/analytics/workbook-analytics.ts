@@ -1288,15 +1288,15 @@ async function analyzeWorkbook(
       SELECT
         sum(COALESCE(CAST(${sId} AS DOUBLE), 0)) AS total_stock,
         count(*) FILTER (WHERE CAST(${sId} AS DOUBLE) = 0) AS out_of_stock,
-        ${reorderCol ? `count(*) FILTER (WHERE CAST(${sId} AS DOUBLE) < CAST(${identifier(reorderCol.name)} AS DOUBLE))` : "0"} AS below_reorder,
+        ${reorderCol ? `CASE WHEN count(${identifier(reorderCol.name)})=count(*) THEN count(*) FILTER (WHERE CAST(${sId} AS DOUBLE) < CAST(${identifier(reorderCol.name)} AS DOUBLE)) END` : "NULL"} AS below_reorder,
         ${dateKey ? `count(distinct ${dateKey})=1 AND count(${dateKey})=count(*)` : "true"},
-        ${productId ? `count(distinct ${identifier(productId.name)})=count(*)` : "false"},
+        ${productId ? `count(distinct nullif(trim(CAST(${identifier(productId.name)} AS VARCHAR)), ''))=count(*)` : "false"},
         count(${sId})=count(*)
       FROM ${table(inv.id)}
     `);
     const totalStock = Number(invRes.rows[0]?.[0] ?? 0);
     const outOfStock = Number(invRes.rows[0]?.[1] ?? 0);
-    const belowReorder = Number(invRes.rows[0]?.[2] ?? 0);
+    const belowReorder = invRes.rows[0]?.[2] == null ? undefined : Number(invRes.rows[0][2]);
     if (!invRes.rows[0].slice(3).every(v=>v==="true")) {
       limitations.push("Inventory totals require one snapshot date, a unique product key and complete stock quantities.");
     } else {
@@ -1305,6 +1305,12 @@ async function analyzeWorkbook(
       const scope = "Workbook snapshot · independent of sales filters";
       kpis.push({title:"Stock quantity",rawValue:totalStock,value:formatNumber(totalStock),note:scope,sourceTable,sourceVersion},
         {title:"Out-of-stock products",rawValue:outOfStock,value:formatNumber(outOfStock),note:"Zero units · "+scope,sourceTable,sourceVersion});
+      if (belowReorder !== undefined) {
+        kpis.push({title:"Below reorder level", rawValue:belowReorder, value:formatNumber(belowReorder),
+          note:"Stock below the product threshold · "+scope, sourceTable, sourceVersion});
+      } else if (reorderCol) {
+        limitations.push("Some products have no reorder level. Complete the missing thresholds to compare stock with reorder levels.");
+      }
       if (productId) {
         const stock = await query(inv,`SELECT CAST(${identifier(productId.name)} AS VARCHAR),${sId}
           FROM ${table(inv.id)} ORDER BY 2,1 LIMIT 10`);
@@ -1313,7 +1319,7 @@ async function analyzeWorkbook(
           mapping:{kind:"bar",dimension:productId.name,measure:stockCol.name,second:stockCol.name,aggregation:"sum",sort:"dimension"}});
       }
       insights.push(
-      `Inventory snapshot (${inv.rowCount} products): ${totalStock.toLocaleString()} total units on hand · ${outOfStock} out of stock${reorderCol ? ` · ${belowReorder} strictly below reorder level` : ""}.`,
+      `Inventory snapshot (${inv.rowCount} products): ${totalStock.toLocaleString()} total units on hand · ${outOfStock} out of stock${belowReorder !== undefined ? ` · ${belowReorder} strictly below reorder level` : ""}.`,
       );
     }
   }

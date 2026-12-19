@@ -237,17 +237,27 @@ export async function planDomain(tables:Dataset[],filters:DashboardFilters|undef
     const level=catalog&&field(products,/^(reorder level|reorder point|minimum stock)$/,true);
     const where=wh?await scope("Warehouse",wh,source):"";
     const base=`(SELECT *,try_cast(${snapshot} as date) as __snapshot FROM ${source}${where})`;
-    const [count,latest,dates]=await one(`SELECT count(*),max(__snapshot),count(__snapshot) FROM ${base}`);
+    const [count,latest,dates,dateCount]=await one(`SELECT count(*),max(__snapshot),count(__snapshot),count(distinct __snapshot) FROM ${base}`);
     if(!latest || dates!==count)return;
     const current=`(SELECT * FROM ${base} WHERE __snapshot=DATE ${literal(latest)})`;
     const joined=current+" i"+(catalog?` LEFT JOIN ${table(products.id)} p ON ${keySql("i."+key)}=${keySql("p."+field(products,product))}`:"");
-    const [records,unique,units,zero,low,value,complete,grain]=await one(`SELECT count(*),count(distinct i.${key}),sum(i.${qty}),count(*) FILTER(WHERE i.${qty}=0),
+    // Check the same normalized product/location grain on every date before comparing snapshots.
+    const productKey = keySql("i." + key);
+    const locationKey = wh ? keySql("i." + wh) : undefined;
+    const grain = locationKey ? `row(${productKey},${locationKey})` : productKey;
+    const validSnapshot = [
+      `count(i.${qty})=count(*)`,
+      `count(${productKey})=count(*)`,
+      locationKey && `count(${locationKey})=count(*)`,
+      `count(distinct ${grain})=count(*)`,
+    ].filter(Boolean).join(" AND ");
+    const [records,unique,units,zero,low,value,valid]=await one(`SELECT count(*),count(distinct ${productKey}),sum(i.${qty}),count(*) FILTER(WHERE i.${qty}=0),
       ${level?`CASE WHEN count(p.${level})=count(*) THEN count(*) FILTER(WHERE i.${qty}<p.${level}) END`:"NULL"},
       ${price?`CASE WHEN count(p.${price})=count(*) THEN sum(i.${qty}*p.${price}) END`:"NULL"},
-      count(i.${qty}), count(distinct row(i.${key}${wh?",i."+wh:""})) FROM ${joined}`);
+      ${validSnapshot} FROM ${joined}`);
     plan.reportingPeriod="As of "+latest;
-    if(records!==complete || records!==grain){
-      plan.limitations.push("The latest snapshot has missing quantities or repeated product locations. Resolve these before totaling stock.");
+    if(valid!=="true"){
+      plan.limitations.push("The latest snapshot has missing quantities, missing identifiers or repeated product locations. Resolve these before totaling stock.");
       return plan;
     }
     metric("Stock units",units,"Latest snapshot");metric("Products",unique,"Distinct products on "+latest);
@@ -258,8 +268,10 @@ export async function planDomain(tables:Dataset[],filters:DashboardFilters|undef
       if(low!=null)plan.insights.push(`${low} of ${unique} products are below their reorder level. Review the ${zero} zero-stock products first.`);
     }
     metric("Snapshot records",count,"Across all observed dates");
-    const history=await run(`SELECT strftime(__snapshot,'%Y-%m-%d'),sum(${qty}) FROM ${base} GROUP BY 1 ORDER BY 1`);
-    if(history.length>1){
+    const history=await run(`SELECT strftime(__snapshot,'%Y-%m-%d'),sum(i.${qty}) FROM ${base} i GROUP BY 1 HAVING ${validSnapshot} ORDER BY 1`);
+    if (history.length !== Number(dateCount)) {
+      plan.limitations.push("Stock trends are unavailable because earlier snapshots have missing quantities, missing identifiers or repeated product locations. Current stock uses the latest snapshot only.");
+    } else if(history.length>1){
       plot("Inventory","Stock by snapshot","Snapshot date","Units on hand",history,"line");
       const change=Number(units)-Number(history.at(-2)![1]);
       plan.insights.push(`Stock changed by ${fmt(change)} units since ${history.at(-2)![0]}. Only the latest snapshot contributes to current stock.`);

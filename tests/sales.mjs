@@ -70,6 +70,24 @@ export async function verifySales(page, base) {
   assert.equal(await page.getByLabel(/Combine non-overlapping/).count(),0);
   assert.match(await page.locator("main").innerText(),/repeated IDs/);
 
+  // A missing reorder threshold must not count as a product safely above its limit.
+  const stock = [["Product ID","Stock Quantity","Reorder Level"],
+    ["P01",0,5],["P02",6,null],["P03",7,7],["P04",3,4]];
+  await upload(null,[["Sales",[header,...rows]],["Depot",stock]]);
+  await dashboard();
+  const inventory = await page.locator(".db-kpi-cell").allTextContents();
+  assert.ok(inventory.some(label => label.includes("Stock quantity") && label.includes("16")));
+  assert.ok(!inventory.some(label => label.includes("Below reorder level")));
+  assert.match(await page.locator("main").textContent(), /missing thresholds/);
+
+  const history = [["Item ID","Stock Date","Depot Code","Units on Hand"],
+    ["K1","2026-01-31","East",10],["K1","2026-01-31","East",12],
+    ["K1","2026-02-28","East",4],["K1","2026-02-28","West",7]];
+  await upload(null, [["Depot counts",history]]);
+  assert.match(await dashboard(), /Stock units\s+11/);
+  assert.match(await page.locator("main").textContent(), /Stock trends are unavailable/);
+  assert.doesNotMatch(await page.locator("main").textContent(), /Stock changed by/);
+
   // Neither identifier alone is safe. Each store has its own product cost.
   const sales=[["Order ID","Product ID","Store ID","Quantity","Unit Price (INR)","Discount (INR)"],
     ["A","X","W",1,100,0],["B","Y","W",1,100,0],["C","X","E",1,100,0],
