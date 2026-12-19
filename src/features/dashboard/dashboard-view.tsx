@@ -334,7 +334,7 @@ export function DashboardView({ data }: { data: Dataset }) {
   const fOpts = analysis.filterOptions;
   const hasFilters = Boolean(fOpts?.dateMin || fOpts?.categoryColumn || analysis.tables.length>1);
   const summaryChart = visibleCharts.find(c => c.mapping.kind === "bar" && c.result.rows.length > 0);
-  const priority = ["Net sales","Recorded sales","Gross profit","Operating result","Orders","Units sold","Employees","Active employees","Present share","Total payroll","Hours worked","Students","Mean score","Subject pass rate","Graded results"];
+  const priority = ["Net sales","Recorded sales","Gross profit","Operating result","Orders","Units sold","Employees","Active employees","Present share","Total payroll","Hours worked","Students","Mean score","Mean score (%)","Subject pass rate","Graded results"];
   const metrics=[...analysis.kpis].sort((a,b)=>(priority.includes(a.title)?0:1)-(priority.includes(b.title)?0:1));
   const leadTrendIdx = visibleCharts.findIndex(c => c.mapping.kind === "line");
 

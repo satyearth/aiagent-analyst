@@ -201,30 +201,54 @@ export async function planDomain(tables:Dataset[],filters:DashboardFilters|undef
     const from=source+" r"+(linkedCourses?` LEFT JOIN ${table(courses.id)} c ON ${keySql("r."+sid)}=${keySql("c."+field(courses,subject))}`:"");
     const where=await scope("Subject",subjectName,from);
     const score="r."+grade;
-    const valid=max?`CASE WHEN ${score} BETWEEN 0 AND c.${max} THEN ${score} END`:score;
-    const [records,students,subjects,missing,graded,total,mean,passed,failed]=await one(`SELECT count(*),count(distinct r.${pupil}),count(distinct r.${sid}), count(*)-count(${score}), count(${valid}),sum(${valid}),avg(${valid}),
-      ${threshold?`count(*) FILTER(WHERE ${valid}>=c.${threshold}),count(*) FILTER(WHERE ${valid}<c.${threshold})`:"NULL,NULL"} FROM ${from}${where}`);
-    metric("Students",students,"Distinct student IDs");metric("Mean score",mean,"Graded results only");
+    const valid = max ? `CASE WHEN c.${max}>0 AND ${score} BETWEEN 0 AND c.${max} THEN ${score} END` : score;
+    const passMark = threshold
+      ? `CASE WHEN c.${threshold}>=0${max ? " AND c."+threshold+"<=c."+max : ""} THEN c.${threshold} END`
+      : "NULL";
+    const percent = max ? `100.0*(${valid})/nullif(c.${max},0)` : "NULL::DOUBLE";
+    const [records,students,subjects,missing,graded,total,mean,passed,failed,scales,meanPercent]=await one(`
+      SELECT count(*),count(distinct r.${pupil}),count(distinct r.${sid}),count(*)-count(${score}),
+        count(${valid}),sum(${valid}),avg(${valid}),
+        count(*) FILTER(WHERE ${valid}>=${passMark}),count(*) FILTER(WHERE ${valid}<${passMark}),
+        ${max ? "count(distinct c."+max+")" : "0"},avg(${percent}) FROM ${from}${where}`);
+    const mixed = Number(scales)>1;
+    const comparison = mixed ? percent : valid;
+    const meanLabel = mixed ? "Mean score (%)" : "Mean score";
+    const canGrade = threshold && Number(graded)>0 && Number(passed)+Number(failed)===Number(graded);
+    metric("Students",students,"Distinct student IDs");
+    metric(meanLabel,mixed ? meanPercent : mean,mixed ? "Each graded result has equal weight" : "Graded results only",edu,mixed ? "%" : undefined);
     metric("Graded results",graded,"Known scores within range");
-    if(threshold && Number(graded) && Number(passed)+Number(failed)===Number(graded)){
+    if(canGrade){
       metric("Subject pass rate",100*Number(passed)/Number(graded),"Passed results / graded results",edu,"%");
       metric("Passed results",passed,"At or above the subject pass mark");metric("Failed results",failed,"Below the subject pass mark");
-    } else plan.limitations.push("Complete subject pass marks are needed to determine a pass rate.");
+    } else if(Number(graded)) {
+      plan.limitations.push("Check each subject’s pass mark. A missing or out-of-range threshold prevents a reliable pass rate.");
+    } else plan.limitations.push("No scores in this selection can be graded. Check the marks and subject limits.");
     metric("Missing marks",missing,"Excluded from grading");metric("Result records",records,"Subject results");
-    metric("Subjects",subjects,"Distinct subject IDs");metric("Total marks",total,"Graded scores");
-    if(Number(records)>Number(graded)+Number(missing))plan.limitations.push("Scores outside subject bounds or without matching bounds are excluded.");
-    const results=await run(`SELECT ${subjectName},round(avg(${valid}),4),count(*)-count(${score}),count(${valid}) FROM ${from}${where} GROUP BY 1 ORDER BY 2 DESC NULLS LAST`);
-    plot("Performance","Average score by subject","Subject","Mean score",results.map(r=>r.slice(0,2)));
+    metric("Subjects",subjects,"Distinct subject IDs");
+    if (!mixed) metric("Total marks",total,"Graded scores");
+    if(Number(records)>Number(graded)+Number(missing))plan.limitations.push("Scores outside subject bounds or without valid maximum marks are excluded.");
+    const results=await run(`SELECT ${subjectName},round(avg(${comparison}),4),count(*)-count(${score}),count(${valid}) FROM ${from}${where} GROUP BY 1 ORDER BY 2 DESC NULLS LAST`);
+    const ranked = results.filter(row => row[1] != null);
+    plot("Performance","Average score by subject","Subject",meanLabel,ranked.map(r=>r.slice(0,2)));
     plot("Subjects","Graded results by subject","Subject","Graded results",results.map(r=>[r[0],r[3]]));
     const roster=find(student,/^(student name|learner name)$/) ?? find(student,/^(class section|class|section)$/);
     const section=roster&&field(roster,/^(class section|class|section)$/);
     if(roster && section && await linked(edu,roster,pupil)){
-      const groups=await run(`SELECT coalesce(s.${section},'Unmatched'),round(avg(${valid}),4) FROM ${from} LEFT JOIN ${table(roster.id)} s ON ${keySql("r."+pupil)}=${keySql("s."+field(roster,student))}${where} GROUP BY 1 ORDER BY 2 DESC`);
-      plot("Students","Average score by class","Class","Mean score",groups);
+      const groups=await run(`SELECT coalesce(s.${section},'Unmatched'),round(avg(${comparison}),4) FROM ${from} LEFT JOIN ${table(roster.id)} s ON ${keySql("r."+pupil)}=${keySql("s."+field(roster,student))}${where} GROUP BY 1 ORDER BY 2 DESC`);
+      plot("Students","Average score by class","Class",meanLabel,groups.filter(row => row[1] != null));
     }
-    if(results.length>1 && results.at(-1)?.[1]!=null)plan.insights.push(`${results[0][0]} averaged ${results[0][1]} marks compared with ${results.at(-1)![1]} in ${results.at(-1)![0]}. Check assessment difficulty before interpreting the gap.`);
-    plan.insights.push(`${missing} missing scores are excluded. The pass rate describes graded subject results, not individual students.`);
-    plan.definitions.push({term:"Grading",meaning:"Compare each recorded mark with its subject’s pass threshold. Exclude blank results from the mean and pass rate."});
+    if (mixed) {
+      plan.insights.push("Subjects have different maximum marks. Compare the percentage earned on each result before comparing subjects.");
+      plan.definitions.push({term:"Mean score (%)",meaning:"Divide each graded score by its own subject maximum, then average the percentages."});
+    }
+    const best = ranked[0], last = ranked.at(-1);
+    if (best && last && Number(best[1])>Number(last[1])) {
+      const unit = mixed ? "%" : " marks";
+      plan.insights.push(`${best[0]} averaged ${best[1]}${unit} compared with ${last[1]}${unit} in ${last[0]}. Check assessment difficulty before interpreting the gap.`);
+    }
+    if (Number(missing)) plan.insights.push(`${missing} missing ${missing==="1" ? "score is" : "scores are"} excluded. Check for unrecorded results before comparing groups.`);
+    if (canGrade) plan.definitions.push({term:"Grading",meaning:"Compare each recorded mark with its subject’s pass threshold. The pass rate counts graded subject results, not individual students."});
     await evidence(`(SELECT r.* FROM ${from}${where})`);
   }
   else if(inv){

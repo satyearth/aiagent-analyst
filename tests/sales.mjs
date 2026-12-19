@@ -116,6 +116,40 @@ export async function verifySales(page, base) {
   assert.match(await page.locator("main").textContent(), /Stock trends are unavailable/);
   assert.doesNotMatch(await page.locator("main").textContent(), /Stock changed by/);
 
+  // Compare marks only after putting different subject scales on equal terms.
+  const exams = [["Student ID","Subject ID","Obtained Marks"],
+    ["S1","M",40],["S1","L",90],["S2","M",20],["S2","L",50],["S3","M",0],["S3","L",null]];
+  async function gradedReport(passMark) {
+    const courses = [["Subject ID","Subject Name","Maximum Marks","Pass Marks"],
+      ["M","Mechanics",50,25],["L","Literature",100,passMark]];
+    await upload(null,[["Exam results",exams],["Courses",courses]]);
+    await page.goto(base+"/clean");
+    await page.getByRole("button",{name:"Review recommended changes"}).click();
+    await page.getByRole("button",{name:"Approve & Clean"}).click();
+    await page.waitForURL("**/cleaned");
+    await dashboard();
+    return page.locator(".db-kpi-cell").evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>[
+      n.querySelector("span").textContent,n.querySelector("strong").textContent
+    ])));
+  }
+  const mixedScores = await gradedReport(60);
+  assert.equal(mixedScores["Mean score (%)"],"52%");
+  assert.equal(mixedScores["Graded results"],"5");
+  assert.equal(mixedScores["Missing marks"],"1");
+  assert.equal(mixedScores["Subject pass rate"],"40%");
+  assert.equal(mixedScores["Total marks"],undefined);
+  await page.getByRole("link",{name:"Prepare PDF Report"}).click();
+  await page.locator(".rp-kpi-value").filter({hasText:"52%"}).waitFor();
+  assert.match(await page.locator("main").innerText(), /different maximum marks/);
+  await page.getByRole("link",{name:"Back to Dashboard"}).click();
+  await page.getByLabel("Subject",{exact:true}).selectOption("Mechanics");
+  await page.locator(".db-kpi-val").filter({hasText:"33.3333%"}).waitFor();
+  assert.match(await page.locator(".bn-metrics").innerText(), /Mean score\s+20/);
+  const invalidThreshold = await gradedReport(110);
+  assert.equal(invalidThreshold["Mean score (%)"],"52%");
+  assert.equal(invalidThreshold["Subject pass rate"],undefined);
+  assert.match(await page.locator("main").textContent(), /out-of-range threshold/);
+
   // Neither identifier alone is safe. Each store has its own product cost.
   const sales=[["Order ID","Product ID","Store ID","Quantity","Unit Price (INR)","Discount (INR)"],
     ["A","X","W",1,100,0],["B","Y","W",1,100,0],["C","X","E",1,100,0],
