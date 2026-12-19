@@ -9,6 +9,8 @@ import { downloadCleanedWorkbook, downloadOriginalWorkbook } from "@/lib/exports
 import { emptyModel, validateModel } from "@/lib/analytics/modeling";
 import {
   activeProjectTables,
+  orderDashboardCharts,
+  overviewChartLimit,
   computeWorkbookAnalysis,
   verifiedWorkbookFacts,
   proposeWorkbookImprovements,
@@ -208,17 +210,12 @@ export function DashboardView({ data }: { data: Dataset }) {
     }
   }
 
-  const orderedCharts = useMemo(() => {
-    const raw = analysis?.charts ?? [];
-    if (!chartOrder.length) return raw;
-    const rank = new Map(chartOrder.map((t, i) => [t, i]));
-    return [...raw].sort((a, b) => (rank.get(a.title) ?? 999) - (rank.get(b.title) ?? 999));
-  }, [analysis?.charts, chartOrder]);
+  const orderedCharts = orderDashboardCharts(analysis?.charts ?? [], chartOrder);
 
   const availableCharts = orderedCharts.filter(c => !hiddenCharts.includes(c.title));
   const sections = new Map<string,WorkbookChartCard[]>();
   if (availableCharts.length > 3 || availableCharts.some(c=>c.section)) {
-    sections.set("Overview",availableCharts.slice(0,4));
+    sections.set("Overview",availableCharts.slice(0, overviewChartLimit));
     for (const chart of availableCharts) {
       const group = chart.section ?? (/stock|inventory/i.test(chart.title) ? "Inventory"
         : /expense|profit|cost/i.test(chart.title) ? "Finance"
@@ -441,10 +438,10 @@ export function DashboardView({ data }: { data: Dataset }) {
                 {fOpts.categoryColumn}{" "}
                 <select
                   aria-label={fOpts.categoryColumn}
-                  value={filters.categoryValue ?? ""}
+                  value={filters.values?.length ? "" : filters.categoryValue ?? ""}
                   onChange={e => updateFilters({ ...filters, values:undefined, categoryValue: e.target.value || undefined })}
                 >
-                  <option value="">All</option>
+                  {filters.values?.length ? <option value="" disabled>{filters.values.length} selected</option> : <option value="">All</option>}
                   {fOpts.categoryValues.map(val => (
                     <option key={val} value={val}>{val}</option>
                   ))}
@@ -463,7 +460,7 @@ export function DashboardView({ data }: { data: Dataset }) {
                 </div>
               </details>
             ):null}
-            {(filters.categoryValue || filters.values?.length || filters.dateFrom || filters.dateTo) ? <button type="button" className="ws-tool" onClick={()=>{setSearch("");updateFilters({});}}>Reset filters</button> : null}
+            {(filters.categoryValue || filters.values?.length || filters.dateFrom || filters.dateTo) ? <button type="button" className="ws-tool" onClick={()=>{setSearch("");updateFilters({tableId:filters.tableId, combine:filters.combine, dimension:filters.dimension});}}>Reset filters</button> : null}
           </div>
 
           <div className="ss-toolbar-group">

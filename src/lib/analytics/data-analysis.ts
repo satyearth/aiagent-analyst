@@ -650,11 +650,11 @@ export async function analyzeBeginner(data: Dataset, domain?: string) {
   // Check if there's any meaningful signal for charts
   const dates = fields.filter(field => field.role === "Date and time");
   const date = dates.length === 1 ? dates[0] : undefined;
-  if (dates.length > 1) notes.push("Multiple date columns were found. Select which date drives trends inside Advanced Analytics.");
+  if (dates.length > 1) notes.push("This table has several date columns. Check which one represents the event you want to compare before drawing a trend.");
 
   const hasSignal = data.rowCount >= 2 && (Boolean(primarySum) || Boolean(compensationField) || avgMetricFields.length > 0 || validCategories.length > 0 || Boolean(date));
   if (!hasSignal) {
-    notes.push("Not enough structured categories, dates, or numeric measures to generate meaningful charts. Clean or rename columns first, or explore rows in My Data.");
+    notes.push("There is not enough data for a chart. Check the column headings and values in the workbook preview.");
     return { metrics, plots, notes: [...new Set(notes)], definitions, semantic, interpretation, sufficientSignal: false };
   }
 
@@ -676,10 +676,10 @@ export async function analyzeBeginner(data: Dataset, domain?: string) {
         mapping("line", date.name, primarySum?.name, primarySum ? "sum" : "count", "dimension"),
       );
     } else if (Number(missingDates) > 0 && Number(dateCount) >= 2) {
-      notes.push(`${Number(missingDates).toLocaleString()} records are missing dates in ${date.name}; review them in Fix Problems before charting trends.`);
+      notes.push(`${Number(missingDates).toLocaleString()} records are missing dates in ${date.name}; check those rows in the workbook before comparing periods.`);
     }
   } else if (date && !/DATE|TIME/i.test(date.type)) {
-    notes.push(`${date.name} appears to hold text dates. Convert it in Fix Problems to unlock automatic time trends.`);
+    notes.push(`${date.name} appears to hold text dates. Review the dates in Smart Cleaning before comparing periods.`);
   }
 
   // Category charts:

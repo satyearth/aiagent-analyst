@@ -44,7 +44,7 @@ async function renderChartPng(result: Result, kind: string, dpr: number, color?:
   document.body.appendChild(host);
   const chart = ec.init(host, undefined, { renderer: "canvas", devicePixelRatio: dpr });
   try {
-    chart.setOption(buildChartOption(result, kind, paperChart, color, labels), true);
+    chart.setOption(buildChartOption(result, kind, paperChart, color, labels, false, false, false), true);
     return chart.getDataURL({ type: "png", pixelRatio: dpr, backgroundColor: "#ffffff" });
   } finally {
     chart.dispose();
@@ -90,7 +90,7 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
   doc.text(report.headerText?.trim() || report.theme?.brandTitle?.trim() || "CLEANLYTICS · LOCAL REPORT", m.left, y);
   doc.setFont(fontFamily, "normal");
   doc.setTextColor(89, 100, 121);
-  doc.text(`${data.name} · ${new Date().toLocaleDateString()}`, pageW - m.right, y, { align: "right" });
+  doc.text(new Date().toLocaleDateString(), pageW - m.right, y, { align: "right" });
   y += 7;
 
   doc.setFont(fontFamily, "bold");
@@ -121,7 +121,7 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
       doc.addPage();
       y = m.top + 3;
     }
-    if (pages.length > 1) {
+    if (pages.length > 1 && rPage.name.toLowerCase() !== rPage.sections[0]?.title.toLowerCase()) {
       doc.setFont(fontFamily, "bold");
       doc.setFontSize(10);
       doc.setTextColor(...accentRgb);
@@ -255,7 +255,7 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
       } else if (section.result && section.result.rows.length) {
         ensureSpace(88);
         const png = await renderChartPng(section.result, section.kind, dpr, section.color ?? report.theme?.palette?.[0], section.labels);
-        doc.addImage(png, "PNG", m.left, y, width, 85);
+        doc.addImage(png, "PNG", m.left, y, width, 85, undefined, "FAST");
         y += 90;
       }
 

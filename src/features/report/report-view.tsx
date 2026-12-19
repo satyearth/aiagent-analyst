@@ -5,6 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import type { Dataset } from "@/lib/storage/catalog";
 import {
   activeProjectTables,
+  orderDashboardCharts,
+  overviewChartLimit,
   buildWorkbookReport,
   computeWorkbookAnalysis,
   verifiedWorkbookFacts,
@@ -14,7 +16,7 @@ import { checkQuality } from "@/lib/analytics/data-analysis";
 import { download } from "@/lib/exports/download";
 import { exportReportPdf } from "@/lib/exports/pdf";
 import { getReportPages } from "@/lib/exports/report-model";
-import { downloadCleanedWorkbook, downloadOriginalWorkbook } from "@/lib/exports/workbook-download";
+import { canExportWorkbook, downloadCleanedWorkbook, downloadOriginalWorkbook } from "@/lib/exports/workbook-download";
 import { Chart } from "@/components/ui/chart";
 import { PageHeader, PendingState } from "@/components/ui/page-header";
 import { shortDatasetLabel } from "@/components/ui/workbook-tabs";
@@ -30,6 +32,7 @@ export function ReportView({ data }: { data: Dataset }) {
   const { datasets, project } = useDatasets();
   const aiState = useLocalAiState();
 
+  const [includeAllCharts, setIncludeAllCharts] = useState(false);
   const [analysis, setAnalysis] = useState<WorkbookAnalysis>();
   const [unresolvedCount, setUnresolvedCount] = useState<number>();
   const [aiNote, setAiNote] = useState<{ summary: string; modelId?: string }>();
@@ -40,6 +43,7 @@ export function ReportView({ data }: { data: Dataset }) {
   const [actionError, setActionError] = useState("");
 
   const activeTables = useMemo(() => activeProjectTables(data, datasets), [data, datasets]);
+  const config = activeTables[0]?.beginnerDashboard ?? data.beginnerDashboard;
   const tablesSignature = useMemo(
     () => activeTables.map(t => `${t.id}:${t.storageKey ?? ""}:${t.rowCount}:${t.step?.at ?? 0}`).join("|"),
     [activeTables],
@@ -51,13 +55,12 @@ export function ReportView({ data }: { data: Dataset }) {
 
   useEffect(() => {
     let live = true;
-    const savedFilters = (activeTables[0]?.beginnerDashboard ?? data.beginnerDashboard)?.filters;
     void computeWorkbookAnalysis(
       data,
       datasets,
       project?.model?.relationships ?? [],
       undefined,
-      savedFilters,
+      config?.filters,
     ).then(
       res => {
         if (!live) return;
@@ -70,7 +73,7 @@ export function ReportView({ data }: { data: Dataset }) {
     );
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data.id, tablesSignature, relKey, reloadTick]);
+  }, [data.id, tablesSignature, relKey, reloadTick, config?.filters]);
 
   useEffect(() => {
     let live = true;
@@ -114,22 +117,25 @@ export function ReportView({ data }: { data: Dataset }) {
     [analysis?.tables, activeTables],
   );
 
+  const charts = useMemo(() => orderDashboardCharts(analysis?.charts ?? [], config?.chartOrder)
+    .filter(chart => !config?.hiddenCharts?.includes(chart.title)), [analysis, config]);
+
   const report = useMemo(() => {
     if (!analysis) return undefined;
     return buildWorkbookReport(data, analysis, {
+      charts: includeAllCharts ? charts : charts.slice(0, overviewChartLimit),
       aiSummary: aiNote?.summary,
       cleanedSheetsCount,
       unresolvedIssuesCount: unresolvedCount,
     });
-  }, [analysis, data, aiNote?.summary, cleanedSheetsCount, unresolvedCount]);
+  }, [analysis, data, aiNote?.summary, cleanedSheetsCount, unresolvedCount, charts, includeAllCharts]);
 
   if (loadError || !analysis || !report) {
     return (
       <div className="bn-page">
         <PageHeader
-          title="Your analysis is complete"
-          description="Preparing paginated executive PDF summary and metrics…"
-          data={data}
+          title={loadError ? "Report unavailable" : "Preparing your report"}
+          description="Your original workbook stays in this browser."
         />
         <PendingState
           error={loadError}
@@ -140,11 +146,10 @@ export function ReportView({ data }: { data: Dataset }) {
     );
   }
 
+  const singleTableOnly = activeTables.length > 1 && !canExportWorkbook(data, activeTables);
   const bookLabel = (data.workbookName ?? shortDatasetLabel(data)).replace(/\.[^.]+$/, "");
   const pages = getReportPages(report);
-  const totalAnalyzedRows = analysis.tables.reduce((sum, d) => sum + d.rowCount, 0);
   const todayStr = new Date().toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
-  const chartLookup = new Map(analysis.charts.map(c => [c.title, c]));
 
   async function runAction(label: string, fn: () => Promise<string>) {
     if (busy) return;
@@ -165,7 +170,7 @@ export function ReportView({ data }: { data: Dataset }) {
     const blob = await exportReportPdf(data, report, { quality: "high" });
     const filename = `${safeFilePart(bookLabel)}-executive-report.pdf`;
     download(blob, filename);
-    return `Downloaded ${filename} (${pages.length} ${pages.length === 1 ? "section page" : "report sections"}).`;
+    return `Downloaded ${filename}.`;
   }
 
   async function handleDownloadCleaned() {
@@ -182,8 +187,9 @@ export function ReportView({ data }: { data: Dataset }) {
     <div className="bn-page">
       <PageHeader
         title="Your analysis is complete"
-        description={`${data.workbookName ?? shortDatasetLabel(data)} · ${analysis.reportingPeriod ?? `${totalAnalyzedRows.toLocaleString()} analyzed rows`} · Ready to save and share.`}
-        data={data}
+        description={singleTableOnly
+          ? "The PDF uses your dashboard filters. This workbook is large, so Excel exports only " + shortDatasetLabel(data) + " as unfiltered values."
+          : "The PDF uses your dashboard filters. Excel exports unfiltered values. Download the original for formulas and formatting."}
       >
         <button
           type="button"
@@ -199,7 +205,7 @@ export function ReportView({ data }: { data: Dataset }) {
           disabled={Boolean(busy)}
           onClick={() => void runAction("Preparing cleaned Excel…", handleDownloadCleaned)}
         >
-          {cleanedSheetsCount ? "Download cleaned Excel" : "Download unchanged data (Excel)"}
+          {singleTableOnly ? "Download table (Excel)" : cleanedSheetsCount ? "Download cleaned Excel" : "Download unchanged data (Excel)"}
         </button>
         <button
           type="button"
@@ -213,11 +219,19 @@ export function ReportView({ data }: { data: Dataset }) {
         <Link className="ws-tool" href="/sources">Start new analysis</Link>
       </PageHeader>
 
+      {charts.length > overviewChartLimit && (
+        <label className="bn-check">
+          <input type="checkbox" checked={includeAllCharts} disabled={Boolean(busy)}
+            onChange={e => setIncludeAllCharts(e.target.checked)} />
+          Include all {charts.length} charts in the PDF (overview includes {overviewChartLimit})
+        </label>
+      )}
+
       {busy && <p role="status" className="bn-message">{busy}</p>}
       {notice && <p role="status" className="bn-message">{notice}</p>}
       {actionError && <p role="alert" className="bn-message">{actionError}</p>}
 
-      <div className="rp-pages" aria-label="Paginated executive PDF preview">
+      <div className="rp-pages" aria-label="Executive PDF preview">
         {pages.map((pg, pageIdx) => (
           <article key={pg.id} className="rp-sheet">
             <div className="rp-accent-bar" aria-hidden="true" />
@@ -241,10 +255,8 @@ export function ReportView({ data }: { data: Dataset }) {
                   </span>
                 </div>
                 <p className="rp-doc-sub">
-                  {analysis.reportingPeriod
-                    ? `Reporting period: ${analysis.reportingPeriod}`
-                    : `${totalAnalyzedRows.toLocaleString()} verified rows across ${analysis.tables.length} active worksheets`}
-                  {aiNote && ` · Includes Local AI narrative (${aiNote.modelId ?? "browser model"})`}
+                  {analysis.reportingPeriod && `Reporting period: ${analysis.reportingPeriod}`}
+                  {aiNote && ` Includes Local AI narrative (${aiNote.modelId ?? "browser model"})`}
                 </p>
               </div>
             )}
@@ -255,7 +267,6 @@ export function ReportView({ data }: { data: Dataset }) {
 
             <div className="rp-sections">
               {pg.sections.map(sec => {
-                const matchedChart = chartLookup.get(sec.title);
                 if (sec.kind === "narrative") {
                   return (
                     <section key={sec.id} className="rp-section">
@@ -318,7 +329,8 @@ export function ReportView({ data }: { data: Dataset }) {
                       <div className="rp-chart-box">
                         <Chart
                           result={sec.result}
-                          kind={matchedChart?.mapping.kind ?? sec.kind}
+                          kind={sec.kind}
+                          smoothLines={false}
                           labels={false}
                         />
                       </div>
@@ -332,7 +344,7 @@ export function ReportView({ data }: { data: Dataset }) {
 
             <footer className="rp-sheet-foot">
               <span>Cleanlytics · Processed 100% locally in your browser</span>
-              <span>Page {pageIdx + 1} of {pages.length}</span>
+              <span>Section {pageIdx + 1} of {pages.length}</span>
             </footer>
           </article>
         ))}

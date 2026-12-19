@@ -9,6 +9,17 @@ function workbookBaseName(data: Dataset): string {
   return (data.workbookName ?? shortDatasetLabel(data)).replace(/\.[^.]+$/, "");
 }
 
+export function canExportWorkbook(data: Dataset, activeSheets: Dataset[]): boolean {
+  const totalCells = activeSheets.reduce((sum, d) => sum + d.rowCount * d.columns.length, 0);
+
+  return (
+    activeSheets.length > 1
+    && Boolean(data.workbookName)
+    && totalCells <= 200_000
+    && !activeSheets.some(d => d.rowCount > 1_048_575 || d.columns.length > 16_384)
+  );
+}
+
 /**
  * Exports all active worksheets in the current workbook to a multi-sheet `.xlsx`
  * file when within safe browser cell limits, falling back to single-sheet DuckDB
@@ -26,14 +37,7 @@ export async function downloadCleanedWorkbook(
 ): Promise<string> {
   const baseName = workbookBaseName(data);
   const activeSheets = activeProjectTables(data, datasets);
-  const totalCells = activeSheets.reduce((sum, d) => sum + d.rowCount * d.columns.length, 0);
-
-  if (
-    activeSheets.length > 1
-    && data.workbookName
-    && totalCells <= 200_000
-    && !activeSheets.some(d => d.rowCount > 1_048_575 || d.columns.length > 16_384)
-  ) {
+  if (canExportWorkbook(data, activeSheets)) {
     const { multiSheetWorkbookExport } = await import("@/lib/exports/xlsx");
     const sheets = [];
     for (const ds of activeSheets) {

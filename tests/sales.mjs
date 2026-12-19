@@ -50,9 +50,12 @@ export async function verifySales(page, base) {
   if (process.env.REAL_WORKBOOK_SCREENSHOTS) await page.screenshot({path:process.env.REAL_WORKBOOK_SCREENSHOTS+"/chapter7.png",fullPage:true});
   await page.getByLabel("Dashboard filters").getByLabel("Product Category",{exact:true}).selectOption("Books");
   await page.locator(".bn-metric strong").filter({hasText:/^121$/}).waitFor();
+  await monthlySales.locator(".db-actions summary").click();
+  await page.getByRole("button",{name:"Hide Monthly recorded sales",exact:true}).click();
   await page.getByRole("link",{name:"Prepare PDF Report"}).click();
   await page.locator(".rp-sheet").first().waitFor();
   assert.match(await page.locator("main").innerText(),/Recorded sales\s+121/);
+  assert.equal(await page.getByRole("heading",{name:"Monthly recorded sales",exact:true}).count(),0);
   await upload([[...header,"Order ID"],...rows.map((r,i)=>[...r,"A"+Math.floor(i/2)])]);
   assert.match(await dashboard(),/Orders\s+3/);
   await upload([[...header,"Currency"],...rows.map((r,i)=>[...r,i%2?"INR":"EUR"])]);

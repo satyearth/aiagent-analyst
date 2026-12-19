@@ -251,7 +251,7 @@ export async function verifyRealWorkbook(page, base) {
   const values = reportFigures.map(v=>v.replace(/[₹,\s]/g,""));
   for (const expected of expectedFigures) assert.ok(values.includes(expected), "Missing report KPI "+expected);
   assert.match(reportText, /Data overview & scope/i);
-  assert.match(reportText, /Page 1 of /);
+  assert.match(reportText, /Section 1 of /);
   await captureStage(page, "report");
 
   const [pdfDl] = await Promise.all([
@@ -444,7 +444,7 @@ export async function verifyExcelSuite(chromium, launchOpts, base, subset) {
     sales_records:"Sales records",total_units:"Units sold",recorded_sales:"Recorded sales",average_sale_per_record:"Average per record",
     distinct_orders:"Orders",units_sold:"Units sold",gross_sales_INR:"Gross sales",discounts_INR:"Discounts",net_sales_INR:"Net sales",
     COGS_INR:"COGS",gross_profit_INR:"Gross profit",operating_expenses_INR:"Operating expenses",operating_result_INR:"Operating result",
-    inventory_units:"Stock quantity",out_of_stock_products:"Out-of-stock products",
+    inventory_units:"Stock quantity",out_of_stock_products:"Out-of-stock products",below_reorder_level:"Below reorder level",
     employee_count:"Employees",active_employees:"Active employees",attendance_records:"Attendance records",present_records:"Present",
     absent_records:"Absent",leave_records:"Leave",hours_worked:"Hours worked",present_share_pct_all_records:"Present share",
     payroll_records:"Payroll records",total_payroll_INR:"Total payroll",
@@ -561,12 +561,30 @@ export async function verifyExcelSuite(chromium, launchOpts, base, subset) {
       await page.getByRole("link",{name:"Prepare PDF Report"}).click();
       await page.locator(".rp-kpi-card").first().waitFor();
       assert.deepEqual(await figures(".rp-kpi-card"),filtered);
+      const filteredPdf = (await download("Download PDF Report")).toString("latin1");
+      assert.ok(filteredPdf.includes(options[1]), "Missing filter in PDF: " + options[1]);
+      for (const value of Object.values(filtered)) {
+        assert.ok(filteredPdf.includes("(" + value.replace("₹","INR ").replace("−","-") + ")"), "Filtered PDF missing " + value);
+      }
+      if (key.net_sales_INR) {
+        assert.equal(filtered["Below reorder level"], dash["Below reorder level"]);
+        assert.equal(filtered["Operating result"], undefined);
+      }
       await page.goto(base+"/dashboard");await click("Reset dashboard");
       await page.waitForFunction(old=>[...document.querySelectorAll(".db-kpi-cell")].length===Object.keys(old).length && [...document.querySelectorAll(".db-kpi-cell")].every(n=>n.querySelector("strong").textContent===old[n.querySelector("span").textContent]),dash);
       await page.getByRole("link",{name:"Prepare PDF Report"}).click();actions++;
       await page.locator(".rp-kpi-card").first().waitFor();
       assert.deepEqual(await figures(".rp-kpi-card"),dash);
+      const chartCount = await page.locator(".rp-chart-box").count();
+      assert.ok(chartCount <= 4);
+      const expand = page.getByRole("checkbox", {name:/Include all .* charts/});
+      if (await expand.count()) {
+        await expand.check();
+        assert.ok(await page.locator(".rp-chart-box").count() > chartCount);
+        await expand.uncheck();
+      }
       const pdf=await download("Download PDF Report");actions++;
+      assert.ok(pdf.length < 5_000_000, "Overview PDF should stay below 5 MB");
       for(const value of Object.values(dash))assert.ok(pdf.toString("latin1").includes("("+value.replace("₹","INR ").replace("−","-")+")"),"PDF missing "+value);
       if(process.env.REAL_WORKBOOK_SCREENSHOTS){
         const {writeFile}=await import("node:fs/promises");

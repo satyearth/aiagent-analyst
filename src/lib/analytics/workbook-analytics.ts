@@ -513,7 +513,9 @@ export function computeWorkbookAnalysis(active:Dataset, all:Dataset[], relations
   const result = analyzeWorkbook(active,all,relationships,domain,filters).then(analysis => {
     const scope = analysis.tables.find(t=>t.id===filters?.tableId);
     if (scope) analysis.definitions.unshift({term:"Analysis scope", meaning:(scope.workbookTableName ?? scope.sheet ?? scope.name)+" · selected table"});
-    if (analysis.singleTable && filters?.categoryValue) analysis.definitions.push({term:"Active filter",meaning:filters.categoryValue});
+    if (analysis.singleTable && analysis.filterOptions?.categoryColumn && filters?.categoryValue) {
+      analysis.definitions.push({term:"Active filter", meaning:analysis.filterOptions.categoryColumn+" \u00b7 "+filters.categoryValue});
+    }
     return analysis;
   });
   cached = {key,result};
@@ -713,7 +715,7 @@ async function analyzeWorkbook(
         const dSql = safeDateSql(identifier(dField.name), dField.type);
         const aggExpr = c.mapping.aggregation === "sum" ? `ROUND(sum(COALESCE(CAST(${identifier(mea)} AS DOUBLE), 0)), 2)` : `count(*)`;
         const res = await query(primaryTarget, `SELECT strftime(${dSql}, '%Y-%m') AS month, ${aggExpr} AS val FROM ${table(primaryTarget.id)}${where} AND ${dSql} IS NOT NULL GROUP BY 1 ORDER BY 1 ASC`);
-        filteredCharts.push({ ...c, sourceTable: targetLabel, sourceVersion: targetVersion, result: { columns: c.result.columns, rows: res.rows.map(r => [r[0], r[1]]) } });
+        filteredCharts.push({ ...c, note: "Monthly values for matching records", sourceTable: targetLabel, sourceVersion: targetVersion, result: { columns: c.result.columns, rows: res.rows.map(r => [r[0], r[1]]) } });
       } else if (c.mapping.kind === "bar") {
         const aggExpr = c.mapping.aggregation === "sum"
           ? `ROUND(sum(COALESCE(CAST(${identifier(mea)} AS DOUBLE), 0)), 2)`
@@ -848,7 +850,12 @@ async function analyzeWorkbook(
   const salesJoinPreds = makeSalesPredicates("s");
   const salesJoinWhere = salesJoinPreds.length ? ` WHERE ${salesJoinPreds.join(" AND ")}` : "";
 
-  if (category && (filters?.categoryValue || filters?.values?.length)) definitions.push({term:"Active sales filter",meaning:category.name+" · "+(filters.values?.join(", ") || filters.categoryValue)});
+  if (dateCol && (filters?.dateFrom || filters?.dateTo)) {
+    definitions.push({term:"Date filter", meaning:[filters.dateFrom && "From "+filters.dateFrom, filters.dateTo && "Through "+filters.dateTo].filter(Boolean).join(" · ")});
+  }
+  if (category && (filters?.categoryValue || filters?.values?.length) && (!filters.dimension || filters.dimension === category.name)) {
+    definitions.push({term:"Active sales filter",meaning:category.name+" · "+(filters.values?.join(", ") || filters.categoryValue)});
+  }
   // 1. Core Sales metrics directly from DuckDB
   const orderKey = order ? `nullif(trim(CAST(${identifier(order.name)} AS VARCHAR)), '')` : "NULL";
   const stats = (await query(sales, `SELECT count(*), sum(${qExpr}), sum(${lineNetExpr}),
@@ -1363,10 +1370,18 @@ async function analyzeWorkbook(
   };
 }
 
+export function orderDashboardCharts(charts: WorkbookChartCard[], order: string[] = []) {
+  if (!order.length) return charts;
+  const rank = new Map(order.map((title, i) => [title, i]));
+  return [...charts].sort((a, b) => (rank.get(a.title) ?? order.length) - (rank.get(b.title) ?? order.length));
+}
+
+export const overviewChartLimit = 4;
+
 export function buildWorkbookReport(
   data: Dataset,
   analysis: WorkbookAnalysis,
-  opts?: { aiSummary?: string; cleanedSheetsCount?: number; unresolvedIssuesCount?: number },
+  opts?: { charts?: WorkbookChartCard[]; aiSummary?: string; cleanedSheetsCount?: number; unresolvedIssuesCount?: number },
 ): Report {
   const section = (part: Pick<Section, "kind" | "title" | "text"> & { result?: Result }): Section => ({
     ...part,
@@ -1374,13 +1389,12 @@ export function buildWorkbookReport(
     title: part.title.slice(0, 240),
   });
   const bookTitle = data.workbookName?.replace(/\.[^.]+$/, "") ?? data.workbookTableName ?? data.name;
-  const totalAnalyzedRows = analysis.tables.reduce((s, d) => s + d.rowCount, 0);
-  const cleaningNote = opts?.cleanedSheetsCount !== undefined
-    ? `${opts.cleanedSheetsCount} of ${analysis.tables.length} active sheets cleaned${opts.unresolvedIssuesCount ? ` · ${opts.unresolvedIssuesCount} decisions left open` : ""}`
-    : `${analysis.tables.filter(d => Boolean(d.parentId)).length} of ${analysis.tables.length} active sheets cleaned`;
+  const changed = opts?.cleanedSheetsCount ?? analysis.tables.filter(d => Boolean(d.parentId)).length;
+  const cleaningNote = changed + " of " + analysis.tables.length + " tables changed. Original workbook preserved.";
+  const reviewNote = opts?.unresolvedIssuesCount ? " Optional decisions remaining: " + opts.unresolvedIssuesCount + "." : "";
 
   const execSummaryText = [
-    analysis.insights.slice(0,2).join(" ") || analysis.kpis.map(k=>k.title+" — "+k.value).join(" · ") || "No measurable fields were found in this selection.",
+    analysis.insights.slice(0, 2).join(" ") || (!analysis.kpis.length ? "No measurable fields were found in this selection." : ""),
     ...analysis.definitions.filter(d=>d.term.includes("filter") || d.term==="Sales scope" || d.term==="Analysis scope").map(d=>d.term+" · "+d.meaning),
     opts?.aiSummary ? `Local AI summary: ${opts.aiSummary}` : "",
   ].filter(Boolean).join("\n\n");
@@ -1403,16 +1417,7 @@ export function buildWorkbookReport(
     section({
       kind: "narrative",
       title: "Executive summary",
-      text: execSummaryText,
-    }),
-    section({
-      kind: "table",
-      title: "Data overview & scope",
-      text: `Workbook: ${data.workbookName ?? data.name} · ${analysis.reportingPeriod ? `Period: ${analysis.reportingPeriod} · ` : ""}${totalAnalyzedRows.toLocaleString()} analyzed rows · ${cleaningNote}.`,
-      result: {
-        columns: ["Worksheet", "Classification", "Rows × Cols", "State", "Scope note"],
-        rows: overviewRows,
-      },
+      text: [execSummaryText, cleaningNote + reviewNote].filter(Boolean).join("\n\n"),
     }),
     section({
       kind: "table",
@@ -1425,12 +1430,13 @@ export function buildWorkbookReport(
     }),
   ];
 
+  const charts = opts?.charts ?? analysis.charts;
   const chartPages: ReportPage[] = [];
-  for (let i = 0; i < analysis.charts.length; i += 2) {
-    const chunk = analysis.charts.slice(i, i + 2);
+  for (let i = 0; i < charts.length; i += 2) {
+    const chunk = charts.slice(i, i + 2);
     chartPages.push({
       id: crypto.randomUUID(),
-      name: `Analysis & Visuals${analysis.charts.length > 2 ? ` (${Math.floor(i / 2) + 1})` : ""}`,
+      name: `Analysis & Visuals${charts.length > 2 ? ` (${Math.floor(i / 2) + 1})` : ""}`,
       sections: chunk.map(c => section({
         kind: c.mapping.kind,
         title: c.title,
@@ -1443,13 +1449,21 @@ export function buildWorkbookReport(
     });
   }
 
+  const remainingInsights = analysis.insights.slice(2);
   const closingSections: Section[] = [
-    section({
+    ...(remainingInsights.length ? [section({
       kind: "narrative",
-      title: "Findings and next steps",
-      text: analysis.insights.length
-        ? analysis.insights.map(item => `• ${item}`).join("\n")
-        : "A comparison needs more than one group or reporting period with valid measurements.",
+      title: "Further findings and next steps",
+      text: remainingInsights.map(item => "• " + item).join("\n"),
+    })] : []),
+    section({
+      kind: "table",
+      title: "Data overview & scope",
+      text: "Table sizes before dashboard filters. Related tables can describe the same records.",
+      result: {
+        columns: ["Source table", "Classification", "Rows × Cols", "State", "Scope note"],
+        rows: overviewRows,
+      },
     }),
     ...(analysis.definitions.length
       ? [section({
@@ -1482,7 +1496,7 @@ export function buildWorkbookReport(
     ...base,
     title: `${analysis.title ?? bookTitle} · Executive report`.slice(0, 240),
     reportingPeriod: analysis.reportingPeriod,
-    description: `${data.workbookName ?? data.name} · ${analysis.reportingPeriod ?? `${totalAnalyzedRows.toLocaleString()} analyzed rows`}`,
+    description: [data.workbookName ?? data.name, analysis.reportingPeriod].filter(Boolean).join(" · "),
     headerText: "CLEANLYTICS · EXECUTIVE ANALYSIS",
     footerText: "Cleanlytics · Processed 100% locally in your browser",
     theme: {
@@ -1490,10 +1504,7 @@ export function buildWorkbookReport(
       palette: ["#C85A2E", "#2C5E8A", "#4A7C59", "#B45309", "#6D4C7D"],
       font: "sans-serif",
     },
-    assumptions: [
-      ...analysis.limitations,
-      ...analysis.definitions.map(d => `${d.term}: ${d.meaning}`),
-    ].join("\n").slice(0, 3000),
+    freshnessNote: undefined,
   };
 
   return syncTopSections(report, pages, pages[0].id);

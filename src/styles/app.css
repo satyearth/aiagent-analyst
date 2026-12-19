@@ -1913,7 +1913,6 @@ a.app-stage-link:hover {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
-  max-width: 940px;
   min-width: 0;
 }
 .rp-sheet {
