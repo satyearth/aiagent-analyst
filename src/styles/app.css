@@ -1925,6 +1925,16 @@ a.app-stage-link:hover {
 }
 
 /* Executive PDF Report Preview (/report) */
+.rp-options {
+  display: flex;
+  gap: var(--space-2) var(--space-5);
+  flex-wrap: wrap;
+  align-items: baseline;
+  font-size: var(--type-body);
+}
+.rp-excel summary { cursor: pointer; padding-block: 6px; }
+.rp-excel[open] { flex-basis: 100%; }
+.rp-excel p { color: var(--soft); margin-bottom: var(--space-2); }
 .rp-pages {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

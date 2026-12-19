@@ -130,7 +130,7 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
     }
 
     for (const section of rPage.sections) {
-      if (section.result && !["table","kpi"].includes(section.kind)) ensureSpace(116);
+
       if (section.kind === "page_break") {
         doc.addPage();
         y = m.top + 3;
@@ -144,14 +144,28 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
         continue;
       }
 
-      ensureSpace(18);
-      if (section.title.trim()) {
+      // Measure wrapped captions before placing the heading. Keep charts with their evidence.
+      const isTable = ["table", "audit", "pivot"].includes(section.kind);
+      const isChart = section.result?.rows.length && !isTable && section.kind !== "kpi";
+      const titleSize = section.kind === "cover" ? 16 : 12.5;
+      doc.setFont(fontFamily, "bold");
+      doc.setFontSize(titleSize);
+      const heading: string[] = section.title.trim()
+        ? doc.splitTextToSize(printable(resolveReportTokens(section.title, data)), width) : [];
+      const headingHeight = heading.length * (section.kind === "cover" ? 6.5 : 5.5) + 1;
+      doc.setFont(fontFamily, "normal");
+      doc.setFontSize(9.5);
+      const lines: string[] = section.text.trim()
+        ? doc.splitTextToSize(printable(resolveReportTokens(section.text.trim(), data)), width) : [];
+      const captionHeight = lines.length * 4.5 + 2;
+      const required = headingHeight + (isChart ? captionHeight + 88 : isTable ? captionHeight + 16 : Math.min(captionHeight, 12));
+      ensureSpace(Math.min(required, bottom - m.top - 3));
+      if (heading.length) {
         doc.setFont(fontFamily, "bold");
-        doc.setFontSize(section.kind === "cover" ? 16 : 12.5);
+        doc.setFontSize(titleSize);
         doc.setTextColor(23, 32, 56);
-        const heading = doc.splitTextToSize(resolveReportTokens(section.title, data), width) as string[];
         doc.text(heading, m.left, y);
-        y += heading.length * (section.kind === "cover" ? 6.5 : 5.5) + 1;
+        y += headingHeight;
       }
 
       if (section.kind === "toc") {
@@ -172,7 +186,6 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
         doc.setFont(fontFamily, "normal");
         doc.setFontSize(9.5);
         doc.setTextColor(56, 67, 89);
-        const lines = doc.splitTextToSize(printable(resolveReportTokens(section.text.trim(), data)), width) as string[];
         for (const line of lines) {
           ensureSpace(5);
           doc.text(line, m.left, y);
@@ -202,7 +215,7 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
         doc.setTextColor(...accentRgb);
         doc.text(String(section.result.rows[0]?.[0] ?? "—"), m.left + 5, y + 14);
         y += 23;
-      } else if (section.result && (section.kind === "table" || section.kind === "audit" || section.kind === "pivot")) {
+      } else if (section.result && isTable) {
         const cols = section.result.columns.slice(0, 6);
         const colW = width / Math.max(1, cols.length);
         const rows = section.result.rows.slice(0, 100);

@@ -1448,7 +1448,7 @@ export function buildWorkbookReport(
     const chunk = charts.slice(i, i + 2);
     chartPages.push({
       id: crypto.randomUUID(),
-      name: `Analysis & Visuals${charts.length > 2 ? ` (${Math.floor(i / 2) + 1})` : ""}`,
+      name: `Analysis & Visuals${charts.length >= 4 ? ` (${Math.floor(i / 2) + 1})` : ""}`,
       sections: chunk.map(c => section({
         kind: c.mapping.kind,
         title: c.title,
@@ -1497,10 +1497,13 @@ export function buildWorkbookReport(
     }),
   ];
 
+  // Keep a lone final chart with the notes. Long notes still flow onto additional PDF pages.
+  const lastChart = chartPages.at(-1)?.sections.length === 1 ? chartPages.pop() : undefined;
+  if (lastChart) closingSections.unshift(...lastChart.sections);
   const pages: ReportPage[] = [
     { id: crypto.randomUUID(), name: "Executive Summary", sections: page1Sections },
     ...chartPages,
-    { id: crypto.randomUUID(), name: "Findings & Methodology", sections: closingSections },
+    { id: crypto.randomUUID(), name: lastChart ? "Analysis & notes" : "Findings & Methodology", sections: closingSections },
   ];
 
   const base = freshReport(analysis.primary);

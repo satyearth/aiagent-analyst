@@ -187,9 +187,7 @@ export function ReportView({ data }: { data: Dataset }) {
     <div className="bn-page">
       <PageHeader
         title="Your analysis is complete"
-        description={singleTableOnly
-          ? "The PDF uses your dashboard filters. This workbook is large, so Excel exports only " + shortDatasetLabel(data) + " as unfiltered values."
-          : "The PDF uses your dashboard filters. Excel exports unfiltered values. Download the original for formulas and formatting."}
+        description="Your PDF uses the current dashboard filters. Your original workbook stays on this device."
       >
         <button
           type="button"
@@ -199,33 +197,42 @@ export function ReportView({ data }: { data: Dataset }) {
         >
           {busy.startsWith("Generating PDF") ? "Generating PDF…" : "Download PDF Report"}
         </button>
-        <button
-          type="button"
-          className="ws-tool"
-          disabled={Boolean(busy)}
-          onClick={() => void runAction("Preparing cleaned Excel…", handleDownloadCleaned)}
-        >
-          {singleTableOnly ? "Download table (Excel)" : cleanedSheetsCount ? "Download cleaned Excel" : "Download unchanged data (Excel)"}
-        </button>
-        <button
-          type="button"
-          className="ws-tool"
-          disabled={Boolean(busy)}
-          onClick={() => void runAction("Preparing original workbook…", handleDownloadOriginal)}
-        >
-          Download original workbook
-        </button>
         <Link className="ws-tool" href="/dashboard">Back to Dashboard</Link>
-        <Link className="ws-tool" href="/sources">Start new analysis</Link>
       </PageHeader>
 
-      {charts.length > overviewChartLimit && (
-        <label className="bn-check">
-          <input type="checkbox" checked={includeAllCharts} disabled={Boolean(busy)}
-            onChange={e => setIncludeAllCharts(e.target.checked)} />
-          Include all {charts.length} charts in the PDF (overview includes {overviewChartLimit})
-        </label>
-      )}
+      <div className="rp-options">
+        {charts.length > overviewChartLimit && (
+          <label className="bn-check">
+            <input type="checkbox" checked={includeAllCharts} disabled={Boolean(busy)}
+              onChange={e => setIncludeAllCharts(e.target.checked)} />
+            Include all {charts.length} charts instead of the first {overviewChartLimit}
+          </label>
+        )}
+        <details className="rp-excel">
+          <summary>Excel downloads</summary>
+          <p>{singleTableOnly
+            ? "This workbook is large. Only " + shortDatasetLabel(data) + " is available as unfiltered values."
+            : "Excel includes unfiltered values. Choose the original for formulas and formatting."}</p>
+          <div className="bn-actions">
+            <button
+              type="button"
+              className="ws-tool"
+              disabled={Boolean(busy)}
+              onClick={() => void runAction("Preparing cleaned Excel…", handleDownloadCleaned)}
+            >
+              {singleTableOnly ? "Download table (Excel)" : cleanedSheetsCount ? "Download cleaned Excel" : "Download unchanged data (Excel)"}
+            </button>
+            <button
+              type="button"
+              className="ws-tool"
+              disabled={Boolean(busy)}
+              onClick={() => void runAction("Preparing original workbook…", handleDownloadOriginal)}
+            >
+              Download original workbook
+            </button>
+          </div>
+        </details>
+      </div>
 
       {busy && <p role="status" className="bn-message">{busy}</p>}
       {notice && <p role="status" className="bn-message">{notice}</p>}
@@ -349,6 +356,7 @@ export function ReportView({ data }: { data: Dataset }) {
           </article>
         ))}
       </div>
+      <div className="bn-actions"><Link className="ws-tool" href="/sources">Start new analysis</Link></div>
     </div>
   );
 }

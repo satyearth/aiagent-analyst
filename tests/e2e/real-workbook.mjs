@@ -263,6 +263,9 @@ export async function verifyRealWorkbook(page, base) {
   assert.equal(pdfHead, "%PDF");
   if (process.env.REAL_WORKBOOK_SCREENSHOTS) await pdfDl.saveAs(join(process.env.REAL_WORKBOOK_SCREENSHOTS,"answer-key.pdf"));
 
+  const excel = page.getByText("Excel downloads",{exact:true});
+  await excel.focus();
+  await page.keyboard.press("Enter");
   const [excelDl] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Download cleaned Excel", exact: true }).click(),
@@ -401,6 +404,7 @@ export async function verifyMessyWorkbook(page, base) {
   assert.deepEqual(await figures(".rp-kpi-card"),dashboard);
   const pdf=(await download("Download PDF Report")).toString("latin1");
   for (const value of Object.values(dashboard)) assert.ok(pdf.includes("("+value.replace("₹","INR ")+")"),"Missing PDF figure "+value);
+  await page.getByText("Excel downloads",{exact:true}).click();
   assert.ok((await download("Download original workbook")).equals(await readFile(file)));
 
   // An override must show financial consequences, support cancel and remain reversible.
@@ -596,12 +600,18 @@ export async function verifyExcelSuite(chromium, launchOpts, base, subset) {
         await expand.uncheck();
       }
       const pdf=await download("Download PDF Report");actions++;
+      if (key.graded_results || key.latest_snapshot_date) {
+        assert.equal(await page.locator(".rp-sheet").count(), 3);
+        assert.equal(pdf.toString("latin1").match(/\/Type\s*\/Page\b/g)?.length, 3);
+        assert.ok(pdf.toString("latin1").includes("Data quality & limitations"));
+      }
       assert.ok(pdf.length < 5_000_000, "Overview PDF should stay below 5 MB");
       for(const value of Object.values(dash))assert.ok(pdf.toString("latin1").includes("("+value.replace("₹","INR ").replace("−","-")+")"),"PDF missing "+value);
       if(process.env.REAL_WORKBOOK_SCREENSHOTS){
         const {writeFile}=await import("node:fs/promises");
         await writeFile(join(process.env.REAL_WORKBOOK_SCREENSHOTS,id+".pdf"),pdf);
       }
+      await page.getByText("Excel downloads",{exact:true}).click();
       const archive=unzipSync(await download(/Download (cleaned Excel|unchanged data)/));
       if(key.distinct_orders)sizes[0]=key.sales_records;
       const sheets=[];
