@@ -8,7 +8,7 @@ import { type Dataset } from "@/lib/storage/catalog";
 import { review, type Step } from "@/lib/cleaning/cleaning";
 import { ensureTable } from "@/lib/database/engine";
 import { emptyModel, validateModel } from "@/lib/analytics/modeling";
-import { newTransform, runPipeline } from "@/lib/cleaning/pipeline";
+import { newTransform, runPipeline, type CleaningImpact } from "@/lib/cleaning/pipeline";
 import { inspectIssueCellIndices, inspectIssueRows } from "@/lib/cleaning/profiling";
 import { activeProjectTables, proposeWorkbookImprovements, type ConnectionProposal } from "@/lib/analytics/workbook-analytics";
 import { columnLetters, worksheetRow } from "@/lib/parsing/workbook-structure";
@@ -33,6 +33,58 @@ interface SheetScanResult {
 }
 
 const destructive = (step: Step) => ["Drop missing rows","Cap outliers (IQR)","Fill missing (median)","Clear formula errors"].includes(step.op);
+
+interface SheetPreview {
+  scan: SheetScanResult;
+  choices: QualityFixChoice[];
+  steps: Step[];
+  predictedRows: number;
+  impact: CleaningImpact;
+  edits: number;
+  example?: string;
+}
+
+function CleaningReview({ previews, links, risky }: {
+  previews: SheetPreview[];
+  links: ConnectionProposal[];
+  risky: boolean;
+}) {
+  return <div className="sc-review">
+    {risky && <strong className="sc-warning">Warning — these changes may remove valid records or alter totals. Cancel to revise your selection.</strong>}
+    <p>{previews.length ? "Changes will be saved in a copy. Your original stays untouched." : "Only sheet connections will change. Your original stays untouched."}</p>
+    {previews.map(({scan, choices, predictedRows, edits, impact, example}) => {
+      const removed = scan.dataset.rowCount - predictedRows;
+      return <section key={scan.dataset.id}>
+        <h3>{shortDatasetLabel(scan.dataset)}</h3>
+        <div className="sc-counts">{edits.toLocaleString()} cell {edits === 1 ? "edit" : "edits"} · {scan.dataset.rowCount.toLocaleString()} → {predictedRows.toLocaleString()} rows</div>
+        {removed > 0 && <strong>{removed.toLocaleString()} {removed === 1 ? "row" : "rows"} will be removed</strong>}
+        {impact.warning && <p className="sc-warning">{impact.warning}</p>}
+        {impact.rows.length > 0 && <dl>
+          {impact.rows.map(row => <div key={row.name}>
+            <dt>{row.name}</dt>
+            <dd>{row.before} → {row.after}</dd>
+          </div>)}
+        </dl>}
+        {impact.currency && <small>Amounts in {impact.currency}</small>}
+        {example && <p className="sc-example">{example}</p>}
+        <details open={risky || choices.length <= 2}>
+          <summary>{choices.length === 1 ? "1 proposed fix" : choices.length + " proposed fixes"}</summary>
+          <ul>{choices.map(({id, label, step}) => <li key={id}>
+            {step.op === "Title case" ? "Standardize capitalization in " + step.column
+              : step.op === "Trim whitespace" || step.op === "Strip invisible characters" ? label + " in " + step.column : label}
+          </li>)}</ul>
+        </details>
+      </section>;
+    })}
+    {links.length > 0 && <section>
+      <h3>Sheet connections</h3>
+      <ul>{links.map(link => <li key={link.id}>
+        Connect {shortDatasetLabel(link.left)} ↔ {shortDatasetLabel(link.right)} by {link.leftColumns.join(" and ")}
+        {link.unmatchedLeft > 0 && <strong className="sc-warning">{link.unmatchedLeft.toLocaleString()} unmatched {link.unmatchedLeft === 1 ? "row stays" : "rows stay"} in totals</strong>}
+      </li>)}</ul>
+    </section>}
+  </div>;
+}
 
 function IssueItem({
   sheet,
@@ -438,7 +490,7 @@ export function CleaningView({ data }: { data: Dataset }) {
 
     setBusy("Checking selected fixes across workbook…");
     try {
-      const previews: { scan: SheetScanResult; choices: QualityFixChoice[]; steps: Step[]; predictedRows: number; impact: string[]; edits: number; example?: string }[] = [];
+      const previews: SheetPreview[] = [];
       for (const planItem of perSheetPlans) {
         const batch = await runPipeline(planItem.scan.dataset, datasets, recipeFor(planItem.scan.dataset, planItem.steps));
         // Show one real, short example per sheet. Never include full records in the dialog.
@@ -457,18 +509,13 @@ export function CleaningView({ data }: { data: Dataset }) {
       }
 
       const risky = previews.some(p=>p.steps.some(destructive));
-      const summaryParts = previews.map(p => [
-        `${shortDatasetLabel(p.scan.dataset)} · ${p.steps.length} ${p.steps.length===1?"fix":"fixes"} · ${p.edits} cell edits · ${p.scan.dataset.rowCount.toLocaleString()} → ${p.predictedRows.toLocaleString()} rows`,
-        p.choices.map(c=>c.step.op === "Title case" ? "Standardize "+c.step.column : c.label).join(", "),
-        ...(p.example ? [p.example] : []),
-        ...p.impact,
-      ].join("\n"));
-      if (risky) summaryParts.unshift("Warning — advanced changes may discard valid records or invalidate financial totals. Cancel to keep them.");
-      if (linksToAdd.length) summaryParts.push("Connect " + linksToAdd.map(c=>shortDatasetLabel(c.left)+" ↔ "+shortDatasetLabel(c.right)+" ("+c.leftColumns.join(", ")+")").join(", "));
-      summaryParts.push("Your original workbook stays untouched and reversible.");
-
       setBusy("Waiting for confirmation…");
-      const confirmed = await dialog.confirm(summaryParts.join("\n\n"), "Approve & Clean", risky);
+      const confirmed = await dialog.review(
+        "Review changes",
+        <CleaningReview previews={previews} links={linksToAdd} risky={risky} />,
+        "Approve & Clean",
+        risky,
+      );
       if (!confirmed) {
         setBusy("");
         return;

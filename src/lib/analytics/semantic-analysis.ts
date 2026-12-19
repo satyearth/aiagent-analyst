@@ -240,7 +240,7 @@ export function buildSignalsFromSample(
   return out;
 }
 
-const currencyInName = (name: string) => {
+export const currencyInName = (name: string) => {
   const m = name.match(/\b(USD|EUR|GBP|INR|CAD|AUD|JPY)\b/i);
   if (m) return m[1].toUpperCase();
   if (name.includes("$")) return "USD";

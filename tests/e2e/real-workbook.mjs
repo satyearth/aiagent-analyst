@@ -354,7 +354,7 @@ export async function verifyMessyWorkbook(page, base) {
   assert.match(plan,/500 → 492 rows/);
   assert.match(plan,/Sales formula mismatches\s+0 → 0/);
   assert.match(plan,/5,650,707 → 5,574,086/);
-  assert.match(plan,/Connect Sales ↔ Customers.*Sales ↔ Products.*Inventory ↔ Products/);
+  assert.match(plan,/Connect Sales ↔ Customers.*Sales ↔ Products.*Inventory ↔ Products/s);
   await approve();
   assert.match(await page.locator(".wb-cleaned-bar").innerText(),/65 edits · 8 rows removed/);
   const readSales = async()=>{
@@ -501,7 +501,19 @@ export async function verifyExcelSuite(chromium, launchOpts, base, subset) {
       if(process.env.REAL_WORKBOOK_SCREENSHOTS && [2,3].includes(index+1))await captureStage(page,"review-"+id);
       if(await page.getByRole("button",{name:"Review recommended changes"}).count()){
         await click("Review recommended changes");
-        const review=await page.getByRole("dialog").innerText();
+        const approval = page.getByRole("dialog");
+        const review=await approval.innerText();
+        if (key.net_sales_INR) {
+          assert.match(review, /8 rows will be removed/);
+          assert.match(review, /1 unmatched row stays in totals/);
+          assert.match(review, /12,713,690 → 12,543,720/);
+          await captureStage(page, "approval-" + id);
+          await page.keyboard.press("Escape");
+          await approval.waitFor({state:"hidden"});
+          await click("Review recommended changes");
+          await approval.getByText("6 proposed fixes").click();
+          assert.match(await approval.innerText(), /Remove extra copies/);
+        }
         if(key.net_sales_INR)assert.match(review,/68 cell edits · 500 → 492 rows/);
         if(key.hours_worked)assert.match(review,/15 cell edits · 500 → 500 rows/);
         if(key.net_cash_flow_INR)assert.match(review,/30 cell edits · 500 → 500 rows/);

@@ -1,3 +1,4 @@
+import { currencyInName, words } from "@/lib/analytics/semantic-analysis";
 import { z } from "zod";
 import type { Dataset } from "@/lib/storage/catalog";
 import { database, ensureTable, identifier as id, literal, table, inspectWithMeta } from "@/lib/database/engine";
@@ -155,7 +156,13 @@ async function compile(conn:Connection, data:Dataset, source:string, step:Transf
 
 // Compare the actual staged result with the same original projection, including
 // numeric text. Never add unit prices together or display a partial sum as complete.
-async function financialImpact(conn: Connection, root: Dataset, final: Dataset, source: string) {
+export interface CleaningImpact {
+  rows: { name: string; before: string; after: string }[];
+  warning?: string;
+  currency?: string;
+}
+
+async function financialImpact(conn: Connection, root: Dataset, final: Dataset, source: string): Promise<CleaningImpact> {
   const names = root.columns.map(c => c.name).filter(name => final.columns.some(c => c.name === name));
   const matching = (pattern: RegExp) => names.filter(name => pattern.test(name.replaceAll("_", " ")));
   const quantity = matching(/^(quantity|qty|units sold)$/i);
@@ -175,7 +182,28 @@ async function financialImpact(conn: Connection, root: Dataset, final: Dataset, 
       measures.push({name:"Lowest "+name, fields:[name],aggregate:"min"},{name:"Highest "+name, fields:[name],aggregate:"max"});
     }
   }
-  if (!measures.length) return [];
+  if (!measures.length) return { rows: [] };
+  // Never add values from different currencies, even when the proposed fix only changes text.
+  const fields = [...new Set(measures.flatMap(m => m.fields))];
+  const units = new Set(fields.map(currencyInName).filter(Boolean));
+  const codes = root.columns.filter(c => /^currency$|\bcurrency\s*code\b/.test(words(c.name)));
+  const blocked = { rows: [], warning: "Money totals are hidden. Check for mixed, missing or conflicting currencies." };
+  if (codes.length > 1 || units.size > 1) return blocked;
+  if (codes.length) {
+    const code = `nullif(upper(trim(cast(${id(codes[0].name)} as varchar))), '')`;
+    const result = await conn.query(`SELECT CASE WHEN count(${code})=count(*) AND count(distinct ${code})=1
+      THEN min(${code}) END FROM ${table(root.id)}`);
+    const unit = result.getChildAt(0)!.get(0);
+    if (!unit || !/^[A-Z]{3}$/.test(unit)) return blocked;
+    units.add(unit);
+  }
+  const textFields = root.columns.filter(c => fields.includes(c.name) && /VARCHAR|TEXT|STRING/i.test(c.type));
+  if (textFields.length) {
+    const markers = textFields.map(c => `regexp_extract(upper(${id(c.name)}), 'INR|USD|GBP|EUR|CAD|AUD|JPY|[$₹€£]')`);
+    const result = await conn.query(`SELECT DISTINCT marker FROM (SELECT unnest([${markers.join(",")}]) AS marker FROM ${table(root.id)}) WHERE marker <> ''`);
+    for (let i = 0; i < result.numRows; i++) units.add(currencyInName(result.getChildAt(0)!.get(i)));
+  }
+  if (units.size > 1) return blocked;
   const project = (data: Dataset, relation: string) => {
     const terms = measures.map(({fields,aggregate}) => {
       const values = fields.map(name => {
@@ -195,13 +223,14 @@ async function financialImpact(conn: Connection, root: Dataset, final: Dataset, 
   };
   const before = await conn.query(project(root,table(root.id)));
   const after = await conn.query(project(final,source));
-  return measures.map(({name},i) => {
+  const rows = measures.map(({name},i) => {
     const format = (result:typeof before) => {
       const value = result.getChildAt(i)!.get(0);
       return value == null ? "incomplete" : Number(value).toLocaleString("en-US",{maximumFractionDigits: 4});
     };
-    return name + "  " + format(before) + " → " + format(after);
+    return { name, before: format(before), after: format(after) };
   });
+  return { rows, currency: [...units][0] };
 }
 
 export async function runPipeline(root:Dataset, datasets:Dataset[], raw:unknown, materialize=false) {
@@ -234,7 +263,7 @@ export async function runPipeline(root:Dataset, datasets:Dataset[], raw:unknown,
       output={file,dataset};
     }
     const impact = !materialize && steps.every(s=>s.action==="Clean")
-      ? await financialImpact(conn,root,data,source) : [];
+      ? await financialImpact(conn,root,data,source) : { rows: [] };
     return {columns:data.columns.map(c=>c.name),rows,count,notes,changes,output,impact};
   } finally {try { if(materialize)await db.dropFile(path).catch(()=>{}); } finally {await conn.close();} }
 }

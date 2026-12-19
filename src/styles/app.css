@@ -63,6 +63,22 @@ html:has(.ws) { scroll-padding-top: calc(var(--workspace-sticky-offset, 60px) + 
   overflow: auto; padding: 0; border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--surface); color: var(--text); box-shadow: var(--shadow-overlay);
 }
+.ws-confirm[data-review] { width: min(560px, calc(100% - 24px)); }
+.ws-confirm[data-review] form { max-height: calc(100dvh - 36px); grid-template-rows: auto minmax(0, 1fr) auto; }
+.ws-confirm[data-review] .ws-confirm-body { overflow: auto; overscroll-behavior: contain; }
+.ws-confirm[data-review] .ws-confirm-body p { max-height: none; overflow: visible; }
+.sc-review { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; font-size: var(--type-body); line-height: 1.5; }
+.sc-review section { display: grid; gap: 5px; }
+.sc-review section + section { border-top: 1px solid var(--line); padding-top: 14px; }
+.sc-review h3 { font-size: 1rem; font-weight: 650; }
+.sc-review dl { margin: 6px 0 0; }
+.sc-review dl > div { display: flex; flex-wrap: wrap; gap: 0 16px; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.sc-review dt, .sc-review small { color: var(--soft); }
+.sc-review dd, .sc-review .sc-counts { font-variant-numeric: tabular-nums; font-weight: 550; }
+.sc-review ul { list-style: disc; padding-left: 18px; display: grid; gap: 6px; }
+.sc-review summary { cursor: pointer; font-weight: 600; padding-block: 6px; }
+.ws-confirm .sc-review .sc-example { white-space: pre-wrap; margin-top: 6px; }
+.ws-confirm .sc-review .sc-warning { color: var(--danger); display: block; }
 .ws-confirm::backdrop { background: var(--scrim); }
 .ws-confirm form { display: grid; gap: 0; overflow-wrap: anywhere; }
 .ws-confirm-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
