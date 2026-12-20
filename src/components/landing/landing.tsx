@@ -25,24 +25,21 @@ export function Navbar() {
   );
 }
 
-const inputFormats = ["Microsoft Excel (.xlsx)", "Multi-sheet workbooks", "CSV (Coming Soon)", "Google Sheets (Coming Soon)"];
-const outputFormats = ["Cleaned Excel (.xlsx)", "Formula-safe CSV (.csv)", "PDF Report", "Chart PNG"];
-
 export function FormatCompatibilityBand() {
   return (
     <section className="lp-formats" id="formats" aria-label="Supported import and export formats">
       <div className="lp-shell lp-formats-grid">
         <div className="lp-format-group">
-          <h2>Upload formats</h2>
-          <div className="lp-format-tags">
-            {inputFormats.map(item => <span key={item}>{item}</span>)}
-          </div>
+          <h2>Open</h2>
+          <p>Excel (.xlsx), including multiple sheets</p>
         </div>
         <div className="lp-format-group">
-          <h2>Download formats</h2>
-          <div className="lp-format-tags">
-            {outputFormats.map(item => <span key={item}>{item}</span>)}
-          </div>
+          <h2>Download</h2>
+          <p>Excel, formula-safe CSV, PDF reports and PNG charts</p>
+        </div>
+        <div className="lp-format-group">
+          <h2>Coming soon</h2>
+          <p>CSV import, Google Sheets and more</p>
         </div>
       </div>
     </section>
@@ -91,8 +88,8 @@ export function FeatureSection() {
   return (
     <section className="lp-shell lp-section" id="capabilities">
       <div className="lp-section-head">
-        <h2>From raw Excel workbook to verified report</h2>
-        <p>Built for real-world multi-sheet Excel workbooks — without complex menus, formulas, or database setup.</p>
+        <h2>See what’s in your workbook</h2>
+        <p>Review changes before applying them. Your original stays available for download.</p>
       </div>
 
       <div className="lp-cap-lead">
@@ -123,26 +120,11 @@ export function FeatureSection() {
 }
 
 const workflowStages = [
-  {
-    title: "Upload",
-    description: "Drop an Excel (.xlsx) workbook. Multi-sheet tabs, messy headers, lookup tables, and summary rows are detected automatically.",
-    artifact: ".xlsx workbook",
-  },
-  {
-    title: "Preview & Clean",
-    description: "Inspect the original workbook in a full-screen Excel grid with inline issue highlights, before-and-after examples, and confirmed fixes.",
-    artifact: "Cleaned workbook",
-  },
-  {
-    title: "Dashboard",
-    description: "Explore validated KPIs, time trends, category comparisons, and plain-language findings across connected sheets.",
-    artifact: "Interactive charts",
-  },
-  {
-    title: "PDF Report",
-    description: "Review a paginated executive summary complete with KPIs, charts, trends, methodology, and cleaned Excel downloads.",
-    artifact: "PDF & XLSX",
-  },
+  { title: "Upload", description: "Choose an Excel file from your device." },
+  { title: "Preview", description: "Check which sheets and tables were found." },
+  { title: "Clean", description: "Approve suggested fixes or keep the data as it is." },
+  { title: "Dashboard", description: "Compare totals and filter charts by group or date." },
+  { title: "Report", description: "Review the findings and download a PDF." },
 ];
 
 export function Workflow() {
@@ -150,7 +132,7 @@ export function Workflow() {
     <section className="lp-workflow-band lp-section" id="workflow">
       <div className="lp-shell">
         <div className="lp-section-head">
-          <h2>Upload, preview, clean, dashboard, report</h2>
+          <h2>From workbook to report</h2>
           <p>Move forward step by step or step back anytime without losing your progress. Your original workbook always stays intact.</p>
         </div>
         <ol className="lp-journey">
@@ -159,7 +141,6 @@ export function Workflow() {
               <span className="lp-step-marker" aria-hidden="true">{idx + 1}</span>
               <h3>{stage.title}</h3>
               <p>{stage.description}</p>
-              <span className="lp-step-out">{stage.artifact}</span>
             </li>
           ))}
         </ol>

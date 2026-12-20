@@ -8,7 +8,7 @@ export default function PreviewPage() {
   const { active, project } = useDatasets();
   if (!active) {
     return (
-      <div className="bn-page" style={{ padding: "var(--space-5)" }}>
+      <div className="bn-page">
         <PageHeader
           title="Original Workbook"
           description="Inspect worksheets, headers, formulas, and raw values directly in an Excel-style grid."

@@ -34,7 +34,7 @@ export function DashboardPreview() {
       <figcaption className="lp-showcase-bar">
         <span className="lp-showcase-file">
           <Icon name="dashboard" />
-          Retail_Sales_FY26.csv
+          Retail_Sales_FY26.xlsx
         </span>
         <span className="lp-showcase-meta">
           <span>1,248 rows · 6 columns</span>

@@ -17,6 +17,7 @@ import { page } from "@/lib/database/engine";
 import { exportRows } from "@/lib/exports/export";
 import { shortDatasetLabel } from "@/components/ui/workbook-tabs";
 import { useDatasets } from "@/providers/dataset-provider";
+import { LoadingState } from "@/components/ui/state-notice";
 import { Glyph } from "@/components/ui/glyph";
 import { useWorkspaceDialog } from "@/components/ui/dialogs";
 
@@ -38,6 +39,7 @@ export function MyFilesView() {
   const [catalogView, setCatalogView] = useState<{ projects: Project[]; allDatasets: Dataset[] }>();
   const [reloadTick, setReloadTick] = useState(0);
   const [draft, setDraft] = useState<BeginnerUploadDraft>();
+  const [sort, setSort] = useState("recent");
   const [search,setSearch] = useState("");
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
@@ -48,7 +50,7 @@ export function MyFilesView() {
     let live = true;
     void listAllCatalogWorkbooks()
       .then(res => { if (live) setCatalogView({ projects: res.projects, allDatasets: res.allDatasets }); })
-      .catch(() => {});
+      .catch(() => { if (live) setError("Saved workbooks could not be read. Try opening the library again."); });
     if (project?.id) {
       void readBeginnerUpload(project.id)
         .then(d => { if (live) setDraft(d?.files.length ? d : undefined); })
@@ -96,9 +98,16 @@ export function MyFilesView() {
       }
     }
 
-    // Keep user uploads above sample data and most recently opened first
-    return out.sort((a, b) => Number(a.isSample) - Number(b.isSample) || b.project.opened - a.project.opened);
+    return out;
   }, [catalogView, projects, datasets, project]);
+
+  const query = search.trim().toLowerCase();
+  const visible = groups.filter(group => [group.title, group.project.name, ...group.items.map(item => shortDatasetLabel(item.latest))]
+    .some(name => name.toLowerCase().includes(query))).sort((a,b) => {
+    if (sort === "name") return a.project.name.localeCompare(b.project.name, undefined, { numeric: true });
+    if (sort === "rows") return b.totalRows - a.totalRows;
+    return b.project.opened - a.project.opened;
+  });
 
   async function openTarget(targetProjectId: string, datasetId: string, route: "/clean" | "/preview" | "/cleaned" | "/dashboard" | "/report") {
     setBusy("Opening spreadsheet…");
@@ -148,7 +157,7 @@ export function MyFilesView() {
               autoFilter: true,
             });
           }
-          const base = group.title.replace(/\.[^.]+$/, "");
+          const base = group.title.replace(/\.[^.]+$/, "").trim();
           download(multiSheetWorkbookExport(sheets), `${base}-cleaned.xlsx`);
           setNotice(`Downloaded ${base}-cleaned.xlsx.`);
           return;
@@ -156,7 +165,7 @@ export function MyFilesView() {
       }
       const primary = group.items[0].latest;
       const blob = await exportRows(primary, "xlsx", new AbortController().signal, () => {});
-      const base = group.title.replace(/\.[^.]+$/, "");
+      const base = group.title.replace(/\.[^.]+$/, "").trim();
       download(blob, `${base}-cleaned.xlsx`);
       setNotice(`Downloaded ${base}-cleaned.xlsx.`);
     } catch (e) {
@@ -199,7 +208,7 @@ export function MyFilesView() {
   }
 
   async function renameFolder(targetProject: Project) {
-    const next = await prompt("Rename file folder", targetProject.name, { action: "Save name", fieldLabel: "Name" });
+    const next = await prompt("Rename saved work", targetProject.name, { action: "Save name", fieldLabel: "Name in My Files", message: "This changes the saved folder name. Original filenames stay the same." });
     if (!next?.trim()) return;
     setBusy("Renaming…");
     try {
@@ -226,7 +235,9 @@ export function MyFilesView() {
   }
 
   async function deleteFolder(targetProject: Project, title: string) {
-    if (!await confirm(`Delete "${title}" from browser storage?`, "Delete file", true)) return;
+    const count = groups.filter(group => group.project.id === targetProject.id).length;
+    const message = 'Delete "' + targetProject.name + '" and all ' + count + ' saved ' + (count === 1 ? 'workbook' : 'workbooks') + ', including cleaned versions and dashboards, from this browser?';
+    if (!await confirm(message, "Delete file", true)) return;
     setBusy("Deleting…");
     try {
       await manage("delete", targetProject.id);
@@ -240,17 +251,19 @@ export function MyFilesView() {
   }
 
   async function discardDraft() {
-    if (!project) return;
+    if (!project || !await confirm("Discard the unfinished upload? Your saved workbooks will stay in My Files.", "Discard upload", true)) return;
     await writeBeginnerUpload(project.id, undefined);
     setDraft(undefined);
     await refreshAll();
   }
 
-  if (!project || !catalogView) return <p role="status">Loading saved files…</p>;
+  if (!project || !catalogView) return error
+    ? <div className="bn-stack"><p role="alert">{error}</p><button className="ws-tool" onClick={() => { setError(""); setReloadTick(t => t+1); }}>Try again</button></div>
+    : <LoadingState>Loading saved files…</LoadingState>;
 
   return (
-    <div className="bn-page">
-      <header className="ws-page-head">
+    <div className="bn-page files-page">
+      <header className="bn-header">
         <div>
           <h1>My Files</h1>
           <p>Workbooks saved in this browser.</p>
@@ -260,7 +273,7 @@ export function MyFilesView() {
             Restore backup
           </button>
           <input hidden aria-label="Restore backup" ref={backupInput} type="file" accept=".zip,.cleanlytics.zip" onChange={e => void importBackup(e.target.files?.[0])} />
-          <Link className="ws-primary" href="/upload">Upload workbook</Link>
+          {groups.length > 0 && <Link className="ws-primary" href="/upload">Upload workbook</Link>}
         </div>
       </header>
 
@@ -281,11 +294,21 @@ export function MyFilesView() {
       {notice && <p role="status" className="bn-message">{notice}</p>}
       {error && <p role="alert" className="bn-message">{error}</p>}
 
-      {groups.length>0 && <input className="files-search" aria-label="Search workbooks" type="search" placeholder="Search workbooks" value={search} onChange={event=>setSearch(event.target.value)}/>}
-      {groups.length>0 && !groups.some(g=>g.title.toLowerCase().includes(search.trim().toLowerCase())) && <p role="status">No workbooks match your search.</p>}
-      {groups.length > 0 ? (
+      {groups.length > 0 && <div className="files-tools">
+        <input className="files-search" aria-label="Search workbooks" type="search" placeholder="Search workbooks and sheets" value={search} onChange={event=>setSearch(event.target.value)}/>
+        <label>Sort by <select value={sort} onChange={event=>setSort(event.target.value)}>
+          <option value="recent">Last opened</option>
+          <option value="name">Name</option>
+          <option value="rows">Most rows</option>
+        </select></label>
+      </div>}
+      {groups.length > 0 && !visible.length && <div className="bn-line">
+        <p role="status">No workbooks match your search.</p>
+        <button className="ws-tool" onClick={() => setSearch("")}>Clear search</button>
+      </div>}
+      {visible.length > 0 ? (
         <ul className="bn-list">
-          {groups.filter(g=>g.title.toLowerCase().includes(search.trim().toLowerCase())).map(group => {
+          {visible.map(group => {
             const primary = group.items[0].latest;
             const root = group.items[0].root;
             const isActiveGroup = group.project.id === project.id;
@@ -294,11 +317,13 @@ export function MyFilesView() {
                 <div className="bn-line">
                   <div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                      <h2>{group.title}</h2>
+                      <Glyph name="spreadsheet" />
+                      <h2>{group.project.name === group.title.replace(/\.[^.]+$/, "").trim() ? group.title : group.project.name}</h2>
                       {group.isSample && <span className="ws-badge">Sample data</span>}
                       {isActiveGroup && <span className="ws-badge ws-badge-ok">Active</span>}
                     </div>
                     <p className="bn-soft">
+                      {group.project.name !== group.title.replace(/\.[^.]+$/, "").trim() && <span className="files-source">{group.title}</span>}
                       {group.items.length} {group.items.length === 1 ? "sheet" : "sheets"} · {group.totalRows.toLocaleString()} rows · {group.hasCleaned ? "Cleaned" : "Original"} · Last opened {new Date(group.project.opened).toLocaleDateString()}
                     </p>
                   </div>
@@ -309,7 +334,7 @@ export function MyFilesView() {
                       <div className="ws-action-menu-list">
                         <button className="ws-tool" onClick={()=>void openTarget(group.project.id,primary.id,"/clean")}>Clean</button>
                         <button className="ws-tool" onClick={()=>void openTarget(group.project.id,primary.id,"/dashboard")}>Dashboard</button>
-                        <button type="button" className="ws-tool" onClick={() => void downloadCleanedFile(group)}>Download Cleaned Excel</button>
+                        <button type="button" className="ws-tool" onClick={() => void downloadCleanedFile(group)}>{group.hasCleaned ? "Download cleaned Excel" : "Download Excel values"}</button>
                         <button type="button" className="ws-tool" onClick={() => void downloadOriginalFile(root, group.title)}>Download Original</button>
                         <button type="button" className="ws-tool" onClick={() => void renameFolder(group.project)}>Rename</button>
                         <button type="button" className="ws-tool" onClick={() => void duplicateFolder(group.project)}>Duplicate</button>
@@ -327,7 +352,7 @@ export function MyFilesView() {
                         key={itemRoot.id}
                         type="button"
                         className="bn-wb-tab"
-                        onClick={() => void openTarget(group.project.id, latest.id, "/preview")}
+                        onClick={() => void openTarget(group.project.id, latest.id, latest.parentId ? "/cleaned" : "/preview")}
                       >
                         <Glyph name="table" />
                         <span>{shortDatasetLabel(itemRoot)}{latest.parentId ? " (Cleaned)" : ""}</span>
@@ -340,7 +365,7 @@ export function MyFilesView() {
             );
           })}
         </ul>
-      ) : (
+      ) : groups.length ? null : (
         <section className="bn-panel bn-line">
           <div>
             <h2>No files saved yet</h2>

@@ -6,7 +6,7 @@ export function chartFont() {
   const font = typeof document === "undefined" ? "" : getComputedStyle(document.documentElement).getPropertyValue("--font-sans").trim();
   return font ? `${font}, ${fallbackChartFont}` : fallbackChartFont;
 }
-export const chartPalette = ["#5b92dd", "#ff4700", "#47a8a2", "#9179d6", "#dca84f", "#12b76a"];
+export const chartPalette = ["#3469ae","#cb480d","#137e75","#8054ac","#99670a","#447b38"];
 const paletteTokens = ["--chart-2", "--chart-1", "--chart-3", "--chart-4", "--chart-5", "--chart-6"];
 
 export const paperChart = {
@@ -37,8 +37,8 @@ export function workspaceChart(element: HTMLElement): ChartTheme {
   };
 }
 
-const ticks = new Intl.NumberFormat(undefined, { maximumFractionDigits: 9, notation: "standard" });
-const compactTicks = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2, notation: "compact" });
+const ticks = new Intl.NumberFormat("en-US", { maximumFractionDigits: 9, notation: "standard" });
+const compactTicks = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2, notation: "compact" });
 
 export function chartNumber(value: number) {
   if (Math.abs(value) >= 10000) return compactTicks.format(value);
@@ -74,8 +74,8 @@ export function chartLegend(theme: ChartTheme) {
     icon: "circle" as const,
     itemWidth: 8,
     itemHeight: 8,
-    itemGap: 14,
-    textStyle: { color: theme.muted, fontSize: 11, fontFamily: chartFont() },
+    itemGap: 16,
+    textStyle: { color: theme.muted, fontSize: 12, fontFamily: chartFont() },
     pageTextStyle: { color: theme.text },
     pageIconColor: theme.muted,
     pageIconInactiveColor: theme.line,
@@ -85,10 +85,10 @@ export function chartLegend(theme: ChartTheme) {
 
 export function chartAxis(theme: ChartTheme, category = false) {
   return {
-    nameTextStyle: { color: theme.muted, fontSize: 11, fontFamily: chartFont() },
+    nameTextStyle: { color: theme.muted, fontSize: 12, fontFamily: chartFont() },
     axisTick: { show: false },
     axisLine: { show: false },
-    axisLabel: { color: theme.muted, fontSize: 11, fontFamily: chartFont(), hideOverlap: true, margin: 10 },
+    axisLabel: { color: theme.muted, fontSize: 12, fontFamily: chartFont(), hideOverlap: true, margin: 8 },
     splitLine: { show: !category, lineStyle: { color: theme.line, type: "dashed" as const } },
   };
 }

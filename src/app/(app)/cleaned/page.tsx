@@ -8,14 +8,14 @@ export default function CleanedPage() {
   const { active, project } = useDatasets();
   if (!active) {
     return (
-      <div className="bn-page" style={{ padding: "var(--space-5)" }}>
+      <div className="bn-page">
         <PageHeader
           title="Cleaned Workbook"
           description="Compare original and cleaned sheets, edit cells, and download cleaned Excel."
         />
         <EmptyState
           title="No workbook loaded yet"
-          description="Upload and clean an Excel workbook first to review the cleaned version."
+          description="Start with an Excel workbook. You can review changes or keep the original values."
         />
       </div>
     );

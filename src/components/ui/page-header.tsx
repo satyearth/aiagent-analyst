@@ -31,12 +31,15 @@ export function PageHeader({ title, description, data, children }: {
 export function EmptyState({ title, description }: { title: string; description: string }) {
   return (
     <section className="bn-empty bn-panel">
-      <span className="ws-empty-icon"><Glyph name="database" /></span>
+      <span className="ws-empty-icon"><Glyph name="spreadsheet" /></span>
       <div>
         <h2>{title}</h2>
         <p>{description}</p>
       </div>
-      <Link className="ws-primary" href="/sources">Upload Excel workbook</Link>
+      <div className="bn-actions">
+        <Link className="ws-primary" href="/upload">Upload Excel workbook</Link>
+        <Link className="ws-tool" href="/files">Open My Files</Link>
+      </div>
     </section>
   );
 }

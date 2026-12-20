@@ -381,8 +381,11 @@ export function UploadView() {
   if (step === "drop") {
     return (
       <div className="entry-page">
-        <h1>Upload your Excel workbook</h1>
-        {hasDraft && (
+        <header className="entry-heading">
+          <h1>Upload your Excel workbook</h1>
+          <p>Preview the sheets before making any changes.</p>
+        </header>
+        {hasDraft && !busy && (
           <section className="bn-panel bn-line">
             <div>
               <h2>Unfinished upload ready</h2>
@@ -395,7 +398,7 @@ export function UploadView() {
           </section>
         )}
 
-        {!hasDraft && (
+        {!hasDraft && !busy && (
           <section
             className="bn-upload"
             data-dragged={dragged}
@@ -405,8 +408,8 @@ export function UploadView() {
             onDrop={event => { event.preventDefault(); setDragged(false); void runInspection(Array.from(event.dataTransfer.files)); }}
           >
             <div className="bn-upload-icon"><Glyph name="spreadsheet" /></div>
-            <h2>Drop an Excel file here</h2>
-            <p className="bn-soft">Excel workbooks (.xlsx)</p>
+            <h2>{dragged ? "Release to open your workbook" : "Drop an Excel workbook here"}</h2>
+            <p className="bn-soft">Excel (.xlsx) only · File size depends on available memory and browser storage.</p>
             <input
               ref={input}
               className="sr-only"
@@ -417,20 +420,23 @@ export function UploadView() {
               onChange={event => { void runInspection(Array.from(event.target.files ?? [])); event.target.value = ""; }}
             />
             <div className="bn-actions">
-              <button className="ws-primary" disabled={Boolean(busy) || loadingDraft} onClick={() => input.current?.click()}>Choose Excel File</button>
-              <button className="entry-link" aria-label="Try an example workbook" disabled={Boolean(busy)} onClick={() => void handleSample()}>Try an example</button>
+              <button className="ws-primary" disabled={Boolean(busy) || loadingDraft} onClick={() => input.current?.click()}>Choose Excel file</button>
+              <button className="entry-link" aria-label="Try an example workbook" disabled={Boolean(busy)} onClick={() => void handleSample()}>Try an example workbook</button>
             </div>
           </section>
         )}
 
         {busy && (
-          <div className="bn-panel bn-line">
-            <LoadingState>{busy}</LoadingState>
+          <div className="bn-upload upload-progress">
+            <div role="status">
+              <h2>{busy}</h2>
+              <progress aria-label="Processing workbook" />
+            </div>
             <button type="button" className="ws-tool" onClick={cancelInspection}>Cancel</button>
           </div>
         )}
         {error && <p role="alert" className="bn-message">{error}</p>}
-        <p className="entry-meta">Your workbook stays in this browser. <Link href="/sources">All data sources</Link></p>
+        <p className="entry-meta">Your workbook is processed and saved in this browser. <Link href="/sources">All data sources</Link></p>
         {recent.length>0 && !busy && !error && <section className="entry-recent">
           <h2>Recent workbooks</h2>
           {recent.map(item=><div key={item.id}>

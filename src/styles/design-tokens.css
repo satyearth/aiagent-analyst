@@ -1,12 +1,12 @@
 /* Shared by the public site and the workspace. */
 :where(.ws, .site) {
-  --bg: #fafaf9;
+  --bg: #f8f7f4;
   --surface: #ffffff;
   --surface-alt: #f5f4f2;
-  --text: #141414;
+  --text: #191815;
   --text-secondary: #57534e;
   --soft: #675f57;
-  --subtle: #766d64;
+  --subtle: #6d675f;
   --line: #e7e5e1;
   --line-strong: #dbdad7;
   --accent: #3b6fc2;
@@ -15,7 +15,7 @@
   --action-fg: #ffffff;
   --brand: #ff4700;
   --brand-subtle: #fff3ed;
-  --brand-fg: #e63d00;
+  --brand-fg: #b53500;
   --tint: #f5f4f2;
   --tint-blue: #eff6ff;
   --banner: #f5f4f2;
@@ -25,32 +25,32 @@
   --warning-bg: #fffbeb;
   --danger: #b42318;
   --danger-bg: #fef3f2;
-  --chart-1: #ff4700;
-  --chart-2: #5b92dd;
-  --chart-3: #47a8a2;
-  --chart-4: #9179d6;
-  --chart-5: #dca84f;
-  --chart-6: #12b76a;
-  --radius: 16px;
-  --radius-md: 12px;
+  --chart-1: #cb480d;
+  --chart-2: #3469ae;
+  --chart-3: #137e75;
+  --chart-4: #8054ac;
+  --chart-5: #99670a;
+  --chart-6: #447b38;
+  --radius: 12px;
+  --radius-md: 10px;
   --radius-sm: 8px;
   --radius-chip: 7px;
-  --radius-control: 9px;
-  --radius-action: 10px;
-  --radius-feature: 20px;
+  --radius-control: 8px;
+  --radius-action: 8px;
+  --radius-feature: 12px;
   --radius-pill: 999px;
   --type-label: .8125rem;
   --type-body: .875rem;
   --type-caption: .75rem;
   --type-heading: 1.125rem;
-  --type-title: 1.625rem;
+  --type-title: 1.75rem;
   --weight-medium: 500;
   --weight-semibold: 600;
   --weight-bold: 700;
-  --leading-body: 1.55;
+  --leading-body: 1.5;
   --leading-heading: 1.2;
   --tracking-heading: -.03em;
-  --control-regular: 38px;
+  --control-regular: 36px;
   --control-compact: 32px;
   --control-motion: 140ms ease;
   --shadow-feature: 0 12px 32px rgba(20, 20, 20, 0.05);
@@ -62,23 +62,27 @@
   --space-4: 16px;
   --space-5: 24px;
   --space-6: 32px;
+  --page-width: 1200px;
+  --gutter: 24px;
+  --page-size: min(var(--page-width), 100% - 2 * var(--gutter));
   --control-height: 36px;
   --icon-size: 16px;
   --toolbar-height: 60px;
   color-scheme: light;
 }
 
+:where(html[data-initial-dark]) :is(.ws,.site),
 :where(.ws, .site)[data-dark="true"] {
   color-scheme: dark;
-  --bg: #0f0e0c;
-  --surface: #141414;
-  --surface-alt: #1f1f1f;
+  --bg: #121210;
+  --surface: #1c1b19;
+  --surface-alt: #282724;
   --text: #fafaf9;
   --text-secondary: #d6d3cd;
   --soft: #a8a29b;
   --subtle: #a09890;
-  --line: #272523;
-  --line-strong: #3a3837;
+  --line: #383631;
+  --line-strong: #504d48;
   --accent: #7aa7e8;
   --action: #fafaf9;
   --action-hover: #e7e5e1;

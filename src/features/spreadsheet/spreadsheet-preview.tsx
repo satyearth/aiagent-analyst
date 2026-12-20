@@ -102,6 +102,11 @@ export function WorkbookWorkspace({
   const [unresolvedCount, setUnresolvedCount] = useState<number>();
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 5000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   const [error, setError] = useState("");
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(520);
@@ -509,13 +514,13 @@ export function WorkbookWorkspace({
   }
 
   return (
-    <div className="wb-shell">
+    <div className="wb-shell" data-mode={mode}>
       <header className="wb-ribbon">
         <div className="wb-identity">
           <div className="wb-title-row">
             <h1 className="wb-book-name" title={workbookTitle}>{workbookTitle}</h1>
-            <span className="wb-sheet-pill">{sheetTitle}</span>
-            <span className={stateBadgeClass}>
+            <span className="wb-sheet-pill" title={sheetTitle}>{sheetTitle}</span>
+            <span className={stateBadgeClass} title={isReadOnlyOriginal ? "Read-only view" : "Edits save a new version"}>
               {stateLabel}
             </span>
           </div>
@@ -523,8 +528,8 @@ export function WorkbookWorkspace({
             {totalCount.toLocaleString()} {totalCount === 1 ? "row" : "rows"} × {shownDataset.columns.length} columns
             {shownDataset.workbookRange ? ` · ${shownDataset.workbookRange}` : ""}
             {shownDataset.workbookFormulaCount ? ` · ${shownDataset.workbookFormulaCount} formulas preserved` : ""}
-            {correctedCellCount > 0 && ` · ${correctedCellCount.toLocaleString()} edits`}
-            {removedRowCount > 0 && ` · ${removedRowCount === 1 ? "1 row removed" : `${removedRowCount.toLocaleString()} rows removed`}`}
+            {mode !== "original" && correctedCellCount > 0 && ` · ${correctedCellCount.toLocaleString()} edits`}
+            {mode !== "original" && removedRowCount > 0 && ` · ${removedRowCount === 1 ? "1 row removed" : `${removedRowCount.toLocaleString()} rows removed`}`}
           </p>
         </div>
 
@@ -551,15 +556,16 @@ export function WorkbookWorkspace({
           )}
           {mode === "cleaned" && (
             <>
-              <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void handleExport("xlsx")}>
-                {cleanedSheets.length ? "Download cleaned Excel" : "Download unchanged data (Excel)"}
+              <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void handleExport("xlsx")} aria-label={cleanedSheets.length ? "Download cleaned Excel" : "Download unchanged data (Excel)"}>
+                <span className="wide-label">{cleanedSheets.length ? "Download cleaned Excel" : "Download unchanged data (Excel)"}</span>
+                <span className="narrow-label">Excel</span>
               </button>
-              <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void handleDownloadOriginalWorkbook()}>
-                Download original
+              <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void handleDownloadOriginalWorkbook()} aria-label="Download original">
+                <span className="wide-label">Download original</span><span className="narrow-label">Original</span>
               </button>
             </>
           )}
-          {mode === "original" && (
+          {mode !== "cleaned" && (
             <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void handleDownloadOriginalWorkbook()}>
               Download original
             </button>
@@ -608,12 +614,12 @@ export function WorkbookWorkspace({
         </section>
       )}
 
-      <div className="wb-toolbar">
+      <div className="wb-toolbar" role="group" aria-label="Worksheet tools">
         <div className="ss-toolbar-group">
           <input
             type="search"
             aria-label="Search cells"
-            placeholder="Search rows…"
+            placeholder="Search…"
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
@@ -680,7 +686,7 @@ export function WorkbookWorkspace({
               )}
             </>
           )}
-          <button type="button" className="ws-tool" onClick={() => void copySelection()}>Copy</button>
+          <button type="button" className="ws-tool" title="Copy selected cells (Ctrl+C)" disabled={!rows.length || loading} onClick={() => void copySelection()}>Copy</button>
           {!isReadOnlyOriginal && (
             <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void pasteToSelectedCell()}>Paste</button>
           )}
@@ -689,9 +695,9 @@ export function WorkbookWorkspace({
 
       <div className="wb-formula-bar">
         <span className="ss-cell-ref" title="Selected cell or range">{cellRefLabel}</span>
-        <span className="wb-formula-col">{activeCol?.name ?? ""}</span>
+        <span className="wb-formula-col" title={activeCol?.name}>{activeCol?.name ?? ""}</span>
         {activeFormula && (
-          <span className="wb-formula-fx" title="Original Excel formula expression (read-only)">
+          <span className="wb-formula-fx" title={activeFormula}>
             fx {activeFormula}
           </span>
         )}
@@ -724,7 +730,7 @@ export function WorkbookWorkspace({
             {cleanedSheets.length > 0
               ? `Cleaned: ${cleanedSheets.map(shortDatasetLabel).join(", ")}`
               : "Workbook unchanged"}
-            {unchangedSheets.length > 0 && ` · Unchanged: ${unchangedSheets.map(shortDatasetLabel).join(", ")}`}
+            {cleanedSheets.length>0 && unchangedSheets.length > 0 && ` · Unchanged: ${unchangedSheets.map(shortDatasetLabel).join(", ")}`}
           </span>
           <span>
             {correctedCellCount > 0 ? `${correctedCellCount.toLocaleString()} edits` : "No edits on this sheet"}
@@ -743,7 +749,9 @@ export function WorkbookWorkspace({
       {(busy || notice || error) && (
         <div className="wb-alerts">
           {busy && <p role="status" className="bn-message">{busy}</p>}
-          {notice && <p role="status" className="bn-message">{notice}</p>}
+          {notice && <div className="bn-message" role="status">{notice}
+            <button type="button" className="ws-tool ws-ghost" onClick={() => setNotice("")}>Dismiss</button>
+          </div>}
           {error && <p role="alert" className="bn-message">{error}</p>}
         </div>
       )}
@@ -756,12 +764,12 @@ export function WorkbookWorkspace({
               className="wb-grid-scroll"
               onScroll={e => setScrollTop(e.currentTarget.scrollTop)}
             >
-              <table className="ss-table">
+              <table className="ss-table" aria-label={sheetTitle} aria-busy={loading}>
                 <thead>
                   <tr className="ss-letters">
                     <th className="ss-corner" scope="col">#</th>
                     {shownDataset.columns.map((col, idx) => (
-                      <th key={`letter:${col.name}`} scope="col" style={{ width: colWidths[col.name] ?? 150, minWidth: 84 }}>
+                      <th data-active={selectedCell.c === idx} key={`letter:${col.name}`} scope="col" style={{ width: colWidths[col.name] ?? 150, minWidth: 84 }}>
                         {columnLetters(idx + firstColumn)}
                       </th>
                     ))}
@@ -775,7 +783,7 @@ export function WorkbookWorkspace({
                         <th
                           key={col.name}
                           scope="col"
-
+                          aria-sort={sort ? sort.desc ? "descending" : "ascending" : undefined}
                           style={{ width: colWidths[col.name] ?? 150, minWidth: 84 }}
                         >
                           <div className="ss-th-inner">
@@ -824,7 +832,7 @@ export function WorkbookWorkspace({
                     const rowNum = excelRow(rIdx);
                     return (
                       <tr key={rowNum}>
-                        <th scope="row" className="ss-rownum">{rowNum}</th>
+                        <th scope="row" className="ss-rownum" data-active={selectedCell.r === rIdx}>{rowNum}</th>
                         {shownDataset.columns.map((col, cIdx) => {
                           const raw = row[cIdx] ?? null;
                           const isPrimarySel = selectedCell.r === rIdx && selectedCell.c === cIdx;
@@ -887,7 +895,7 @@ export function WorkbookWorkspace({
                               ) : (
                                 <span
                                   className="ss-cell-text"
-                                  title={cellIssue?.message ?? raw ?? "Missing value"}
+                                  title={isChanged ? `Original: ${origVal ?? "(blank)"} → ${raw ?? "(blank)"}` : cellIssue?.message ?? raw ?? "Missing value"}
                                 >
                                   {isMissing ? "—" : formatExcelDisplay(raw, col.type, col.name)}
                                 </span>
@@ -917,8 +925,10 @@ export function WorkbookWorkspace({
             <footer className="ss-grid-foot">
               <span>
                 Showing {rows.length ? (offset + 1).toLocaleString() : 0}–{(offset + rows.length).toLocaleString()} of {totalCount.toLocaleString()} rows
-                {mode === "cleaned" && hasCleanedVersion && highlightDiff && !viewOriginal ? " · Green highlight = updated value" : ""}
-                {mode === "clean" && cellHighlights?.size ? " · Amber tint = flagged issue" : ""}
+                {mode === "cleaned" && hasCleanedVersion && highlightDiff && !viewOriginal
+                  ? search || sorting.length || advFilter ? " · Clear search, filters and sorting to compare" : " · Green highlight = updated value"
+                  : ""}
+                {mode === "clean" && cellHighlights?.size ? " · Highlighted cells need review" : ""}
               </span>
               {totalWindows > 1 && (
                 <div className="ss-toolbar-group">

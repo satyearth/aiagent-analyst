@@ -342,7 +342,7 @@ export async function inspectUploads(
         blankColumns: 0,
         duplicateHeaders: 0,
         error: ext === "csv"
-          ? "CSV upload is coming soon in Choose Data Source. Upload a Microsoft Excel (.xlsx) workbook here."
+          ? "CSV upload is coming soon. Save your file as a Microsoft Excel (.xlsx) workbook and try again."
           : `Unsupported file format (.${ext || "unknown"}). Please upload a Microsoft Excel (.xlsx) workbook.`,
         defaultSelected: false,
       });

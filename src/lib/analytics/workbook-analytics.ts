@@ -1386,9 +1386,9 @@ export const overviewChartLimit = 4;
 export function buildWorkbookReport(
   data: Dataset,
   analysis: WorkbookAnalysis,
-  opts?: { charts?: WorkbookChartCard[]; aiSummary?: string; cleanedSheetsCount?: number; unresolvedIssuesCount?: number; qualityNote?: string },
+  opts?: { chartStyles?: Record<string, {kind:string; color:string}>; charts?: WorkbookChartCard[]; aiSummary?: string; cleanedSheetsCount?: number; unresolvedIssuesCount?: number; qualityNote?: string },
 ): Report {
-  const section = (part: Pick<Section, "kind" | "title" | "text"> & { result?: Result }): Section => ({
+  const section = (part: Pick<Section, "kind" | "title" | "text"> & { result?: Result; color?: string }): Section => ({
     ...part,
     id: crypto.randomUUID(),
     title: part.title.slice(0, 240),
@@ -1438,13 +1438,18 @@ export function buildWorkbookReport(
 
   const charts = opts?.charts ?? analysis.charts;
   const chartPages: ReportPage[] = [];
-  for (let i = 0; i < charts.length; i += 2) {
-    const chunk = charts.slice(i, i + 2);
-    chartPages.push({
+  // An even set can start with a chart alongside a short executive summary.
+  // Keep the final comparison with the source notes instead of a page on its own.
+  const leadChart = charts.length >= 4 && charts.length % 2 === 0
+    && analysis.kpis.length <= 9 && execSummaryText.length < 420;
+  for (let i = 0; i < charts.length;) {
+    const chunk = charts.slice(i, i + (leadChart && i === 0 ? 1 : 2));
+    const chartPage: ReportPage = {
       id: crypto.randomUUID(),
       name: `Analysis & Visuals${charts.length >= 4 ? ` (${Math.floor(i / 2) + 1})` : ""}`,
       sections: chunk.map(c => section({
-        kind: c.mapping.kind,
+        kind: opts?.chartStyles?.[c.title]?.kind || c.mapping.kind,
+        color: opts?.chartStyles?.[c.title]?.color || undefined,
         title: c.title,
         text: [
           c.sourceTable ? `${c.sourceTable} (${c.sourceVersion ?? "Original"}) · ${c.note}` : c.note,
@@ -1452,7 +1457,10 @@ export function buildWorkbookReport(
         ].filter(Boolean).join(" — "),
         result: c.result,
       })),
-    });
+    };
+    if (leadChart && i === 0) page1Sections.push(...chartPage.sections);
+    else chartPages.push(chartPage);
+    i += chunk.length;
   }
 
   const remainingInsights = [...new Set(analysis.insights)].slice(2)

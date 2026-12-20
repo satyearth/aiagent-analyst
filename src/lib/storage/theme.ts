@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 const themeKey = "cleanlytics.workspace.theme";
 export type ThemeChoice = "light" | "dark" | "system";
@@ -50,7 +50,11 @@ export function saveTheme(theme: ThemeChoice) {
 }
 
 export function useWorkspaceTheme() {
-  return useSyncExternalStore(subscribeTheme, readTheme, () => "light") === "dark";
+  const dark = useSyncExternalStore(subscribeTheme, readTheme, () => "light") === "dark";
+  useEffect(() => {
+    if (dark || readTheme() === "light") delete document.documentElement.dataset.initialDark;
+  }, [dark]);
+  return dark;
 }
 
 export function useThemeChoice(): ThemeChoice {

@@ -45,7 +45,7 @@ export function LocalIntelligenceControl({
                 ? "Active locally in this browser. Outputs are schema-validated; numbers always come from DuckDB."
                 : ai.status === "downloading"
                   ? ai.progressText || "Downloading local model into browser cache…"
-                  : "Optional local helper. Deterministic semantic analysis is active without any download."}
+                  : "All charts and calculations work without this download."}
             </p>
           </div>
         </div>

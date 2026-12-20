@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, type ReactNode } from "react";
 import { Brand } from "@/components/ui/brand";
 import { Glyph } from "@/components/ui/glyph";
 import { useDatasets } from "@/providers/dataset-provider";
@@ -39,7 +39,7 @@ function StageBar({ pathname, hasData }: { pathname: string; hasData: boolean })
         <ol className="app-stages">
           {WORKFLOW_STAGES.map((stage, idx) => {
             const isCurrent = idx === activeIdx;
-            const isPast = idx < activeIdx;
+            const isPast = hasData && idx < activeIdx;
             const unlocked = stage.id === "upload" || hasData || isCurrent;
             const stateClass = isCurrent
               ? "app-stage app-stage-current"
@@ -51,18 +51,13 @@ function StageBar({ pathname, hasData }: { pathname: string; hasData: boolean })
 
             return (
               <li key={stage.id} className={stateClass} aria-current={isCurrent ? "step" : undefined}>
-                {idx > 0 && (
-                  <span className="app-stage-sep" aria-hidden="true">
-                    <Glyph name="chevron" />
-                  </span>
-                )}
                 {unlocked ? (
                   <Link href={stage.href} className="app-stage-link">
-                    <span className="app-stage-num">{isPast ? <Glyph name="check" /> : idx + 1}</span>
-                    <span>{stage.label}</span>
+                    <span className="app-stage-num" aria-hidden="true">{isPast ? <Glyph name="check" /> : idx + 1}</span>
+                    <span>{stage.label}</span>{isPast && <span className="sr-only"> completed</span>}
                   </Link>
                 ) : (
-                  <span className="app-stage-link app-stage-disabled" aria-disabled="true">
+                  <span className="app-stage-link app-stage-disabled" aria-disabled="true" title="Open a workbook to use this step">
                     <span className="app-stage-num">{idx + 1}</span>
                     <span>{stage.label}</span>
                   </span>
@@ -78,6 +73,10 @@ function StageBar({ pathname, hasData }: { pathname: string; hasData: boolean })
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  useLayoutEffect(() => {
+    // Start each stage at its heading. Worksheet scrolling is owned by the grid.
+    if (!window.location.hash) window.scrollTo({ top: 0, behavior: "instant" });
+  }, [pathname]);
   useEffect(()=>{
     const menu="details:is(.db-actions,.ws-action-menu,.db-filter-menu)";
     function outside(event:Event){
@@ -90,28 +89,43 @@ export function AppShell({ children }: { children: ReactNode }) {
       if(!el?.open)return;
       const summary=el.querySelector("summary");
       if(event.key==="Escape"){el.open=false;summary?.focus();return;}
-      if(!["ArrowDown","ArrowUp"].includes(event.key))return;
-      const buttons=Array.from(el.querySelectorAll<HTMLButtonElement>("button:enabled"));
+      if(!["ArrowDown","ArrowUp"].includes(event.key) || event.target instanceof HTMLInputElement && event.target.type !== "checkbox")return;
+      const buttons=Array.from(el.querySelectorAll<HTMLElement>("button:enabled, a[href], input[type=checkbox]:enabled"));
       if(!buttons.length)return;
       event.preventDefault();
       const i=buttons.indexOf(event.target as HTMLButtonElement);
       buttons[i<0 ? event.key==="ArrowDown"?0:buttons.length-1 : (i+buttons.length+(event.key==="ArrowDown"?1:-1))%buttons.length]?.focus();
     }
-    function place(event:Event){
-      const el=event.target;
+    function place(el: EventTarget | null){
       if(!(el instanceof HTMLDetailsElement) || !el.matches(menu) || !el.open)return;
       const popup=el.querySelector("div");
-      if(!popup || getComputedStyle(popup).position!=="absolute")return;
-      popup.style.translate="";
-      const r=popup.getBoundingClientRect();
-      popup.style.translate=`${Math.max(8-r.left,Math.min(0,innerWidth-8-r.right))}px ${Math.min(0,innerHeight-r.bottom-8)}px`;
+      if(!popup)return;
+      popup.style.translate = "";
+      popup.style.maxHeight = "";
+      if (getComputedStyle(popup).position !== "absolute") return;
+      const anchor = el.querySelector("summary")?.getBoundingClientRect();
+      if (!anchor) return;
+      const header = document.querySelector(".app-header")?.getBoundingClientRect().bottom ?? 0;
+      const above = anchor.top - header - 12;
+      const below = innerHeight - anchor.bottom - 12;
+      const flip = popup.offsetHeight > below && above > below;
+      const room = flip ? above : below;
+      if (room > 0 && room < popup.offsetHeight) popup.style.maxHeight = room + "px";
+      const r = popup.getBoundingClientRect();
+      const x = Math.max(8 - r.left, Math.min(0, document.documentElement.clientWidth - 8 - r.right));
+      const y = flip ? anchor.top - r.bottom - 4 : anchor.bottom - r.top + 4;
+      popup.style.translate = x + "px " + y + "px";
     }
-    document.addEventListener("toggle",place,true);
+    const toggle = (event: Event) => place(event.target);
+    const resize = () => document.querySelectorAll(menu+"[open]").forEach(place);
+    window.addEventListener("resize", resize);
+    document.addEventListener("toggle",toggle,true);
     document.addEventListener("pointerdown",outside);
     document.addEventListener("focusin",outside);
     document.addEventListener("keydown",keys);
     return ()=>{
-      document.removeEventListener("toggle",place,true);
+      window.removeEventListener("resize",resize);
+      document.removeEventListener("toggle",toggle,true);
       document.removeEventListener("pointerdown",outside);
       document.removeEventListener("focusin",outside);
       document.removeEventListener("keydown",keys);

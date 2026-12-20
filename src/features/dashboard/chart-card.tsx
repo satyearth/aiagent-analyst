@@ -44,9 +44,9 @@ export function DashboardChartCard({
     && chart.result.rows.every(row => row[1] != null && Number(row[1]) >= 0)
     && chart.result.rows.some(row => Number(row[1]) > 0);
   const available = chart.mapping.kind === "line"
-    ? [["line", "Line"], ["area", "Area"], ["bar", "Columns"]]
+    ? [["line", "Line"], ["area", "Area"], ["bar", "Bars"]]
     : chart.mapping.kind === "bar"
-      ? [["bar", "Columns"], ...(showsShare ? [["donut", "Contribution"]] : [])]
+      ? [["bar", "Bars"], ...(showsShare ? [["donut", "Contribution"]] : [])]
       : [[chart.mapping.kind, "Distribution"]];
 
   const kind = available.some(([value]) => value === requested) ? requested : chart.mapping.kind;
@@ -57,12 +57,14 @@ export function DashboardChartCard({
           <h2>{chart.title}</h2>
           {chart.note && chart.note !== chart.title && <p className="bn-soft">{chart.note}</p>}
         </div>
-        <details className="db-actions"><summary className="ws-tool" aria-label={chart.title+" actions"}>Actions</summary><div>
+        <details className="db-actions"><summary className="ws-tool" aria-label={chart.title+" actions"}>Actions</summary>
+          <div>
+          <button type="button" className="ws-tool" disabled={busy} onClick={onDownloadPng}>Download PNG</button>
           {canMoveLeft && (
-            <button type="button" className="ws-tool" aria-label={`Move ${chart.title} earlier`} onClick={() => onMove(-1)}>←</button>
+            <button type="button" className="ws-tool" aria-label={`Move ${chart.title} earlier`} onClick={() => onMove(-1)}>Move earlier</button>
           )}
           {canMoveRight && (
-            <button type="button" className="ws-tool" aria-label={`Move ${chart.title} later`} onClick={() => onMove(1)}>→</button>
+            <button type="button" className="ws-tool" aria-label={`Move ${chart.title} later`} onClick={() => onMove(1)}>Move later</button>
           )}
           <button type="button" className="ws-tool" onClick={onFullscreen}>Fullscreen</button>
           <button type="button" className="ws-tool" aria-label={`Hide ${chart.title}`} onClick={onHide}>Hide</button>
@@ -110,9 +112,7 @@ export function DashboardChartCard({
                 ))}
               </select>
             </label>
-            <button type="button" className="ws-tool" disabled={busy} onClick={onDownloadPng}>
-              Download PNG
-            </button>
+
           </div>
           <div className="bn-preview">
             <ResultTable result={chart.result} nullLabel="" />

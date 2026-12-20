@@ -301,8 +301,10 @@ export function DashboardView({ data }: { data: Dataset }) {
         ...opt,
         animation: false,
         backgroundColor: paperChart.surface,
-        title: { text: chart.title, left: 16, top: 12, textStyle: { color: paperChart.text, fontSize: 17 } },
-        grid: { ...opt.grid, top: 54 },
+        title: { text: chart.title, left: 16, top: 12, width: 916, overflow: "truncate", textStyle: { color: paperChart.text, fontSize: 17 } },
+        legend: opt.legend && !Array.isArray(opt.legend) && opt.legend.top === 0
+          ? { ...opt.legend, top: 48 } : opt.legend,
+        grid: { ...opt.grid, top: opt.legend ? 84 : 56 },
       });
       const canvas = instance.renderToCanvas({ pixelRatio: 2, backgroundColor: paperChart.surface });
       const blob = await new Promise<Blob>((resolve, reject) =>
@@ -321,10 +323,12 @@ export function DashboardView({ data }: { data: Dataset }) {
     && analysisState.tablesSignature === tablesSignature
     && analysisState.relKey === relKey && analysisState.filters === filters,
   );
-  if (!analysis || !matchesActive) {
+  const refreshing = !matchesActive && analysisState?.dataId === data.id
+    && analysisState.tablesSignature === tablesSignature && analysisState.relKey === relKey && !loadError;
+  if (!analysis || (!matchesActive && !refreshing)) {
     return (
       <div className="bn-page">
-        <PendingState error={loadError} retry={() => { setLoadError(""); setReloadTick(t => t + 1); }} busy="Computing verified KPIs and charts locally…" />
+        <PendingState error={loadError} retry={() => { setLoadError(""); setReloadTick(t => t + 1); }} busy="Calculating totals and charts in this browser…" />
       </div>
     );
   }
@@ -334,7 +338,9 @@ export function DashboardView({ data }: { data: Dataset }) {
   const summaryChart = visibleCharts.find(c => c.mapping.kind === "bar" && c.result.rows.length > 0);
   const priority = ["Income","Expenses","Net cash flow","Budget remaining","Expense budget","Net sales","Recorded sales","Gross profit","Operating result","Orders","Units sold","Employees","Active employees","Present share","Total payroll","Hours worked","Students","Mean score","Mean score (%)","Subject pass rate","Graded results"];
   const metrics=[...analysis.kpis].sort((a,b)=>(priority.includes(a.title)?0:1)-(priority.includes(b.title)?0:1));
-  const leadTrendIdx = visibleCharts.findIndex(c => c.mapping.kind === "line");
+  const selectedGroups = filters.values?.length ? filters.values : filters.categoryValue ? [filters.categoryValue] : [];
+  const activeCount = selectedGroups.length + Number(!!filters.dateFrom) + Number(!!filters.dateTo);
+  const choices = fOpts?.categoryValues.filter(value => value.toLowerCase().includes(search.toLowerCase())) ?? [];
 
   return (
     <div className="bn-page dashboard-page">
@@ -348,10 +354,10 @@ export function DashboardView({ data }: { data: Dataset }) {
           </p>
         </div>
 
-        <div className="ss-head-actions">
-          <Link className="ws-tool" href="/cleaned">{activeTables.some(t=>t.parentId) ? "Cleaned Workbook" : "Unchanged workbook"}</Link>
+        <div className="ss-head-actions" inert={!!refreshing}>
+          <Link className="ws-tool" href="/cleaned"><span className="db-book-long">{activeTables.some(t=>t.parentId) ? "Cleaned Workbook" : "Unchanged workbook"}</span><span className="db-book-short">Workbook</span></Link>
           <details className="db-actions">
-            <summary className="ws-tool">Downloads</summary>
+            <summary className="ws-tool" aria-label="Downloads"><span className="db-book-long">Downloads</span><span className="db-book-short">Save</span></summary>
             <div>
           <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => void runAction("Preparing Excel…", downloadExcel)}>
             Download Excel
@@ -389,12 +395,12 @@ export function DashboardView({ data }: { data: Dataset }) {
         </section>
       )}
 
-      {fOpts?.combineLabel && <label className="bn-check">
-        <input type="checkbox" checked={!!fOpts.combined} onChange={e=>updateFilters({tableId:filters.tableId,combine:e.target.checked})} />
-        Combine non-overlapping sales periods · {fOpts.combineLabel}
-      </label>}
       {hasFilters && (
-        <section className="ss-toolbar" aria-label="Dashboard filters">
+        <section className="ss-toolbar" aria-label="Dashboard filters" aria-busy={!!refreshing}>
+          {fOpts?.combineLabel && <label className="bn-check">
+            <input type="checkbox" checked={!!fOpts.combined} onChange={e=>updateFilters({tableId:filters.tableId,combine:e.target.checked})} />
+            Combine non-overlapping sales periods · {fOpts.combineLabel}
+          </label>}
           <div className="ss-toolbar-group">
             {analysis.tables.length>1 && <label>Analysis{" "}
               <select aria-label="Analysis scope" value={filters.tableId ?? ""} onChange={e=>{setSection("Overview");updateFilters({tableId:e.target.value || undefined});}}>
@@ -404,7 +410,7 @@ export function DashboardView({ data }: { data: Dataset }) {
             </label>}
             {fOpts?.dateMin && (
               <>
-                <label style={{ fontSize: "0.82rem", color: "var(--soft)" }}>
+                <label>
                   From{" "}
                   <input
                     type="date"
@@ -414,7 +420,7 @@ export function DashboardView({ data }: { data: Dataset }) {
                     onChange={e => updateFilters({ ...filters, dateFrom: e.target.value || undefined })}
                   />
                 </label>
-                <label style={{ fontSize: "0.82rem", color: "var(--soft)" }}>
+                <label>
                   To{" "}
                   <input
                     type="date"
@@ -432,7 +438,7 @@ export function DashboardView({ data }: { data: Dataset }) {
               </select>
             </label>}
             {fOpts?.categoryColumn && (
-              <label style={{ fontSize: "0.82rem", color: "var(--soft)" }}>
+              <label>
                 {fOpts.categoryColumn}{" "}
                 <select
                   aria-label={fOpts.categoryColumn}
@@ -448,17 +454,18 @@ export function DashboardView({ data }: { data: Dataset }) {
             )}
             {fOpts?.dimensions?.length && fOpts.categoryValues.length > 1 ? (
               <details className="db-filter-menu">
-                <summary>{filters.values?.length ? filters.values.length+" selected" : "Select multiple"}</summary>
+                <summary className="ws-tool">{filters.values?.length ? filters.values.length+" selected" : "Select multiple"}</summary>
                 <div>
                   <input aria-label="Search groups" type="search" placeholder="Search groups" value={search} onChange={e=>setSearch(e.target.value)}/>
-                  {fOpts.categoryValues.filter(v=>v.toLowerCase().includes(search.toLowerCase())).map(v=>{
+                  {!choices.length && <p role="status">No matching groups. Try another search.</p>}
+                  {choices.map(v=>{
                     const values = filters.values ?? (filters.categoryValue?[filters.categoryValue]:[]);
                     return <label key={v}><input type="checkbox" checked={values.includes(v)} onChange={e=>updateFilters({...filters,categoryValue:undefined,values:e.target.checked?[...values,v]:values.filter(x=>x!==v)})}/>{v}</label>;
                   })}
                 </div>
               </details>
             ):null}
-            {(filters.categoryValue || filters.values?.length || filters.dateFrom || filters.dateTo) ? <button type="button" className="ws-tool" onClick={()=>{setSearch("");updateFilters({tableId:filters.tableId, combine:filters.combine, dimension:filters.dimension});}}>Reset filters</button> : null}
+            {activeCount > 0 ? <button type="button" className="ws-tool ws-ghost" onClick={()=>{setSearch("");updateFilters({tableId:filters.tableId, combine:filters.combine, dimension:filters.dimension});}}>Reset filters</button> : null}
           </div>
 
           <div className="ss-toolbar-group">
@@ -489,7 +496,15 @@ export function DashboardView({ data }: { data: Dataset }) {
       {notice && <p role="status" className="bn-message">{notice}</p>}
       {(actionError || loadError) && <p role="alert" className="bn-message">{actionError || loadError}</p>}
 
-      {filters.values?.length ? <p className="bn-soft">{fOpts?.categoryColumn} · {filters.values.join(", ")}</p> : null}
+      {activeCount > 0 && <p className="db-applied" role="status">
+        {selectedGroups.length > 0 && <span>{fOpts?.categoryColumn} · {selectedGroups.join(", ")}</span>}
+        {filters.dateFrom && <span>From {filters.dateFrom}</span>}
+        {filters.dateTo && <span>To {filters.dateTo}</span>}
+      </p>}
+      {refreshing ? <PendingState retry={() => setReloadTick(t => t+1)} busy="Updating totals and charts…" /> : <>
+      {analysis.tableClassifications.filter(t => t.role === "duplicate").map(t =>
+        <p className="bn-soft" key={t.dataset.id}>{t.label} is excluded from totals. {t.reason}</p>
+      )}
       {analysis.scopeNote && <p className="bn-soft">{analysis.scopeNote}</p>}
       {analysis.kpis.length > 0 && (
         <section className="bn-metrics db-kpis-strip" aria-label="Key numbers">
@@ -518,7 +533,7 @@ export function DashboardView({ data }: { data: Dataset }) {
               key={chart.title}
               chart={chart.finding===analysis.insights[0]?{...chart,finding:undefined}:chart}
               onPick={(fOpts?.dimensions?.includes(chart.mapping.dimension) || fOpts?.categoryColumn===chart.mapping.dimension) ? value => updateFilters({...filters,dimension:chart.mapping.dimension,categoryValue:value,values:undefined}) : undefined}
-              featured={chart.result.rows.length>3 && visibleCharts.length % 2 === 1 && idx === Math.max(0,leadTrendIdx)}
+              featured={visibleCharts.length === 1}
               style={chartStyles[chart.title] ?? { kind: chart.mapping.kind, color: "" }}
               canMoveLeft={idx > 0}
               canMoveRight={idx < visibleCharts.length - 1}
@@ -562,13 +577,14 @@ export function DashboardView({ data }: { data: Dataset }) {
 
         <section className="bn-panel bn-stack" aria-label="Workbook tables and data scope">
           <h2>Data details &amp; sources</h2>
+          <p className="bn-soft">Row counts show the source tables before dashboard filters.</p>
           <div className="bn-preview">
             <ResultTable
               result={{
                 columns: ["Table", "Role", "Version", "Rows"],
                 rows: analysis.tableClassifications.map(tc => [
                   tc.label,
-                  tc.role === "excluded_helper" ? "Excluded helper" : tc.role,
+                  tc.role === "excluded_helper" ? "Excluded helper" : tc.role === "duplicate" ? "Duplicate · excluded" : tc.role,
                   tc.version,
                   tc.dataset.rowCount.toLocaleString(),
                 ]),
@@ -623,6 +639,7 @@ export function DashboardView({ data }: { data: Dataset }) {
 
       </section>
 
+      </>}
       <dialog
         ref={modalRef}
         className="ws-confirm"

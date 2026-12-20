@@ -7,7 +7,7 @@ type Request = { title: string; message?: string; content?: ReactNode; action: s
 type DialogActions = {
   review: (title: string, content: ReactNode, action: string, danger: boolean) => Promise<boolean>;
   confirm: (message: string, action?: string, danger?: boolean) => Promise<boolean>;
-  prompt: (title: string, initial: string, options?: { action: string; fieldLabel: string }) => Promise<string | null>;
+  prompt: (title: string, initial: string, options?: { action: string; fieldLabel: string; message?: string }) => Promise<string | null>;
 };
 const DialogContext = createContext<DialogActions | null>(null);
 

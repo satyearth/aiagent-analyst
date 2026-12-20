@@ -8,7 +8,7 @@ export default function CleanPage() {
   const { active, project } = useDatasets();
   if (!active) {
     return (
-      <div className="bn-page" style={{ padding: "var(--space-5)" }}>
+      <div className="bn-page">
         <PageHeader
           title="Smart Cleaning"
           description="Detect and fix formatting, duplicates, and missing values inside your workbook."

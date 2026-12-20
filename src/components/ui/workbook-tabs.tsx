@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dataset } from "@/lib/storage/catalog";
 import { useDatasets } from "@/providers/dataset-provider";
 import { Glyph } from "./glyph";
@@ -55,6 +55,7 @@ export function WorkbookTabs({ data }: { data: Dataset }) {
               key={item.id}
               type="button"
               role="tab"
+              tabIndex={isCurrent ? 0 : -1}
               aria-selected={isCurrent}
               className={isCurrent ? "bn-wb-tab bn-wb-tab-active" : "bn-wb-tab"}
               title={item.workbookRange ? `${item.name} (${item.workbookRange})` : item.name}
@@ -86,6 +87,25 @@ export function WorkbookBottomTabs({
   const stripRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    stripRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [rootId]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const menu = menuRef.current;
+    menu?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+    const outside = (event: Event) => {
+      if (!menu?.contains(event.target as Node)) setMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+    };
+  }, [menuOpen]);
+
   const pickTarget = (rootSheet: Dataset) => {
     if (preferOriginal) return rootSheet;
     const versions = datasets
@@ -101,13 +121,24 @@ export function WorkbookBottomTabs({
   };
 
   const scrollTabs = (dir: -1 | 1) => {
-    stripRef.current?.scrollBy({ left: dir * 220, behavior: "smooth" });
+    stripRef.current?.scrollBy({ left: dir * 220, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   };
 
   return (
     <div className="wb-bottom-bar" role="region" aria-label="Worksheet navigation">
       {siblings.length > 3 && (
-        <div className="wb-sheet-menu-wrap">
+        <div className="wb-sheet-menu-wrap" ref={menuRef} onKeyDown={event => {
+          if (event.key === "Escape") {
+            setMenuOpen(false);
+            menuRef.current?.querySelector("button")?.focus();
+          }
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role=menuitemradio]'));
+            const index = items.indexOf(event.target as HTMLButtonElement);
+            items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+          }
+        }}>
           <button
             type="button"
             className="wb-sheet-menu-btn"
@@ -148,11 +179,19 @@ export function WorkbookBottomTabs({
 
       {siblings.length > 5 && (
         <button type="button" className="wb-tab-scroll" aria-label="Scroll tabs left" onClick={() => scrollTabs(-1)}>
-          ‹
+          <Glyph name="chevron" />
         </button>
       )}
 
-      <div ref={stripRef} className="wb-tab-strip" role="tablist" aria-label="Workbook sheets">
+      <div ref={stripRef} className="wb-tab-strip" role="tablist" aria-label="Workbook sheets" onKeyDown={event => {
+        const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role=tab]'));
+        const index = tabs.indexOf(event.target as HTMLButtonElement);
+        const positions: Record<string, number> = { Home: 0, End: tabs.length - 1, ArrowRight: index + 1, ArrowLeft: index - 1 };
+        if (Object.hasOwn(positions, event.key)) {
+          event.preventDefault();
+          tabs[(positions[event.key] + tabs.length) % tabs.length]?.focus();
+        }
+      }}>
         {siblings.map(item => {
           const target = pickTarget(item);
           const isCurrent = item.id === rootId || item.id === data.id;
@@ -184,7 +223,7 @@ export function WorkbookBottomTabs({
 
       {siblings.length > 5 && (
         <button type="button" className="wb-tab-scroll" aria-label="Scroll tabs right" onClick={() => scrollTabs(1)}>
-          ›
+          <Glyph name="chevron" />
         </button>
       )}
     </div>

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect,useRef,useState } from "react";
+import { useEffect,useEffectEvent,useRef,useState } from "react";
 import type { Result } from "@/lib/analytics/analytics";
 import type { EChartsOption } from "echarts";
 import { buildChartOption } from "@/lib/charts/chart-option";
@@ -42,6 +42,7 @@ export function ResultTable({result, nullLabel = "NULL"}:{result:Result; nullLab
 export function Chart({result,kind,color,labels=false,legend=false,integerTicks=false,smoothLines=true,onPick}:{result:Result;kind:string;color?:string;labels?:boolean;legend?:boolean;integerTicks?:boolean;smoothLines?:boolean;onPick?:(value:string)=>void}) {
   const ref=useRef<HTMLDivElement>(null);
   const [failure,setFailure]=useState<Result>();
+  const selectValue = useEffectEvent((value:string) => onPick?.(value));
   useEffect(()=>{
     const el=ref.current;
     if(!el || kind==="kpi" || kind==="table") return;
@@ -51,10 +52,10 @@ export function Chart({result,kind,color,labels=false,legend=false,integerTicks=
       if(controller.signal.aborted){chart.dispose();return;}
       release=()=>chart.dispose();
       release=observeChart(el,chart,()=>buildChartOption(result,kind,workspaceChart(el),color,labels,legend,integerTicks,smoothLines));
-      chart.on("click",p=>{const xs=Array.from(new Set(result.rows.map(r=>r[0]??"NULL")));const val=kind==="heatmap"?xs[(p.value as number[])[0]]:result.rows[p.dataIndex]?.[0]; if(val!=null)onPick?.(val);});
+      chart.on("click",p=>{const xs=Array.from(new Set(result.rows.map(r=>r[0]??"NULL")));const val=kind==="heatmap"?xs[(p.value as number[])[0]]:result.rows[p.dataIndex]?.[0]; if(val!=null)selectValue(val);});
     }).catch(()=>{if(!controller.signal.aborted){release();setFailure(result);}});
     return ()=>{controller.abort();release();};
-  },[result,kind,color,labels,legend,integerTicks,smoothLines,onPick]);
+  },[result,kind,color,labels,legend,integerTicks,smoothLines]);
   if(failure===result)return <p role="alert">The chart could not render.</p>;
   if(!result.rows.length)return <p className="ws-chart-state">No matching rows. Change the filters to see more data.</p>;
   if(kind==="table")return <ResultTable result={result}/>;

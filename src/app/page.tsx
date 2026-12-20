@@ -6,11 +6,10 @@ import { FeatureSection, FormatCompatibilityBand, Navbar, Workflow } from "@/com
 import { SiteTheme } from "@/components/landing/site-theme";
 
 const guarantees = [
-  ["Processing", "Excel parsing and DuckDB engine run directly inside your browser"],
-  ["Storage", "Saved locally in this browser with backup downloads anytime"],
-  ["Access", "No accounts, logins, API keys, or cloud servers required"],
-  ["Formats", "Dedicated Microsoft Excel (.xlsx) analysis today; CSV and database connectors coming soon"],
-  ["Exports", "Cleaned XLSX, formula-safe CSV, PNG charts, and PDF reports created locally"],
+  ["Processing", "Your browser reads the workbook and calculates the results."],
+  ["Storage", "My Files saves work in this browser. Download a backup before clearing site data."],
+  ["Access", "No account or API key required."],
+  ["Downloads", "Save reports, charts or spreadsheet values. Download the original to keep formulas and formatting."],
 ];
 
 export default function Home() {
@@ -23,7 +22,7 @@ export default function Home() {
           <div className="lp-hero-copy">
             <h1>Make sense of your data.</h1>
             <p className="lp-hero-lead">
-              Turn messy Excel workbooks into clean spreadsheets, interactive dashboards, and PDF reports — right in your browser.
+              Check your Excel workbook, explore interactive charts and share a PDF report. Your data stays in your browser.
             </p>
             <div className="lp-hero-actions">
               <Link className="lp-cta-primary" href="/upload">Start Excel analysis</Link>
@@ -98,7 +97,7 @@ export default function Home() {
             </div>
           </div>
           <div className="lp-footer-bottom">
-            <span>Zero telemetry · 100% browser-local execution</span>
+            <span>Excel analysis runs in your browser</span>
             <Link href="/upload">Start Excel analysis</Link>
           </div>
         </div>

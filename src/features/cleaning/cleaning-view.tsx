@@ -656,13 +656,14 @@ export function CleaningView({ data }: { data: Dataset }) {
       <div className="sc-panel-head">
         <div>
           <h2>Smart Cleaning</h2>
-          <p className="sc-panel-sub">
+          {checking && <progress aria-label="Checking worksheets" />}
+          <p className="sc-panel-sub" role="status">
             {checking
               ? `Scanning ${siblings.length} ${siblings.length === 1 ? "worksheet" : "worksheets"}…`
               : `${sheetCount} ${sheetCount===1?"worksheet":"worksheets"} checked · ${siblings.length} ${siblings.length===1?"table":"tables"}`}
           </p>
         </div>
-        <button type="button" className="ws-tool" onClick={() => setPanelOpen(false)} aria-label="Collapse cleaning panel">
+        <button type="button" className="ws-tool ws-ghost" onClick={() => setPanelOpen(false)} aria-label="Collapse cleaning panel">
           Hide
         </button>
       </div>
@@ -692,7 +693,7 @@ export function CleaningView({ data }: { data: Dataset }) {
           <p><strong>Your workbook looks clean.</strong></p>
           <p className="bn-soft">No duplicate rows, stray spaces, or mixed types were flagged across your sheets.</p>
           <div className="bn-actions">
-            <Link className="ws-primary" href="/cleaned">Continue to Cleaned Workbook</Link>
+            <Link className="ws-primary" href="/cleaned">Continue unchanged</Link>
             <Link className="ws-tool" href="/dashboard">Skip to Dashboard</Link>
           </div>
         </div>
@@ -722,7 +723,7 @@ export function CleaningView({ data }: { data: Dataset }) {
                 }}>
                   <strong>{item.choices.some(c => c.requiresDecision) ? "Decide · " : ""}{action} · {(scan.counts[issue.id]??issue.affectedCount).toLocaleString()}</strong>
                   <small>{shortDatasetLabel(scan.dataset)}{issue.column?" / "+issue.column:""}</small>
-                  {example && <span>{JSON.stringify(example[0])} → {Number.isFinite(Number(example[1])) ? Number(example[1]).toLocaleString("en-US",{maximumFractionDigits:8}) : example[1]}</span>}
+                  {example && <span className="sc-comparison"><del>{JSON.stringify(example[0])}</del> → <ins>{String(example[1] ?? "(blank)")}</ins></span>}
                 </button>
               </li>;
             })}</ul>}
@@ -732,7 +733,6 @@ export function CleaningView({ data }: { data: Dataset }) {
             </details>}
             {decisions.length>0 && <p>{decisions.length} optional {decisions.length===1?"decision":"decisions"}. Open details to review them.</p>}
             {observations.length>0 && <p className="sc-choice-note">We’ll keep blanks and unusual values. They may be valid.</p>}
-            <p className="sc-choice-note">Your original stays on this device. Review before anything changes.</p>
           </section>
           <details className="sc-custom">
             <summary>Inspect examples &amp; choose fixes</summary>

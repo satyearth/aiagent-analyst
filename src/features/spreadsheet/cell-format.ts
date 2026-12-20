@@ -27,6 +27,7 @@ export function formatExcelDisplay(raw: string | null, type: string, colName: st
   if (isoMidnight) return isoMidnight[1];
   const timestamp = raw.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}):\d{2}(?:\.\d+)?Z?$/);
   if (timestamp) return `${timestamp[1]} ${timestamp[2]}`;
+  if (/^-?0\d/.test(raw) || raw.replace(/\D/g, "").length > 15) return raw;
   if (isNumericCol(type) && !isIdLikeCol(colName) && /^-?\d+(?:\.\d+)?$/.test(raw)) {
     const n = Number(raw);
     const currency=colName.match(/\b(INR|USD|EUR|GBP|CAD|AUD|JPY)\b/i)?.[1].toUpperCase();

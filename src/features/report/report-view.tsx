@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dataset } from "@/lib/storage/catalog";
 import {
   activeProjectTables,
@@ -120,6 +120,7 @@ export function ReportView({ data }: { data: Dataset }) {
   const report = useMemo(() => {
     if (!analysis) return undefined;
     return buildWorkbookReport(data, analysis, {
+      chartStyles: config?.chartStyles,
       charts: includeAllCharts ? charts : charts.slice(0, overviewChartLimit),
       aiSummary: aiNote?.summary,
       cleanedSheetsCount,
@@ -127,7 +128,18 @@ export function ReportView({ data }: { data: Dataset }) {
       qualityNote: !checks ? undefined : checks.count === null ? "Worksheet checks could not finish. Review the source before sharing."
         : `Across unfiltered tables, ${checks.missing.toLocaleString()} blank cells and ${checks.duplicates.toLocaleString()} extra identical rows remain.`,
     });
-  }, [analysis, data, aiNote?.summary, cleanedSheetsCount, unresolvedCount, checks, charts, includeAllCharts]);
+  }, [analysis, data, aiNote?.summary, cleanedSheetsCount, unresolvedCount, checks, charts, config?.chartStyles, includeAllCharts]);
+
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const [proof, setProof] = useState<{report: NonNullable<typeof report>; blob: Blob; url: string}>();
+  useEffect(() => () => {
+    if (proof) URL.revokeObjectURL(proof.url);
+  }, [proof]);
+  const currentProof = proof?.report === report ? proof : undefined;
 
   if (loadError || !analysis || !report) {
     return (
@@ -166,7 +178,7 @@ export function ReportView({ data }: { data: Dataset }) {
 
   async function handleDownloadPdf(): Promise<string> {
     if (!report) throw new Error("Report is still loading.");
-    const blob = await exportReportPdf(data, report, { quality: "high" });
+    const blob = currentProof?.blob ?? await exportReportPdf(data, report, { quality: "high" });
     const filename = `${safeFilePart(bookLabel)}-executive-report.pdf`;
     download(blob, filename);
     return `Downloaded ${filename}.`;
@@ -183,7 +195,7 @@ export function ReportView({ data }: { data: Dataset }) {
   }
 
   return (
-    <div className="bn-page">
+    <div className="bn-page report-page">
       <PageHeader
         title="Executive report"
         description="Review the figures and filters before downloading your PDF."
@@ -200,6 +212,17 @@ export function ReportView({ data }: { data: Dataset }) {
       </PageHeader>
 
       <div className="rp-options">
+        <button className="ws-tool" type="button" disabled={!!busy || !checks} aria-expanded={!!currentProof}
+          onClick={() => {
+            if (currentProof) { setProof(undefined); return; }
+            void runAction("Preparing PDF preview…", async () => {
+              const blob = await exportReportPdf(data, report, { quality: "high" });
+              if (mounted.current) setProof({ report, blob, url: URL.createObjectURL(blob) });
+              return "";
+            });
+          }}>
+          {currentProof ? "Show readable view" : "Preview PDF pages"}
+        </button>
         {charts.length > overviewChartLimit && (
           <label className="bn-check">
             <input type="checkbox" checked={includeAllCharts} disabled={Boolean(busy)}
@@ -237,7 +260,9 @@ export function ReportView({ data }: { data: Dataset }) {
       {notice && <p role="status" className="bn-message">{notice}</p>}
       {actionError && <p role="alert" className="bn-message">{actionError}</p>}
 
-      <div className="rp-pages" aria-label="Executive PDF preview">
+      {currentProof ? (
+        <iframe title="PDF pages" className="rp-proof" src={currentProof.url} />
+      ) : <div className="rp-pages" aria-label="Executive PDF preview">
         {pages.map((pg, pageIdx) => (
           <article key={pg.id} className="rp-sheet">
             <div className="rp-accent-bar" aria-hidden="true" />
@@ -301,6 +326,7 @@ export function ReportView({ data }: { data: Dataset }) {
                               <span className="rp-kpi-label">{k.title}</span>
                               <strong className="rp-kpi-value">{k.value}</strong>
                               <span className="rp-kpi-note">{k.note}</span>
+                              {k.sourceTable && <span className="rp-kpi-note">{k.sourceTable} · {k.sourceVersion ?? "Original"}</span>}
                             </div>
                           ))}
                         </div>
@@ -336,6 +362,7 @@ export function ReportView({ data }: { data: Dataset }) {
                         <Chart
                           result={sec.result}
                           kind={sec.kind}
+                          color={sec.color}
                           smoothLines={false}
                           labels={false}
                         />
@@ -354,7 +381,7 @@ export function ReportView({ data }: { data: Dataset }) {
             </footer>
           </article>
         ))}
-      </div>
+      </div>}
       <div className="bn-actions"><Link className="ws-tool" href="/upload">Start new analysis</Link></div>
     </div>
   );
