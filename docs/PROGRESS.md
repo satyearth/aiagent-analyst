@@ -556,3 +556,40 @@ Baseline preserved on local branch `codex/pre-expert-367718e`. The homepage and 
 - Recalculated all seven synthetic cases locally with openpyxl and reconciled the separate Messy 500 grouped results and eleven totals, including INR 5,574,086 net sales and INR 1,588,168 operating result. TypeScript, lint, 17 unit tests, 14 production build outputs and the dependency audit passed with zero reported vulnerabilities.
 - All seven cases passed on Edge, Brave and Chromium from upload through PDF, Excel and restart. Edge ran the two pagination cases separately from the other five. Edge and Chromium passed dataset isolation. Edge passed Real World and Messy 500 including edit, undo and original download checks. Generated sales, security, backup and the 16-sheet regression also passed. Inspected ten screens at desktop, tablet and phone sizes in light and dark themes with the Impeccable guidance.
 - PDFium confirmed page numbering and text bounds across 26 pages (previously 28). Reports for cases 1, 2, 3, 4 and 6 were pixel-identical to the last pass at scale 1. Long chart labels may be abbreviated on the axes. The tested narrative retained the full names. Built-in PDF font coverage remains limited. Additional languages and large source tables are priorities for future testing. No optional model download or deployment.
+
+## 2026-12-20 — Workbook performance, cleaning and filtered analysis
+
+- Reused the inspected DuckDB table when the first storage key arrives. Previously the six-row sample bound a temporary key, causing Preview to reload the saved XLSX. The 12,000-row regression saw one Excel worker on upload and a second only after reload. Large files above 180,000 bytes use a dedicated reader with a browser fallback. Restored siblings share the most recent decode for 30 seconds. Upload warms the local engine and prefetches Preview.
+- Reused the existing virtual grid. Small visible worksheets start checks after first paint. Each of the two worksheet caches holds up to 32 immutable version results, retries failures and separates replacements by storage key. No persistent schema changes.
+- Counted actual category edits across repeated spellings. Matching groups keep their most frequent observed spelling with first appearance breaking ties. A selective test merged East/EAST and West/west in three cells, kept NASA intact and flagged an impossible date. Batched formula and spacing predicates across all text columns. Internal spacing changes require a decision. The workbook review discloses row removals separately.
+- Replaced the second generic filter aggregation path with the same scoped calculations as the unfiltered view. Verified a mean of 14 for East in Dashboard, Report and downloaded PDF. Excluded cumulative amounts and precomputed averages from totals. Checked relationship key types before joining. Chart findings distinguish additive contributions from averages and compare consecutive observations. These comparisons describe observed values and cannot establish causality.
+- Registered only supported chart types, skipped unchanged chart sizes and adjusted short comparisons, tablet KPI wrapping and the last chart row. PDF export waits for worksheet checks, reports unfiltered quality counts and splits oversized table rows at line boundaries. The Clean Sales overview went from four pages with one line on the last page to three.
+
+### Route timings in milliseconds
+
+Run `node tests/benchmarks/routes.mjs 3131 3000` against Next production and development respectively. Local Edge, Finance workbook, one warm-up and medians of three fresh browser contexts per server. Times run from activation to a route landmark after a 350 ms pause between steps. Preview includes import and confirmation when needed. Clean waits for the scan, Dashboard for a plot path and Report for a KPI. Report timing excludes PDF generation. The initial homepage time includes navigation to DOM content loaded.
+
+| Destination | Production before | Production after | Development before | Development after |
+| --- | ---: | ---: | ---: | ---: |
+| Home | 177 | 189 | 276 | 295 |
+| Sources | 23 | 25 | 281 | 301 |
+| Upload | 16 | 16 | 1439 | 1753 |
+| Preview | 1960 | 1566 | 2218 | 2290 |
+| Clean | 752 | 519 | 2524 | 820 |
+| Cleaned, unchanged | 34 | 36 | 304 | 774 |
+| Dashboard | 352 | 338 | 963 | 1069 |
+| Report | 554 | 236 | 1235 | 438 |
+| Preview again | 36 | 35 | 127 | 137 |
+| Clean again | 590 | 17 | 1307 | 79 |
+| Files | 18 | 18 | 121 | 169 |
+| Settings | 15 | 14 | 87 | 106 |
+
+Production Preview improved 20%, Clean 31%, repeat Clean 97% and Report 57%. These small local samples vary with machine load. A production run during other checks reached Preview in 2799 ms. Development remained variable and several medians regressed. The first development visit to Sources took 11376 ms before and 9492 ms after, including compilation. Existing production link prefetching already made the first two transitions short. Engine startup now overlaps file selection, so some work moves earlier.
+
+### Verification
+
+- Passed 21 unit tests, TypeScript, ESLint and the production build with 14 static outputs. The committed source snapshot also type-checked separately.
+- Edge and Chromium completed the Real World flow including edit, reload, undo, live filters, exports and original file recovery. Inspected captures from 1440×960, 768×1024 and 390×844 in light and dark. Layout checks covered six viewport sizes. The retired SQL route returned its expected 404.
+- All seven answer-key cases passed on Edge. After the last pagination changes, reran 1, 4 and 7 on Chromium and 2, 3, 5 and 6 on Edge. Compared dashboard figures with the readable preview, PDF values, cleaned Excel and byte-identical original downloads. Rendered the seven overview PDFs with PDFium, checked text bounds and page numbering and inspected all 24 pages. The counts were 3, 4, 4, 3, 3, 4 and 3. The monthly append report keeps a short final disclosures page.
+- Passed Messy 500, unchanged retail, isolation and restart, generated sales, security and backup, formula and multi-block parsing, and 16-sheet switching. The new `node tests/run.mjs --refinement` covers empty and ambiguous workbooks, selective category edits, invalid dates, filtered reporting, the 12,000-row grid and worker counts. Browser suites recorded no external data requests.
+- Limits include emulated mobile and tablet viewports, built-in PDF font coverage and browser memory. Variant checks cover text columns with up to 500 distinct values. Near-duplicate detection remains sampled. No optional model download or deployment.
