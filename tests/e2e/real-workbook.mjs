@@ -442,7 +442,7 @@ function exportedRows(xml) {
 
 export async function verifyExcelSuite(chromium, launchOpts, base, subset) {
   const {mkdtemp, rm} = await import("node:fs/promises");
-  const source=await readFile("Cleanlytics_7_Answer_Key.txt","utf8");
+  const source=await readFile("tests/fixtures/Cleanlytics_7_Answer_Key.txt","utf8");
   const skip = process.env.SKIP_CLEAN === "1";
   const cases=source.split(/^(?=0\d_.*\.xlsx)/m).slice(1);
   assert.equal(cases.length,7);
@@ -492,7 +492,7 @@ export async function verifyExcelSuite(chromium, launchOpts, base, subset) {
     };
     try {
       await open("/upload");
-      await page.getByLabel("Choose Excel workbook").setInputFiles(name);
+      await page.getByLabel("Choose Excel workbook").setInputFiles(join("tests/fixtures",name));
       await page.waitForFunction(()=>location.pathname==="/preview"||document.querySelector("main")?.innerText.includes("Open Original Workbook"));
       let actions=1;
       if(!page.url().endsWith("/preview")){await click("Open Original Workbook");actions++;}
@@ -656,7 +656,7 @@ export async function verifyExcelSuite(chromium, launchOpts, base, subset) {
           assert.equal(sum(first.filter(r=>r.B===latest),"D"),key.latest_stock_units);
         }
       }
-      assert.ok((await download("Download original workbook")).equals(await readFile(name)));
+      assert.ok((await download("Download original workbook")).equals(await readFile(join("tests/fixtures",name))));
       await context.close();await open("/dashboard");await page.locator(".bn-metrics").waitFor();
       assert.deepEqual(await figures(".db-kpi-cell"),dash);
       assert.deepEqual(external,[]);

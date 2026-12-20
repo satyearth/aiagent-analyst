@@ -32,7 +32,7 @@ try {
             await step('upload', 'input[type=file]');
             await p.waitForTimeout(350);
             t = performance.now();
-            await p.getByLabel('Choose Excel workbook').setInputFiles('04_Finance_Budget_Actual.xlsx');
+            await p.getByLabel('Choose Excel workbook').setInputFiles('tests/fixtures/04_Finance_Budget_Actual.xlsx');
             await p.waitForFunction(() => location.pathname === '/preview' || document.querySelector('main')?.innerText.includes('Open Original Workbook'));
             if (!p.url().endsWith('preview'))
                 await p.getByRole('button', { name: 'Open Original Workbook' }).click();

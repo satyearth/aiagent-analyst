@@ -65,6 +65,9 @@ try {
     if (flags.has("--refinement") || runAll) {
       await runBrowserSuite("e2e:refinement", page => import("./e2e/refinement.mjs").then(m => m.verifyRefinement(page, base)));
     }
+    if (flags.has("--layout") || runAll) {
+      await runBrowserSuite("e2e:workspace-layout", page => import("./e2e/workspace-layout.mjs").then(m => m.verifyWorkspaceLayout(page, base)));
+    }
     if(flags.has("--unchanged-retail") || runE2e){
       await import("./e2e/unchanged-retail.mjs").then(m=>m.unchangedRetail(chromium,launchOpts,base));
     }
