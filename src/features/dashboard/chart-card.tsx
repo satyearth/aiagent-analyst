@@ -5,7 +5,7 @@ import { chartPalette } from "@/lib/charts/chart-theme";
 import { Chart, ResultTable } from "@/components/ui/chart";
 
 export function safeName(name: string) {
-  return name.replace(/[<>:"/\\|?*\p{Cc}]/gu, "-").slice(0, 120) || "Cleanlytics";
+  return name.replace(/[<>:"/\\|?*\p{Cc}]/gu, "-").slice(0, 120) || "AnalysisLab";
 }
 
 export function DashboardChartCard({

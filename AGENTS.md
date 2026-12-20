@@ -1,6 +1,6 @@
-# Cleanlytics
+# AnalysisLab
 
-Cleanlytics is a privacy-first, 100% browser-local Excel and CSV analytics web application built around four operations: **Upload → Clean → Preview → Dashboard**.
+AnalysisLab is a privacy-first, 100% browser-local Excel and CSV analytics web application built around four operations: **Upload → Clean → Preview → Dashboard**.
 
 ## Core Privacy & Product Invariants
 

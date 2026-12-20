@@ -83,7 +83,8 @@ export async function verifyRealWorkbook(page, base) {
   // 5-stage horizontal bar check (no sidebar, no Beginner/Advanced toggle)
   assert.equal(await page.locator(".ws-side").count(), 0);
   const topNavText = await page.locator(".app-header").innerText();
-  assert.match(topNavText, /Cleanlytics/);
+  assert.match(topNavText, /AnalysisLab/);
+  assert.match(await page.title(), /AnalysisLab/);
   assert.match(topNavText, /My Files/);
   assert.match(topNavText, /Settings/);
   const stageText = await page.locator(".app-stage-strip").innerText();
@@ -105,10 +106,10 @@ export async function verifyRealWorkbook(page, base) {
 
   await captureStage(page, "upload");
 
-  // 2. Upload Cleanlytics_Real_World_Test.xlsx -> Auto-opens Original Workbook (/preview) when tables are unambiguous (or confirms if prompted)
-  const realBuf = await readFile("tests/fixtures/Cleanlytics_Real_World_Test.xlsx");
+  // 2. Upload AnalysisLab_Real_World_Test.xlsx -> Auto-opens Original Workbook (/preview) when tables are unambiguous (or confirms if prompted)
+  const realBuf = await readFile("tests/fixtures/AnalysisLab_Real_World_Test.xlsx");
   await page.getByLabel("Choose Excel workbook").setInputFiles({
-    name: "Cleanlytics_Real_World_Test.xlsx",
+    name: "AnalysisLab_Real_World_Test.xlsx",
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer: realBuf,
   });
@@ -120,7 +121,7 @@ export async function verifyRealWorkbook(page, base) {
   const confirmOpenBtn = page.getByRole("button", { name: "Open Original Workbook", exact: true });
   if (await confirmOpenBtn.count()) {
     const uploadText = await page.locator("main").innerText();
-    assert.match(uploadText, /Cleanlytics_Real_World_Test\.xlsx/);
+    assert.match(uploadText, /AnalysisLab_Real_World_Test\.xlsx/);
     assert.match(uploadText, /5 tables selected · 341 total rows/);
     await confirmOpenBtn.click();
   }
@@ -260,8 +261,9 @@ export async function verifyRealWorkbook(page, base) {
     page.getByRole("button", { name: "Download PDF Report", exact: true }).click(),
   ]);
   assert.match(pdfDl.suggestedFilename(), /-executive-report\.pdf$/);
-  const pdfHead = (await readFile(await pdfDl.path())).subarray(0, 4).toString("utf8");
-  assert.equal(pdfHead, "%PDF");
+  const pdfText = (await readFile(await pdfDl.path())).toString("latin1");
+  assert.match(pdfText, /^%PDF/);
+  assert.match(pdfText, /ANALYSISLAB/);
   if (process.env.REAL_WORKBOOK_SCREENSHOTS) await pdfDl.saveAs(join(process.env.REAL_WORKBOOK_SCREENSHOTS,"answer-key.pdf"));
 
   const excel = page.getByText("Excel downloads",{exact:true});
@@ -282,7 +284,7 @@ export async function verifyRealWorkbook(page, base) {
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Download original workbook", exact: true }).click(),
   ]);
-  assert.match(origDl.suggestedFilename(), /Cleanlytics_Real_World_Test\.xlsx$/);
+  assert.match(origDl.suggestedFilename(), /AnalysisLab_Real_World_Test\.xlsx$/);
   assert.ok(realBuf.equals(await readFile(await origDl.path())), "Original download must match uploaded bytes");
 
   // 8. My Files & Settings
@@ -290,7 +292,7 @@ export async function verifyRealWorkbook(page, base) {
   await page.waitForURL("**/files");
   await page.getByRole("heading", { level: 1, name: "My Files", exact: true }).waitFor();
   const filesText = await page.locator("main").innerText();
-  assert.match(filesText, /Cleanlytics_Real_World_Test\.xlsx/);
+  assert.match(filesText, /AnalysisLab_Real_World_Test\.xlsx/);
   assert.match(filesText, /5 sheets/);
   await captureStage(page, "my-files");
 
@@ -325,13 +327,13 @@ export async function verifyRealWorkbook(page, base) {
   await page.waitForURL("**/clean", { timeout: 30000 });
   await page.getByText(/Your workbook looks clean/i).waitFor({ timeout: 20000 });
 
-  console.log("Cleanlytics v2 Excel acceptance suite passed across Sources, Upload, Preview, Clean, Cleaned, Dashboard, Report, My Files, Settings, Answer Key metrics, live filters, exports, and responsive Light/Dark themes.");
+  console.log("AnalysisLab v2 Excel acceptance suite passed across Sources, Upload, Preview, Clean, Cleaned, Dashboard, Report, My Files, Settings, Answer Key metrics, live filters, exports, and responsive Light/Dark themes.");
 }
 
 export async function verifyMessyWorkbook(page, base) {
   page.setDefaultTimeout(60000);
   const expected = JSON.parse(await readFile("tests/fixtures/messy-500.expected.json","utf8"));
-  const file = "tests/fixtures/Cleanlytics_Messy_500.xlsx";
+  const file = "tests/fixtures/AnalysisLab_Messy_500.xlsx";
   const btn = name=>page.getByRole("button",{name,exact:true});
   const dialog = page.getByRole("dialog");
   const approve = async () => {
@@ -442,7 +444,7 @@ function exportedRows(xml) {
 
 export async function verifyExcelSuite(chromium, launchOpts, base, subset) {
   const {mkdtemp, rm} = await import("node:fs/promises");
-  const source=await readFile("tests/fixtures/Cleanlytics_7_Answer_Key.txt","utf8");
+  const source=await readFile("tests/fixtures/AnalysisLab_7_Answer_Key.txt","utf8");
   const skip = process.env.SKIP_CLEAN === "1";
   const cases=source.split(/^(?=0\d_.*\.xlsx)/m).slice(1);
   assert.equal(cases.length,7);

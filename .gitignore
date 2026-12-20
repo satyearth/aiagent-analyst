@@ -51,5 +51,5 @@ uploads/
 !tests/fixtures/05_Education_Results.xlsx
 !tests/fixtures/06_Monthly_Append_Duplicate.xlsx
 !tests/fixtures/07_Inventory_Snapshot_Complex.xlsx
-!tests/fixtures/Cleanlytics_Messy_500.xlsx
-!tests/fixtures/Cleanlytics_Real_World_Test.xlsx
+!tests/fixtures/AnalysisLab_Messy_500.xlsx
+!tests/fixtures/AnalysisLab_Real_World_Test.xlsx

@@ -154,7 +154,7 @@ export function SettingsView() {
             <div className="bn-actions">
               <button type="button" className="ws-tool" disabled={busy || !project} onClick={() => void exportBackup()}>Download backup</button>
               <button type="button" className="ws-tool" disabled={busy} onClick={() => backupInput.current?.click()}>Restore backup</button>
-              <input hidden aria-label="Restore backup file" ref={backupInput} type="file" accept=".zip,.cleanlytics.zip" onChange={e => void importBackup(e.target.files?.[0])} />
+              <input hidden aria-label="Restore backup file" ref={backupInput} type="file" accept=".zip,.analysislab.zip,.cleanlytics.zip" onChange={e => void importBackup(e.target.files?.[0])} />
             </div>
           </div>
         </section>

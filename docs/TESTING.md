@@ -1,4 +1,4 @@
-# Cleanlytics Testing Guide
+# AnalysisLab Testing Guide
 
 All automated tests run locally with zero external network dependencies. Browser suites actively intercept and abort any cross-origin request (`external === []` invariant).
 
@@ -10,7 +10,7 @@ To reproduce the calculation, take Sales A4:K503, excluding the unrelated side t
 
 ## Seven synthetic workbook cases
 
-The seven numbered .xlsx files and Cleanlytics_7_Answer_Key.txt under `tests/fixtures/` are permanent test inputs. The application never reads the key. After a production build run `node tests/run.mjs --seven`. Set TEST_URL to use a running production instance, TEST_CASES to a subset such as 27, BROWSER_EXECUTABLE to a browser binary, and REAL_WORKBOOK_SCREENSHOTS to a local output directory for screenshots and PDFs. Edge is the default.
+The seven numbered .xlsx files and AnalysisLab_7_Answer_Key.txt under `tests/fixtures/` are permanent test inputs. The application never reads the key. After a production build run `node tests/run.mjs --seven`. Set TEST_URL to use a running production instance, TEST_CASES to a subset such as 27, BROWSER_EXECUTABLE to a browser binary, and REAL_WORKBOOK_SCREENSHOTS to a local output directory for screenshots and PDFs. Edge is the default.
 
 Each case starts with a separate persistent profile. The test switches to the last worksheet in multi-table workbooks, checks the proposed plan, opens the dashboard, compares metrics and grouped results with the key, filters, reloads, compares the report, resets scope, checks PDF text and regenerated Excel values, checks original bytes, then closes and reopens the profile. Any cross-origin request fails the case. Action counts include choosing the file and downloading the PDF. They exclude test-only worksheet switches, filter checks, reloads, restart and extra downloads.
 
@@ -26,7 +26,7 @@ After a production build, run `node tests/run.mjs --layout` to check the workspa
 |---|---|---|
 | `npm run test:unit` | Pure logic tests (delimited CSV/encoding parsing, worksheet 2D region detection) | `node --test` (`tests/unit/*.test.mjs`) |
 | `npm run test:isolation` | Browser E2E: workbook isolation, multi-file sequential uploads, corrupt error handling, reloads, and My Files switching | `tests/e2e/dataset-isolation.mjs` |
-| `npm run test:workbook` | Browser E2E: `tests/fixtures/Cleanlytics_Real_World_Test.xlsx` vs. `Cleanlytics_Test_Answer_Key.txt`, live filter recalculation, inline edits, exports, Light/Dark screenshots | `tests/e2e/real-workbook.mjs` |
+| `npm run test:workbook` | Browser E2E: `tests/fixtures/AnalysisLab_Real_World_Test.xlsx` vs. `AnalysisLab_Test_Answer_Key.txt`, live filter recalculation, inline edits, exports, Light/Dark screenshots | `tests/e2e/real-workbook.mjs` |
 | `node tests/run.mjs --messy` | 500-row Excel cleaning, relationships, exports, overrides and undo | `tests/e2e/real-workbook.mjs` |
 | `npm run test:e2e` | Runs E2E suites (`unchanged-retail`, `seven`, `isolation`, `workbook`, `messy-500`) sequentially against production build | `tests/run.mjs --e2e` |
 | `npm run test:bench` | 10K, 100K, and 1M row upload, cleaning preview, spreadsheet preview, and dashboard timings | `tests/benchmarks/excel-benchmark.mjs` |

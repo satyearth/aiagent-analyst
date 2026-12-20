@@ -61,9 +61,9 @@ export async function verifyDatasetIsolation(page, base) {
   assert.match(await page.locator("main").innerText(), /Sample_Retail_Workbook/i);
 
   // 2. Upload File 1 (Real-world 5-sheet workbook) into SAME session -> strictly isolated from example workbook
-  const realBuf = await readFile("tests/fixtures/Cleanlytics_Real_World_Test.xlsx");
+  const realBuf = await readFile("tests/fixtures/AnalysisLab_Real_World_Test.xlsx");
   await page.goto(base + "/upload");
-  await uploadWorkbookAndOpenPreview(page, "Cleanlytics_Real_World_Test.xlsx", realBuf);
+  await uploadWorkbookAndOpenPreview(page, "AnalysisLab_Real_World_Test.xlsx", realBuf);
   await page.locator(".ss-table .ss-rownum").first().waitFor({ timeout: 20000 });
   assert.match(await page.locator(".ss-table").innerText(), /O0001/);
   assert.doesNotMatch(await page.locator("main").innerText(), /Sample_Retail_Workbook/i);
@@ -82,7 +82,7 @@ export async function verifyDatasetIsolation(page, base) {
   await page.waitForURL("**/dashboard");
   await page.locator(".bn-metrics").waitFor({ timeout: 30000 });
   const dash1 = await page.locator("main").innerText();
-  assert.match(dash1, /Cleanlytics_Real_World_Test/);
+  assert.match(dash1, /AnalysisLab_Real_World_Test/);
   assert.match(dash1, /Net sales\s+₹/);
   assert.doesNotMatch(dash1, /Sample_Retail_Workbook/i);
 
@@ -185,7 +185,7 @@ export async function verifyDatasetIsolation(page, base) {
   const filesText = await page.locator("main").innerText();
   assert.match(filesText, /Marketing_Campaigns\.xlsx/);
   assert.match(filesText, /HR_Workforce_Pay\.xlsx/);
-  assert.match(filesText, /Cleanlytics_Real_World_Test\.xlsx/);
+  assert.match(filesText, /AnalysisLab_Real_World_Test\.xlsx/);
   assert.match(filesText, /Sample_Retail_Workbook\.xlsx/);
 
   const hrCard = page.locator("li", { hasText: "HR_Workforce_Pay.xlsx" });

@@ -1,6 +1,6 @@
-CLEANLYTICS — MANUAL TEST ANSWER KEY
+ANALYSISLAB — MANUAL TEST ANSWER KEY
 Synthetic business: Northstar Retail | January–June 2026
-Do NOT import this answer key. Import only Cleanlytics_Real_World_Test.xlsx.
+Do NOT import this answer key. Import only AnalysisLab_Real_World_Test.xlsx.
 
 1. Workbook structure
 Sales: A4:I245 (headers row 4, 241 data rows before cleaning).

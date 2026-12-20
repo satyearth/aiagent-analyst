@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { zipSync, strToU8 } from "fflate";
+import { zipSync, unzipSync, strFromU8, strToU8 } from "fflate";
 
 const esc = s => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const mainNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -93,6 +93,31 @@ export async function verifySecurityAndBackup(page, base) {
     "../evil.bin": strToU8("abc"),
   });
   await page.goto(base + "/files");
+  await page.locator("main .ws-action-menu summary").first().click();
+  const [archive] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download backup (.zip)" }).first().click(),
+  ]);
+  assert.ok(archive.suggestedFilename().endsWith(".analysislab.zip"));
+  const entries = unzipSync(await readFile(await archive.path()));
+  const manifest = JSON.parse(strFromU8(entries["manifest.json"]));
+  assert.equal(manifest.app, "analysislab");
+  const saved = page.locator("main li.bn-panel");
+  let expected = await saved.count();
+  for (const app of ["analysislab", "cleanlytics"]) {
+    await page.reload();
+    entries["manifest.json"] = strToU8(JSON.stringify({ ...manifest, app }));
+    await page.getByLabel("Restore backup", { exact: true }).setInputFiles({
+      name: "project." + app + ".zip", mimeType: "application/zip", buffer: Buffer.from(zipSync(entries)),
+    });
+    await saved.nth(expected++).waitFor();
+    await page.reload();
+    await saved.nth(expected - 1).waitFor();
+    assert.equal(await saved.count(), expected);
+    assert.equal(await page.getByText("security.xlsx", { exact: true }).count(), expected);
+  }
+  console.log("Current and legacy backup restore passed");
+  await page.reload();
   await page.getByLabel("Restore backup", { exact: true }).setInputFiles({
     name: "traversal.cleanlytics.zip",
     mimeType: "application/zip",

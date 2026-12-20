@@ -25,8 +25,8 @@ export async function unchangedRetail(chromium,options,base){
   const expected=JSON.parse(await readFile("tests/fixtures/messy-500.expected.json","utf8")).totals;
   const metrics=["Orders","Units sold","Gross sales","Discounts","Net sales","COGS","Gross profit","Operating expenses","Operating result","Stock quantity","Out-of-stock products"];
   const fixtures=[
-    ["Cleanlytics_Messy_500.xlsx",["records","units","gross","discount","net","cost","profit","expenses","result","stock","zero"].map(k=>expected[k])],
-    ["Cleanlytics_Real_World_Test.xlsx",[240,702,null,null,799098,474495,324603,408450,-83847,358,1]]
+    ["AnalysisLab_Messy_500.xlsx",["records","units","gross","discount","net","cost","profit","expenses","result","stock","zero"].map(k=>expected[k])],
+    ["AnalysisLab_Real_World_Test.xlsx",[240,702,null,null,799098,474495,324603,408450,-83847,358,1]]
   ];
   try{
     await open();

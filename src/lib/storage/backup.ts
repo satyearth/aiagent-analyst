@@ -67,7 +67,7 @@ const DatasetSchema = z.object({
 
 const BackupManifestSchema = z.object({
   version: z.literal(1),
-  app: z.literal("cleanlytics"),
+  app: z.enum(["analysislab", "cleanlytics"]),
   exportedAt: z.number(),
   project: z.object({
     id: z.string().min(1),
@@ -109,7 +109,7 @@ export async function exportProjectBackup(projectId: string) {
 
   const manifest = {
     version: 1 as const,
-    app: "cleanlytics" as const,
+    app: "analysislab" as const,
     exportedAt: Date.now(),
     project,
     datasets,
@@ -118,15 +118,15 @@ export async function exportProjectBackup(projectId: string) {
   entries["manifest.json"] = strToU8(JSON.stringify(manifest));
 
   const zipped = zipSync(entries, { level: 6 });
-  const stem = project.name.trim().replace(/[<>:"/\\|?*]+/g, "_") || "cleanlytics-project";
+  const stem = project.name.trim().replace(/[<>:"/\\|?*]+/g, "_") || "analysislab-project";
   return {
     blob: new Blob([new Uint8Array(zipped)], { type: "application/zip" }),
-    filename: `${stem}.cleanlytics.zip`,
+    filename: `${stem}.analysislab.zip`,
   };
 }
 
 export async function importProjectBackup(file: File): Promise<Project> {
-  if (!file.size) throw new Error("Choose a non-empty Cleanlytics backup archive.");
+  if (!file.size) throw new Error("Choose a non-empty AnalysisLab backup archive.");
   let entries: Record<string, Uint8Array>;
   try {
     let total = 0;

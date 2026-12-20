@@ -1,4 +1,4 @@
-CLEANLYTICS — 7-WORKBOOK ACCEPTANCE TEST SUITE
+ANALYSISLAB — 7-WORKBOOK ACCEPTANCE TEST SUITE
 Synthetic datasets only. Reference metrics use the cleaning and scope policy below.
 Upload only the XLSX files. Compare results after the documented safe fixes and approvals. Missing values and legitimate extremes must remain unchanged unless specifically stated.
 

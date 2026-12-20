@@ -68,7 +68,7 @@ export async function profile(data: Dataset) {
 }
 
 function fuzzyRows(data:Dataset,source=table(data.id)){
-  let key="__cleanlytics_record";
+  let key="__analysislab_record";
   while(data.columns.some(c=>c.name.toLowerCase()===key))key+="_";
   return {key,sql:`SELECT *,row_number() OVER () AS ${identifier(key)} FROM ${source}`};
 }
@@ -162,7 +162,7 @@ export function cleaningPlan(data: Dataset, step: Step, relation = table(data.id
       const order = data.columns.find(c => c.name === step.orderBy);
       if (!order) throw new Error("Choose an explicit ordering column.");
       const forward = step.op === "Forward fill";
-      let filled = "__cleanlytics_fill";
+      let filled = "__analysislab_fill";
       while (data.columns.some(c => c.name.toLowerCase() === filled)) filled += "_";
       const sort = [order, ...data.columns.filter(c => c !== order)].map(c => identifier(c.name)).join(", ");
       const frame = forward ? "UNBOUNDED PRECEDING AND CURRENT ROW" : "CURRENT ROW AND UNBOUNDED FOLLOWING";

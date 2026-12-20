@@ -272,7 +272,7 @@ export function MyFilesView() {
           <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={() => backupInput.current?.click()}>
             Restore backup
           </button>
-          <input hidden aria-label="Restore backup" ref={backupInput} type="file" accept=".zip,.cleanlytics.zip" onChange={e => void importBackup(e.target.files?.[0])} />
+          <input hidden aria-label="Restore backup" ref={backupInput} type="file" accept=".zip,.analysislab.zip,.cleanlytics.zip" onChange={e => void importBackup(e.target.files?.[0])} />
           {groups.length > 0 && <Link className="ws-primary" href="/upload">Upload workbook</Link>}
         </div>
       </header>

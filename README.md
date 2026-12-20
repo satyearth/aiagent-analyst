@@ -1,6 +1,6 @@
-# Cleanlytics
+# AnalysisLab
 
-Cleanlytics analyzes Excel workbooks in your browser. Open an `.xlsx` file, inspect the sheets, review cleaning suggestions, explore the dashboard and download a PDF report.
+AnalysisLab analyzes Excel workbooks in your browser. Open an `.xlsx` file, inspect the sheets, review cleaning suggestions, explore the dashboard and download a PDF report.
 
 **Upload → Preview → Clean → Dashboard → Report**
 

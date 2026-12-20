@@ -25,7 +25,7 @@ import { requestGroundedReportSummary, useLocalAiState } from "@/lib/intelligenc
 import { useDatasets } from "@/providers/dataset-provider";
 
 function safeFilePart(name: string): string {
-  return name.replace(/[<>:"/\\|?*\p{Cc}]/gu, "-").slice(0, 120) || "Cleanlytics";
+  return name.replace(/[<>:"/\\|?*\p{Cc}]/gu, "-").slice(0, 120) || "AnalysisLab";
 }
 
 export function ReportView({ data }: { data: Dataset }) {
@@ -267,7 +267,7 @@ export function ReportView({ data }: { data: Dataset }) {
           <article key={pg.id} className="rp-sheet">
             <div className="rp-accent-bar" aria-hidden="true" />
             <header className="rp-sheet-head">
-              <span className="rp-sheet-brand">CLEANLYTICS · EXECUTIVE ANALYSIS</span>
+              <span className="rp-sheet-brand">ANALYSISLAB · EXECUTIVE ANALYSIS</span>
               <span className="rp-sheet-meta">{data.workbookName ?? shortDatasetLabel(data)} · {todayStr}</span>
             </header>
 
@@ -376,7 +376,7 @@ export function ReportView({ data }: { data: Dataset }) {
             </div>
 
             <footer className="rp-sheet-foot">
-              <span>Cleanlytics · Processed 100% locally in your browser</span>
+              <span>AnalysisLab · Processed 100% locally in your browser</span>
               <span>Section {pageIdx + 1} of {pages.length}</span>
             </footer>
           </article>

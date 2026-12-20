@@ -1,10 +1,10 @@
-# Cleanlytics Architecture
+# AnalysisLab Architecture
 
-Cleanlytics runs as a static/client-heavy Next.js 16 App Router application where every data operation occurs inside the user's browser.
+AnalysisLab runs as a static/client-heavy Next.js 16 App Router application where every data operation occurs inside the user's browser.
 
 ## Analytical scope and evidence (2026-12-13)
 
-The workbook flow uses /sources, /upload, /preview, /clean, /cleaned, /dashboard and /report. The original blob stays separate from regenerated exports. worksheetRow resolves source offsets and excluded rows. Formula metadata describes cached values. Cleanlytics does not evaluate Excel expressions.
+The workbook flow uses /sources, /upload, /preview, /clean, /cleaned, /dashboard and /report. The original blob stays separate from regenerated exports. worksheetRow resolves source offsets and excluded rows. Formula metadata describes cached values. AnalysisLab does not evaluate Excel expressions.
 
 computeWorkbookAnalysis shares one promise between dashboard and report. The key includes active table identity, workbook versions, schema, relationships, domain and filters. Failed requests are evicted. Superseded computations can still finish in the background.
 
