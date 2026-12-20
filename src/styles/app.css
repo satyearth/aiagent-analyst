@@ -2083,7 +2083,8 @@ a.app-stage-link:hover {
   .wb-shell .wb-body-split {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,45%)}
   .wb-shell .wb-side-panel {border-radius:16px 16px 0 0;border:1px solid var(--line-strong);min-height:0}
   .dashboard-page .bn-plots {grid-template-columns:repeat(2,minmax(0,1fr))}
-  .dashboard-page .db-kpis-strip {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .dashboard-page .db-kpis-strip {display:flex;flex-wrap:wrap}
+  .dashboard-page .db-kpis-strip>.db-kpi-cell {flex:1 1 30%;min-width:0}
 }
 @media(max-width:720px){
   .app-shell .app-shell-container,.app-shell .app-main:not(.app-main-wide),.app-shell[data-workbook=true] .app-shell-container {width:calc(100% - 24px)}
@@ -2104,7 +2105,7 @@ a.app-stage-link:hover {
   .sc-panel .sc-panel-foot {padding:8px;gap:4px}
   .dashboard-page .bn-plots {grid-template-columns:minmax(0,1fr)}
   .dashboard-page .bn-plots>.bn-panel {padding:12px}
-  .dashboard-page .db-kpis-strip {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dashboard-page .db-kpis-strip {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   .dashboard-page .db-kpis-strip>.db-kpi-cell:last-child:nth-child(odd) {grid-column:1/-1}
   .dashboard-page .db-kpi-val {font-size:clamp(.98rem,4.6vw,1.2rem)}
   .ws .ws-settings-section {padding:16px}
@@ -2115,6 +2116,17 @@ a.app-stage-link:hover {
   .wb-shell .wb-body-split {grid-template-columns:minmax(0,1fr) min(42%,340px);grid-template-rows:minmax(0,1fr)}
   .sc-panel-head .sc-panel-sub {display:none}
 }
+
+/* Keep short comparisons compact and let the last chart use the full row. */
+.dashboard-page .bn-plots > .bn-panel:last-child:nth-child(odd) {grid-column:1/-1}
+.dashboard-page .bn-plots > :is([data-rows="1"],[data-rows="2"],[data-rows="3"]) .ws-chart {height:186px}
+.dashboard-page .bn-plots > :is([data-rows="10"],[data-rows="11"],[data-rows="12"]) .ws-chart {height:288px}
+.dashboard-page .bn-plots .db-card-finding {line-height:1.5;text-wrap:pretty}
+.ws :is(select,input[type="date"],.wb-tab,.sc-cell-chip):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.ws :is(.sc-panel,.wb-tab-strip,.db-filter-menu>div,.ss-scroll) {scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+.ws .sc-panel .sc-choice-note {overflow-wrap:anywhere}
+.ws input[type="date"] {font-variant-numeric:tabular-nums}
+.ws[data-dark="true"] input[type="date"] {color-scheme:dark}
 
 .ss-resize-handle {touch-action:none}
 .ss-resize-handle:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}

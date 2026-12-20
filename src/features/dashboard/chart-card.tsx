@@ -35,11 +35,12 @@ export function DashboardChartCard({
   onDownloadPng: () => void;
   busy: boolean;
 }) {
-  const kind = style.kind || chart.mapping.kind;
+  const requested = style.kind || chart.mapping.kind;
   const color = style.color || "";
 
   const showsShare = chart.mapping.kind === "bar"
-    && chart.result.rows.length <= 10
+    && ["sum", "count"].includes(chart.mapping.aggregation)
+    && chart.result.rows.length >= 2 && chart.result.rows.length <= 10
     && chart.result.rows.every(row => row[1] != null && Number(row[1]) >= 0)
     && chart.result.rows.some(row => Number(row[1]) > 0);
   const available = chart.mapping.kind === "line"
@@ -48,15 +49,13 @@ export function DashboardChartCard({
       ? [["bar", "Columns"], ...(showsShare ? [["donut", "Contribution"]] : [])]
       : [[chart.mapping.kind, "Distribution"]];
 
+  const kind = available.some(([value]) => value === requested) ? requested : chart.mapping.kind;
   return (
-    <section className={featured ? "bn-panel bn-stack db-card-featured" : "bn-panel bn-stack"}>
+    <section data-rows={chart.result.rows.length} className={featured ? "bn-panel bn-stack db-card-featured" : "bn-panel bn-stack"}>
       <div className="bn-line">
         <div>
           <h2>{chart.title}</h2>
-          <p className="bn-soft">
-            {chart.note}
-
-          </p>
+          {chart.note && chart.note !== chart.title && <p className="bn-soft">{chart.note}</p>}
         </div>
         <details className="db-actions"><summary className="ws-tool" aria-label={chart.title+" actions"}>Actions</summary><div>
           {canMoveLeft && (

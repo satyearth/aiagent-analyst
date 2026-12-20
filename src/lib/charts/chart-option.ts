@@ -35,21 +35,39 @@ export function buildChartOption(
   const baseColor = color ?? theme.palette[0];
   const palette = [baseColor, ...theme.palette.filter(c => c !== baseColor)];
   const rows = result.rows;
+  const unitLabel = result.columns[kind === "heatmap" ? 2 : 1] ?? "";
+  const currency = unitLabel.match(/\b(INR|USD|EUR|GBP|CAD|AUD|JPY)\b/i)?.[1].toUpperCase();
+  const suffix = unitLabel.includes("%") ? "%" : "";
+  const valueLabel = (value: number) => chartNumber(value) + suffix;
+  const details = new Intl.NumberFormat("en-US", {
+    ...(currency ? { style: "currency", currency } : {}),
+    maximumFractionDigits: 6,
+  });
+  const tooltip = {
+    ...chartTooltip(theme),
+    valueFormatter: (value: unknown) => typeof value === "number" ? details.format(value) + suffix : String(value ?? "—"),
+  };
+  const axisDate = (label: string) => {
+    if (!/^\d{4}-\d{2}$/.test(label)) return label;
+    const date = new Date(label + "-01T00:00:00Z");
+    return Number.isNaN(date.getTime()) ? label : date.toLocaleDateString("en-US", {month:"short",year:"2-digit",timeZone:"UTC"});
+  };
   const cats = rows.map(r => r[0] ?? "NULL");
   const values = rows.map(r => (r[1] === null ? null : Number(r[1])));
   if (["paired-line","grouped","stacked"].includes(kind)) {
     const trend = kind==="paired-line";
     return {
       ...chartChrome(theme),color:palette,
-      tooltip:{...chartTooltip(theme),trigger:"axis"},
+      tooltip:{...tooltip,trigger:"axis"},
       legend:{...chartLegend(theme),show:true,top:0,bottom:undefined},
-      grid:{left:8,right:16,top:40,bottom:12,containLabel:true},
+      grid:{left:8,right:16,top:36,bottom:8,containLabel:true},
       xAxis:{...chartAxis(theme,true),type:"category",data:cats,
-        axisLabel:{...chartAxis(theme,true).axisLabel,hideOverlap:true}},
-      yAxis:{...chartAxis(theme),type:"value",axisLabel:{...chartAxis(theme).axisLabel,formatter:chartNumber}},
+        axisLabel:{...chartAxis(theme,true).axisLabel,hideOverlap:true,formatter:axisDate}},
+      yAxis:{...chartAxis(theme),type:"value",axisLabel:{...chartAxis(theme).axisLabel,formatter:valueLabel}},
       series:result.columns.slice(1).map((name,i)=>({
         name,type:trend?"line":"bar",stack:kind==="stacked"?"total":undefined,
-        symbol:"circle",symbolSize:6,barMaxWidth:36,
+        symbol:"circle",symbolSize:5,barMaxWidth:32,lineStyle:{width:2.5},
+        showSymbol:rows.length<=18,emphasis:{focus:"series"},
         data:rows.map(row=>row[i+1]==null?null:Number(row[i+1]))
       }))
     } as EChartsOption;
@@ -64,13 +82,13 @@ export function buildChartOption(
     return {
       ...chartChrome(theme), grid:{left:10,right:12,top:28,bottom:12,containLabel:true},
       xAxis:{...chartAxis(theme,true),type:"category",data:cats},
-      yAxis:{...chartAxis(theme),type:"value",axisLabel:{...chartAxis(theme).axisLabel,formatter:chartNumber}},
+      yAxis:{...chartAxis(theme),type:"value",axisLabel:{...chartAxis(theme).axisLabel,formatter:valueLabel}},
       tooltip:{...chartTooltip(theme),trigger:"item",renderMode:"richText"},
       series:[{type:"custom",data:steps,encode:{x:0,y:[1,2],tooltip:3},
         renderItem:(params,api)=>{
           const [x,y]=api.coord([params.dataIndex,api.value(1)]);
           const end=api.coord([params.dataIndex,api.value(2)])[1];
-          const w=Math.min(56,api.getWidth()/10);
+          const w=Math.min(48,api.getWidth()/Math.max(8,steps.length*1.7));
           const value=Number(api.value(3));
           return {type:"group",children:[
             {type:"rect",shape:{x:x-w/2,y:Math.min(y,end),width:w,height:Math.abs(y-end)},style:{fill:value<0?palette[1]:baseColor}},
@@ -85,7 +103,7 @@ export function buildChartOption(
   const ys = Array.from(new Set(rows.map(r => r[1] ?? "NULL")));
   const xs = Array.from(new Set(cats));
   const mixed = kind === "heatmap";
-  const horizontal = kind === "bar" && rows.length <= 12 && (rows.length >= 6 || cats.some(c=>c.length>12));
+  const horizontal = kind === "bar" && rows.length <= 12 && (rows.length >= 4 || cats.some(c=>c.length>12));
   const line = ["line", "area"].includes(kind);
 
   const series = treemap
@@ -100,8 +118,8 @@ export function buildChartOption(
       ? {
           type: "pie",
           radius: kind === "donut" ? ["50%", "76%"] : "76%",
-          padAngle: rows.length > 1 ? 3 : 0,
-          itemStyle: { borderRadius: 6 },
+          padAngle: rows.length > 1 ? 1 : 0,
+          itemStyle: { borderRadius: 2 },
           data: rows.map((_, i) => ({ name: cats[i], value: values[i] })),
         }
       : mixed
@@ -121,10 +139,11 @@ export function buildChartOption(
                 showSymbol: line ? rows.length <= 24 : undefined,
                 symbol: "circle",
                 symbolSize: 6,
-                barMaxWidth: 46,
-                itemStyle: horizontal ? { borderRadius: [0,4,4,0] } : !line ? { borderRadius: [6, 6, 3, 3] } : undefined,
-                lineStyle: line ? { width: 2.25 } : undefined,
+                barMaxWidth: 32,
+                itemStyle: horizontal ? { borderRadius: [0,2,2,0] } : !line ? { borderRadius: [2, 2, 0, 0] } : undefined,
+                lineStyle: line ? { width: 2.5 } : undefined,
                 areaStyle: kind === "area" ? { opacity: 0.14 } : undefined,
+                emphasis: { focus: "self" },
                 data: values,
               };
 
@@ -132,29 +151,30 @@ export function buildChartOption(
   return {
     ...chartChrome(theme),
     color: palette,
-    tooltip: chartTooltip(theme),
-    legend: legend ? { ...chartLegend(theme), show: true } : undefined,
-    grid: { left: horizontal ? 8 : 24, right: 20, top: 20, bottom: legend ? 56 : 42, containLabel: true },
+    tooltip: line ? { ...tooltip, trigger: "axis" } : tooltip,
+    legend: legend || pie ? { ...chartLegend(theme), show: true } : undefined,
+    grid: { left: 4, right: 16, top: 16, bottom: legend ? 40 : 8, containLabel: true },
     xAxis: horizontal ? {
       ...chartAxis(theme), type:"value", minInterval:integerTicks ? 1 : undefined,
-      axisLabel:{...chartAxis(theme).axisLabel,formatter:chartNumber,hideOverlap:true},
+      axisLabel:{...chartAxis(theme).axisLabel,formatter:valueLabel,hideOverlap:true},
     } : cartesian
       ? {
           ...chartAxis(theme, kind !== "scatter"),
           type: kind === "scatter" ? "value" : "category",
           data: mixed ? xs : cats,
+          axisLabel: {...chartAxis(theme,true).axisLabel, formatter: kind === "scatter" ? chartNumber : axisDate, hideOverlap: true, width: 94, overflow:"truncate" },
           splitLine: { show: kind === "scatter", lineStyle: { color: theme.line, type: "dashed" } },
         }
       : undefined,
     yAxis: horizontal ? {
       ...chartAxis(theme,true), type:"category", inverse:true, data:cats,
-      axisLabel:{...chartAxis(theme,true).axisLabel,width:108,overflow:"truncate",interval:0},
+      axisLabel:{...chartAxis(theme,true).axisLabel,width:100,overflow:"truncate",interval:0,hideOverlap:true},
     } : cartesian
       ? {
           ...chartAxis(theme, mixed),
           type: mixed ? "category" : "value",
           minInterval: !mixed && integerTicks ? 1 : undefined,
-          axisLabel: mixed ? chartAxis(theme, true).axisLabel : { ...chartAxis(theme).axisLabel, formatter: chartNumber },
+          axisLabel: mixed ? {...chartAxis(theme,true).axisLabel,width:92,overflow:"truncate"} : { ...chartAxis(theme).axisLabel, formatter:valueLabel },
           data: mixed ? ys : undefined,
         }
       : undefined,

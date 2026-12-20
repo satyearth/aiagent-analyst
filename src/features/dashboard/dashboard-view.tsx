@@ -593,9 +593,9 @@ export function DashboardView({ data }: { data: Dataset }) {
           </p>
         )}
 
-        {analysis.insights.length > 0 && (
+        {analysis.insights.length > 1 && (
           <ul className="bn-bullets">
-            {analysis.insights.slice(1).map(line => <li key={line}>{line}</li>)}
+            {analysis.insights.slice(1).filter(line => !visibleCharts.some(c => c.finding && line.endsWith(c.finding))).map(line => <li key={line}>{line}</li>)}
           </ul>
         )}
         {analysis.limitations.length > 0 && (
