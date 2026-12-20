@@ -1,3 +1,4 @@
+import { chartFinding } from "./findings";
 import { worksheetCache } from "@/lib/cleaning/worksheet-cache";
 import { aggregate, finite, numeric, query, type Mapping, type Result } from "@/lib/analytics/analytics";
 import { buildSignalsFromSample, understandDataset, words } from "@/lib/analytics/semantic-analysis";
@@ -487,11 +488,19 @@ async function scanQuality(data: Dataset) {
   return { profile, issues, items, blankRows, genericHeaders, signals };
 }
 
-export async function analyzeBeginner(data: Dataset, domain?: string) {
+export async function beginnerContext(data: Dataset, domain?: string) {
   await ensureTable(data);
   const sample = await page(data, { search: "", filters: [], sorting: [], offset: 0, limit: 400 }).catch(() => ({ rows: [] as (string | null)[][] }));
   const signals = sample.rows.length ? buildSignalsFromSample(data.columns, sample.rows) : undefined;
   const semantic = understandDataset(data, { domain }, signals);
+  return { semantic, signals };
+}
+
+export async function analyzeBeginner(
+  data: Dataset, domain: string | undefined,
+  { semantic, signals }: Awaited<ReturnType<typeof beginnerContext>>,
+  source = table(data.id),
+) {
   const interpretation = domain ?? semantic.domain;
   const preferCosts = ["Accounting", "Finance", "Personal Finance", "Manufacturing", "Restaurant"].includes(interpretation);
   const fields = semantic.fields;
@@ -543,11 +552,11 @@ export async function analyzeBeginner(data: Dataset, domain?: string) {
       continue;
     }
     const column = identifier(field.name);
-    const coverage = await query(data, `SELECT count(${finite(column)}) AS valid FROM ${table(data.id)}`);
+    const coverage = await query(data, `SELECT count(${finite(column)}) AS valid FROM ${source}`);
     const valid = Number(coverage.rows[0]?.[0] ?? 0);
     if (!valid) continue;
     const definition = mapping("kpi", first, field.name, "sum");
-    const sum = await aggregate(data, definition, []);
+    const sum = await aggregate(data, definition, [], source);
     const value = sum.rows[0]?.[0];
     if (value == null || !Number.isFinite(Number(value))) continue;
     primarySum ??= field;
@@ -565,18 +574,19 @@ export async function analyzeBeginner(data: Dataset, domain?: string) {
   }
 
   // 2. HR / Compensation & useful named non-additive metrics (e.g. Average Salary, distinct Departments)
-  const compensationField = fields.find(f => f.subtype === "compensation" && numeric(f.type));
+  const compensationField = fields.find(f => f.subtype === "compensation" && numeric(f.type) && !semantic.currencyFields.length);
   const avgMetricFields = fields.filter(
-    f => numeric(f.type) && f.aggregatable && !f.additive && !f.genericName && f.subtype !== "unit_price",
+    f => numeric(f.type) && f.aggregatable && !f.additive && !f.genericName && f.subtype !== "unit_price"
+      && !(semantic.currencyFields.length && semantic.currencySensitive(f.role)),
   );
   for (const avgField of avgMetricFields) {
     if (metrics.length >= 4) break;
     const column = identifier(avgField.name);
-    const coverage = await query(data, `SELECT count(${finite(column)}) AS valid FROM ${table(data.id)}`);
+    const coverage = await query(data, `SELECT count(${finite(column)}) AS valid FROM ${source}`);
     const valid = Number(coverage.rows[0]?.[0] ?? 0);
     if (!valid) continue;
     const definition = mapping("kpi", first, avgField.name, "avg");
-    const result = await aggregate(data, definition, []);
+    const result = await aggregate(data, definition, [], source);
     const value = result.rows[0]?.[0];
     if (value == null || !Number.isFinite(Number(value))) continue;
     const omitted = data.rowCount - valid;
@@ -592,19 +602,12 @@ export async function analyzeBeginner(data: Dataset, domain?: string) {
   }
 
   async function plot(title: string, note: string, definition: Mapping) {
-    const result = await aggregate(data, definition, []);
+    const result = await aggregate(data, definition, [], source);
     const valid = result.rows.filter(row => row[1] != null && Number.isFinite(Number(row[1])));
     if (!valid.length) return;
-    const top = valid[0];
-    const bottom = valid.at(-1)!;
-    const fmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
-    let finding: string | undefined;
-    if (definition.kind === "bar" && definition.aggregation !== "count" && top[0] && bottom[0] && valid.length > 1 && Number(top[1]) > Number(bottom[1])) {
-      finding = `${top[0]} led with ${fmt.format(Number(top[1]))}, compared with ${fmt.format(Number(bottom[1]))} for ${bottom[0]}.`;
-    }
-    if (definition.kind === "line" && valid.length > 1) {
-      finding = `Starts at ${fmt.format(Number(top[1]))} and ends at ${fmt.format(Number(bottom[1]))}.`;
-    }
+    const measure = definition.aggregation === "count" ? "records" : title.split(" by ")[0].replace(/ over time$/, "");
+    if (definition.kind === "bar" && valid.length < 2) return;
+    const finding = chartFinding(result.rows, definition.kind, measure, ["sum", "count"].includes(definition.aggregation));
     plots.push({ title, note, result, mapping: definition, finding });
   }
 
@@ -615,7 +618,7 @@ export async function analyzeBeginner(data: Dataset, domain?: string) {
   );
   const validCategories: { field: typeof chartableCategories[number]; distinct: number }[] = [];
   for (const cat of chartableCategories) {
-    const counts = await query(data, `SELECT count(DISTINCT ${identifier(cat.name)}) FROM ${table(data.id)} WHERE ${identifier(cat.name)} IS NOT NULL`);
+    const counts = await query(data, `SELECT count(DISTINCT ${identifier(cat.name)}) FROM ${source} WHERE ${identifier(cat.name)} IS NOT NULL`);
     const distinct = Number(counts.rows[0]?.[0] ?? 0);
     if (distinct >= 2 && distinct <= 24 && !(distinct > 6 && distinct >= data.rowCount * 0.85)) {
       validCategories.push({ field: cat, distinct });
@@ -646,15 +649,15 @@ export async function analyzeBeginner(data: Dataset, domain?: string) {
   // Primary comparison measure: additive Revenue/Profit/Quantity if present, otherwise average Salary/metric
   const barMeasure = primarySum
     ? { field: primarySum, agg: "sum" as const, prefix: "" }
-    : compensationField
-      ? { field: compensationField, agg: "avg" as const, prefix: "Average " }
+    : avgMetricFields.length
+      ? { field: compensationField ?? avgMetricFields[0], agg: "avg" as const, prefix: "Average " }
       : undefined;
 
   // Date trend (for native DATE/TIMESTAMP columns, preserving exact Orders test behavior)
   if (date && /DATE|TIME/i.test(date.type)) {
-    const coverage = await query(data, `SELECT min(${identifier(date.name)}),max(${identifier(date.name)}),count(DISTINCT ${identifier(date.name)}),count(*) FILTER (WHERE ${identifier(date.name)} IS NULL) FROM ${table(data.id)}`);
+    const coverage = await query(data, `SELECT min(${identifier(date.name)}),max(${identifier(date.name)}),count(DISTINCT ${identifier(date.name)}),count(*) FILTER (WHERE ${identifier(date.name)} IS NULL) FROM ${source}`);
     const [start, end, dateCount, missingDates] = coverage.rows[0] ?? [];
-    if (start && end && Number(dateCount) >= 2 && Number(dateCount) <= 120 && Number(missingDates) === 0) {
+    if (start && end && Number(dateCount) >= 2 && Number(dateCount) <= 100 && Number(missingDates) === 0) {
       await plot(
         `${primarySum ? primarySum.name : (interpretation === "HR" ? "Joining count" : "Records")} over time`,
         `${start} to ${end}`,

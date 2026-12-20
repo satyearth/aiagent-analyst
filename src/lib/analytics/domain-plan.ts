@@ -1,3 +1,4 @@
+import { chartFinding } from "./findings";
 import { monthChange } from "./sales-pivots";
 import { parsedDate } from "@/lib/cleaning/cleaning";
 import type { UnderstandResult } from "./semantic-analysis";
@@ -113,13 +114,11 @@ export async function planDomain(tables:Dataset[],filters:DashboardFilters|undef
   };
   function plot(section:string,title:string,dimension:string,measure:string,rows:Rows,kind:"bar"|"line"="bar",src:Dataset=primary) {
     if(!rows.length)return;
-    const ranked=rows.filter(r=>r[1]!=null).sort((a,b)=>Number(b[1])-Number(a[1]));
-    const top=ranked[0],last=ranked.at(-1);
-    const finding=top && last && ranked.length>1 && Number(top[1])!==Number(last[1])
-      ? `${top[0]} led with ${fmt(Number(top[1]))} · ${last[0]} had the lowest value at ${fmt(Number(last[1]))}.` : undefined;
+    const additive = !/mean|average|budget less/i.test(measure);
+    const finding = chartFinding(rows, kind, measure, additive);
     plan.charts.push({section,title,note:measure,finding,result:{columns:[dimension,measure],rows},
       sourceTable:labelOf(src),sourceVersion:src.step?.label??"Original",
-      mapping:{kind,dimension,measure,second:measure,aggregation:"sum",sort:"dimension"}});
+      mapping:{kind,dimension,measure,second:measure,aggregation:additive ? "sum" : "comparison",sort:"dimension"}});
   }
   async function scope(name:string,expr:string,from:string) {
     const values=(await run(`SELECT DISTINCT ${expr} FROM ${from} WHERE ${expr} IS NOT NULL ORDER BY 1 LIMIT 500`)).map(r=>r[0]!);

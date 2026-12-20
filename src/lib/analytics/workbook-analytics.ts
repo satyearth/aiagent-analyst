@@ -1,9 +1,10 @@
+import { chartFinding } from "./findings";
 import { analyticalSource } from "./analytical-source";
 import { parsedDate } from "@/lib/cleaning/cleaning";
 import { domainMetrics, planDomain } from "./domain-plan";
 import { monthChange, salesPivots } from "./sales-pivots";
 import { numeric, query, type Mapping, type Result } from "@/lib/analytics/analytics";
-import { analyzeBeginner, checkQuality, inspectConnectionSafety, type BeginnerAnalysis, type BeginnerQualityItem } from "@/lib/analytics/data-analysis";
+import { analyzeBeginner, beginnerContext, checkQuality, inspectConnectionSafety, type BeginnerAnalysis, type BeginnerQualityItem } from "@/lib/analytics/data-analysis";
 import { salesMeasures, understandDataset, words, type FieldInterpretation } from "@/lib/analytics/semantic-analysis";
 import type { Dataset } from "@/lib/storage/catalog";
 import type { Step } from "@/lib/cleaning/cleaning-options";
@@ -605,8 +606,11 @@ async function analyzeWorkbook(
       }
       const from = link.fromDatasetId===fact.id ? link.fromColumns : link.toColumns;
       const to = link.fromDatasetId===fact.id ? link.toColumns : link.fromColumns;
-      return from.length===1 && to.length===1 && identifier(from[0])===key
-        && words(from[0])===words(to[0]) && await uniqueLookup(lookup,to);
+      const factKey = fact.columns.find(c => c.name === from[0]);
+      const lookupKey = lookup.columns.find(c => c.name === to[0]);
+      return from.length === 1 && to.length === 1 && identifier(from[0]) === key
+        && Boolean(factKey && lookupKey && factKey.type === lookupKey.type)
+        && words(from[0]) === words(to[0]) && await uniqueLookup(lookup, to);
     },relation,(id,col)=>sources.get(id)?.units.get(col.slice(1,-1)));
     if(plan)return {...plan,definitions:[...definitions,...plan.definitions],tables,tableClassifications:classifications,appendCandidates,isBusinessModel:true,limitations:[...limitations,...plan.limitations]};
     // Choose an analytical/primary table if active points to a helper or duplicate sheet
@@ -617,15 +621,16 @@ async function analyzeWorkbook(
       ?? active;
     const targetLabel = primaryTarget.workbookTableName ?? primaryTarget.sheet ?? primaryTarget.name;
     const targetVersion = primaryTarget.step?.label ?? "Original";
-    const singleTable = await analyzeBeginner(primaryTarget, domainOverride);
+    const context = await beginnerContext(primaryTarget, domainOverride);
     const businessOnly = (items:WorkbookKpi[]) => items.some(k=>!["Records","Fields"].includes(k.title))
       ? items.filter(k=>!["Records","Fields"].includes(k.title)) : items;
 
     // Single-table analytics with live DuckDB Date/Category filtering
-    const activeSem = singleTable.semantic;
-    const dField = activeSem.fields.find(f => f.role === "Date and time");
-    const cField = activeSem.fields.find(f => f.role === "Category")
-      ?? activeSem.fields.find(f => f.role === "Text" && !/\b(id|name|email|phone)\b/i.test(f.name));
+    const activeSem = context.semantic;
+    const dates = activeSem.fields.filter(f => f.role === "Date and time");
+    const dField = dates.length === 1 ? dates[0] : undefined;
+    const cField = activeSem.fields.find(f => f.subtype === "category" && f.chartable
+      && !/\b(id|name|email|phone)\b/i.test(f.name));
 
     let dateMin = "";
     let dateMax = "";
@@ -662,104 +667,40 @@ async function analyzeWorkbook(
       clauses.push(`trim(CAST(${identifier(filterOptions.categoryColumn)} AS VARCHAR)) = ${literal(filters.categoryValue)}`);
     }
 
-    const derivedMetrics = await domainMetrics(primaryTarget,singleTable.semantic,clauses.length ? " WHERE " + clauses.join(" AND ") : "");
-    if (!clauses.length) {
-      const kpis: WorkbookKpi[] = singleTable.metrics.slice(0, 6).map(m => ({
-        title: m.title,
-        value: Number.isFinite(Number(m.value)) ? formatNumber(Number(m.value)) : m.value,
-        rawValue: Number(m.value) || 0,
-        note: m.note,
-        mapping: m.mapping,
-        sourceTable: targetLabel,
-        sourceVersion: targetVersion,
-        calculation: m.note,
-      }));
-      return {
-        primary: primaryTarget,
-        tables,
-        singleTable,
-        kpis: businessOnly([...derivedMetrics,...kpis]).slice(0,6),
-        charts: singleTable.plots.map(c => ({
-          ...c,
-          sourceTable: targetLabel,
-          sourceVersion: targetVersion,
-          calculation: c.note,
-        })),
-        insights: [...derivedMetrics.map(m=>m.title+" — "+m.value+" ("+m.note+")."), ...singleTable.plots.flatMap(p=>p.finding?[p.finding]:[]), ...insights, ...singleTable.notes],
-        limitations,
-        definitions: singleTable.definitions,
-        tableClassifications: classifications,
-        appendCandidates,
-        reportingPeriod: dateMin && dateMax ? `${dateMin} to ${dateMax}` : undefined,
-        isBusinessModel: false,
-        filterOptions,
-      };
+    const where = clauses.length ? " WHERE " + clauses.join(" AND ") : "";
+    const source = where ? `(SELECT * FROM ${table(primaryTarget.id)}${where}) matching` : table(primaryTarget.id);
+    const selection = where ? {
+      ...primaryTarget,
+      rowCount: Number((await query(primaryTarget, `SELECT count(*) FROM ${source}`)).rows[0][0]),
+    } : primaryTarget;
+    const derivedMetrics = selection.rowCount ? await domainMetrics(primaryTarget, activeSem, where) : [];
+    const singleTable = await analyzeBeginner(selection, domainOverride, context, source);
+    if (where && !selection.rowCount) limitations.push("No rows match these filters. Widen the selection to compare values.");
+    if (filters?.dateFrom || filters?.dateTo) {
+      singleTable.definitions.push({ term: "Date filter", meaning: (filters.dateFrom || dateMin) + " to " + (filters.dateTo || dateMax) });
     }
-
-    const where = ` WHERE ${clauses.join(" AND ")}`;
-    const cntRes = await query(primaryTarget, `SELECT count(*) FROM ${table(primaryTarget.id)}${where}`);
-    const filteredCount = Number(cntRes.rows[0]?.[0] ?? 0);
-    const kpis: WorkbookKpi[] = [
-      {
-        title: "Records",
-        value: filteredCount.toLocaleString(),
-        rawValue: filteredCount,
-        note: "Filtered rows",
-        sourceTable: targetLabel,
-        sourceVersion: targetVersion,
-        calculation: "Count of matching records",
-      },
-    ];
-
-    for (const field of singleTable.semantic.additiveFields.slice(0, 4)) {
-      if (singleTable.semantic.currencyFields.length && singleTable.semantic.currencySensitive(field.role)) continue;
-      const col = identifier(field.name);
-      const sumRes = await query(primaryTarget, `SELECT sum(CAST(${col} AS DOUBLE)) FROM ${table(primaryTarget.id)}${where}`);
-      if (sumRes.rows[0]?.[0] == null) continue;
-      const val = Number(sumRes.rows[0][0]);
-      if (!Number.isFinite(val)) continue;
-      kpis.push({
-        title: `Total ${field.name}`,
-        value: field.currency ? formatMoney(val, field.currency) : formatNumber(val),
-        rawValue: val,
-        note: "Recalculated from active filters",
-        sourceTable: targetLabel,
-        sourceVersion: targetVersion,
-        calculation: `Sum of ${field.name}`,
-      });
-    }
-
-    const filteredCharts: WorkbookChartCard[] = [];
-    for (const c of singleTable.plots) {
-      const dim = c.mapping.dimension;
-      const mea = c.mapping.measure;
-      const dMeta = primaryTarget.columns.find(col => col.name === dim);
-      if (!dMeta) continue;
-      if (c.mapping.kind === "line" && dField) {
-        const dSql = safeDateSql(identifier(dField.name), dField.type);
-        const aggExpr = c.mapping.aggregation === "sum" ? `ROUND(sum(COALESCE(CAST(${identifier(mea)} AS DOUBLE), 0)), 2)` : `count(*)`;
-        const res = await query(primaryTarget, `SELECT strftime(${dSql}, '%Y-%m') AS month, ${aggExpr} AS val FROM ${table(primaryTarget.id)}${where} AND ${dSql} IS NOT NULL GROUP BY 1 ORDER BY 1 ASC`);
-        filteredCharts.push({ ...c, note: "Monthly values for matching records", sourceTable: targetLabel, sourceVersion: targetVersion, result: { columns: c.result.columns, rows: res.rows.map(r => [r[0], r[1]]) } });
-      } else if (c.mapping.kind === "bar") {
-        const aggExpr = c.mapping.aggregation === "sum"
-          ? `ROUND(sum(COALESCE(CAST(${identifier(mea)} AS DOUBLE), 0)), 2)`
-          : c.mapping.aggregation === "avg"
-            ? `ROUND(avg(CAST(${identifier(mea)} AS DOUBLE)), 2)`
-            : `count(*)`;
-        const res = await query(primaryTarget, `SELECT trim(CAST(${identifier(dim)} AS VARCHAR)) AS grp, ${aggExpr} AS val FROM ${table(primaryTarget.id)}${where} AND ${identifier(dim)} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 12`);
-        filteredCharts.push({ ...c, sourceTable: targetLabel, sourceVersion: targetVersion, result: { columns: c.result.columns, rows: res.rows.map(r => [r[0], r[1]]) } });
-      } else {
-        continue;
-      }
-    }
-
+    const kpis: WorkbookKpi[] = singleTable.metrics.slice(0, 6).map(m => ({
+      title: m.title,
+      value: Number.isFinite(Number(m.value)) ? formatNumber(Number(m.value)) : m.value,
+      rawValue: Number(m.value) || 0,
+      note: m.note,
+      mapping: m.mapping,
+      sourceTable: targetLabel,
+      sourceVersion: targetVersion,
+      calculation: m.note,
+    }));
     return {
       primary: primaryTarget,
       tables,
       singleTable,
       kpis: businessOnly([...derivedMetrics,...kpis]).slice(0,6),
-      charts: filteredCharts.map(c=>({...c,finding:undefined})),
-      insights: businessOnly([...derivedMetrics,...kpis]).map(m=>m.title+" — "+m.value+" in the filtered selection."),
+      charts: singleTable.plots.map(c => ({
+        ...c,
+        sourceTable: targetLabel,
+        sourceVersion: targetVersion,
+        calculation: c.note,
+      })),
+      insights: [...derivedMetrics.map(m=>m.title+" — "+m.value+" ("+m.note+")."), ...singleTable.plots.flatMap(p=>p.finding?[p.finding]:[]), ...insights, ...singleTable.notes],
       limitations,
       definitions: singleTable.definitions,
       tableClassifications: classifications,
@@ -1007,7 +948,13 @@ async function analyzeWorkbook(
     if (!link) return;
     const names = link.fromDatasetId===sales.id ? link.toColumns : link.fromColumns;
     const factColumns = link.fromDatasetId===sales.id ? link.fromColumns : link.toColumns;
-    if (factColumns.length !== names.length || factColumns.some(name=>!sales.columns.some(c=>c.name===name))) return;
+    if (factColumns.length !== names.length || factColumns.some((name, index) => {
+      const key = sales.columns.find(c => c.name === name);
+      return !key || key.type !== target.columns.find(c => c.name === names[index])?.type;
+    })) {
+      limitations.push("Incompatible lookup keys prevented a join to " + (target.workbookTableName ?? target.name) + ".");
+      return;
+    }
     if (await uniqueLookup(target,names)) return link;
     limitations.push("Duplicate or empty lookup keys prevented a join to " + (target.workbookTableName ?? target.name) + ".");
   }
@@ -1068,7 +1015,7 @@ async function analyzeWorkbook(
         charts.push({
           title: "Net sales by category",
           note: currency ? `Amounts in ${currency}` : "Grouped by product category",
-          finding: rows[0] ? `${rows[0][0]} leads at ${formatMoney(Number(rows[0][1]), currency)}.` : undefined,
+          finding: chartFinding(rows, "bar", "net sales", true),
           result: { columns: [prodCatCol.name, "Net sales"], rows },
           mapping: { kind: "bar", dimension: prodCatCol.name, measure: priceCol.name, second: priceCol.name, aggregation: "sum", sort: "descending" },
         });
@@ -1113,12 +1060,9 @@ async function analyzeWorkbook(
       GROUP BY 1 HAVING count(${lineNetExpr}) > 0 ORDER BY 1 ASC
     `);
     if (mRes.rows.length >= 2) {
-      const ranked = [...mRes.rows].sort((a,b)=> Number(b[1])-Number(a[1]));
-      const high = ranked[0], low = ranked.at(-1)!;
-      const comparison = `Highest monthly sales: ${high[0]} (${money(Number(high[1]))}). Lowest: ${low[0]} (${money(Number(low[1]))}).`;
-      insights.unshift(comparison);
-      const growth = valid === records && dated === records ? monthChange(mRes.rows,salesStart,salesEnd) : undefined;
-      if (growth) insights.splice(1,0,growth);
+      const comparison = valid === records && dated === records
+        ? monthChange(mRes.rows, salesStart, salesEnd, amountLabel.toLowerCase()) : undefined;
+      if (comparison) insights.unshift(comparison);
       limitations.push("Monthly totals cover observed dates only. Boundary months may be partial. Growth requires adjacent months inside the observed range.");
       if (qtyCount === records) charts.push({
         title:"Monthly quantity", note:"Units sold by month",
@@ -1135,7 +1079,7 @@ async function analyzeWorkbook(
         title: "Monthly " + amountLabel.toLowerCase(),
         note: salesStart && salesEnd ? `${salesStart} to ${salesEnd}` : "Monthly trend",
         finding: comparison,
-        result: { columns: ["Month", "Net sales"], rows: mRes.rows.map(r => [r[0], r[1]]) },
+        result: { columns: ["Month", amountLabel], rows: mRes.rows.map(r => [r[0], r[1]]) },
         mapping: { kind: "line", dimension: dateCol.name, measure: priceCol.name, second: priceCol.name, aggregation: "sum", sort: "dimension" },
       });
     }
@@ -1158,8 +1102,8 @@ async function analyzeWorkbook(
     if (chRes.rows.length >= 2) {
       charts.push({
         title: `Net sales by ${channelCol.name.toLowerCase()}`,
-        note: "Channels grouped cleanly",
-        finding: `${chRes.rows[0][0]} leads at ${formatMoney(Number(chRes.rows[0][1]), currency)}.`,
+        note: "Recorded amounts by channel",
+        finding: chartFinding(chRes.rows, "bar", "net sales", true),
         result: { columns: [channelCol.name, "Net sales"], rows: chRes.rows.map(r => [r[0], r[1]]) },
         mapping: { kind: "bar", dimension: channelCol.name, measure: priceCol.name, second: priceCol.name, aggregation: "sum", sort: "descending" },
       });
@@ -1442,7 +1386,7 @@ export const overviewChartLimit = 4;
 export function buildWorkbookReport(
   data: Dataset,
   analysis: WorkbookAnalysis,
-  opts?: { charts?: WorkbookChartCard[]; aiSummary?: string; cleanedSheetsCount?: number; unresolvedIssuesCount?: number },
+  opts?: { charts?: WorkbookChartCard[]; aiSummary?: string; cleanedSheetsCount?: number; unresolvedIssuesCount?: number; qualityNote?: string },
 ): Report {
   const section = (part: Pick<Section, "kind" | "title" | "text"> & { result?: Result }): Section => ({
     ...part,
@@ -1504,14 +1448,16 @@ export function buildWorkbookReport(
         title: c.title,
         text: [
           c.sourceTable ? `${c.sourceTable} (${c.sourceVersion ?? "Original"}) · ${c.note}` : c.note,
-          c.finding,
+          c.finding && !analysis.insights.slice(0, 2).includes(c.finding) ? c.finding : undefined,
         ].filter(Boolean).join(" — "),
         result: c.result,
       })),
     });
   }
 
-  const remainingInsights = analysis.insights.slice(2);
+  const remainingInsights = [...new Set(analysis.insights)].slice(2)
+    .filter(line => !charts.some(c => c.finding && line.endsWith(c.finding)));
+  const disclosures = [opts?.qualityNote, ...analysis.limitations].filter(Boolean);
   const closingSections: Section[] = [
     ...(remainingInsights.length ? [section({
       kind: "narrative",
@@ -1541,8 +1487,8 @@ export function buildWorkbookReport(
     section({
       kind: "narrative",
       title: "Data quality & limitations",
-      text: analysis.limitations.length
-        ? analysis.limitations.map(item => `• ${item}`).join("\n")
+      text: disclosures.length
+        ? disclosures.map(item => `• ${item}`).join("\n")
         : "Review source values and reporting coverage before comparing periods.",
     }),
   ];

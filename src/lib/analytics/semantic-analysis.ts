@@ -294,7 +294,7 @@ function classifyFieldInner(
 
   // 2. Identifiers (ID, SKU, Employee ID, code, unique sequential integers)
   if (
-    /\b(id|identifier|uuid|code|sku|zip|postal|phone|mobile|roll|emp\s*no|employee\s*no|invoice\s*no|order\s*no)\b/.test(n)
+    /\b(id|identifier|uuid|guid|barcode|serial number|tracking number|account number|code|sku|zip|postal|phone|mobile|roll|emp\s*no|employee\s*no|invoice\s*no|order\s*no)\b/.test(n)
     || (/\b(no|number)$/.test(n) && !/\b(quantity|items|units|employees)\b/.test(n))
     || (!isNum && signal && signal.nonNullCount >= 3 && signal.idPatternCount / signal.nonNullCount >= 0.7 && uniqueRatio >= 0.75)
     || (isNum && signal && signal.nonNullCount >= 4 && signal.sequentialScore >= 0.8 && !/\b(year|age|count|qty|salary|price|amount|total|score|revenue)\b/.test(n))
@@ -306,7 +306,7 @@ function classifyFieldInner(
     };
   }
 
-  if (isNum && /\b(stock|on hand|balance|snapshot|reorder level)\b/.test(n)) {
+  if (isNum && /\b(stock|on hand|balance|snapshot|reorder level|cumulative|running total|headcount|year to date|ytd)\b/.test(n)) {
     return {
       name: col.name, column: col.name, type: col.type, role: "Snapshot", subtype: "quantity",
       additive: false, aggregatable: false, chartable: false, meaningfulSummary: "none", genericName: generic,
@@ -317,7 +317,8 @@ function classifyFieldInner(
   // 3. Dates (typed OR header keywords OR date-like text values)
   if (
     isDate
-    || /\b(date|time|month|year|day|created|updated|joined|joining|hired|hire|dob|timestamp)\b/.test(n)
+    || (/\b(date|time|month|year|day|created|updated|joined|joining|hired|hire|dob|timestamp)\b/.test(n)
+      && !/\b(lead time|response time|wait time|cycle time|duration|minutes|seconds|hours|per day|per month|per year)\b/.test(n))
     || (!isNum && signal && signal.nonNullCount >= 2 && signal.dateLikeCount / signal.nonNullCount >= 0.7)
   ) {
     return {
@@ -353,6 +354,14 @@ function classifyFieldInner(
       name: col.name, column: col.name, type: col.type, role: "Cost", subtype: "money_total",
       additive: true, aggregatable: true, chartable: false, meaningfulSummary: "sum", genericName: generic, currency,
       reason: "An explicit discount amount is additive across transactions.", clarification,
+    };
+  }
+
+  if (isNum && /\b(per|average|avg|median|mean)\b/.test(n) && !/\b(price|cost per unit)\b/.test(n)) {
+    return {
+      name: col.name, column: col.name, type: col.type, role: "Number", subtype: "metric",
+      additive: false, aggregatable: false, chartable: false, meaningfulSummary: "none", genericName: generic,
+      reason: "A precomputed average or per-unit measure needs a denominator for a weighted summary.",
     };
   }
 
@@ -402,7 +411,7 @@ function classifyFieldInner(
   }
 
   // 9. Quantities & durations
-  if (/\b(qty|quantity|units|items|count|volume|orders|headcount|seats|tickets)\b/.test(n)) {
+  if (/\b(qty|quantity|units|items|count|volume|orders|clicks|impressions|conversions|visits|seats|tickets)\b/.test(n)) {
     return {
       name: col.name, column: col.name, type: col.type, role: "Quantity", subtype: "quantity",
       additive: true, aggregatable: true, chartable: false, meaningfulSummary: "sum", genericName: generic,

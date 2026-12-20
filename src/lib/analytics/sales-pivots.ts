@@ -44,17 +44,19 @@ export async function salesPivots(data: Dataset, dimensions: string[], where: st
        FROM base WHERE ${expr} IS NOT NULL AND v IS NOT NULL GROUP BY 2`).join(" UNION ALL ")}
     ), ranked AS (
       SELECT *, row_number() OVER (PARTITION BY idx ORDER BY value_sum DESC, grp) AS pos,
-      count(*) OVER (PARTITION BY idx) AS size, min(value_sum) OVER (PARTITION BY idx) AS low FROM totals
+      count(*) OVER (PARTITION BY idx) AS size, min(value_sum) OVER (PARTITION BY idx) AS low,
+      sum(value_sum) OVER (PARTITION BY idx) AS grouped_total FROM totals
     ) SELECT * FROM ranked WHERE pos <= 10 OR pos = size ORDER BY idx, pos`);
     for (const [i, group] of groups.entries()) {
       const rows = res.rows.filter(r => Number(r[0]) === i);
       if (rows.length < 2) continue;
       const first = rows[0], last = rows[rows.length - 1];
-      const share = total > 0 && Number(first[7]) >= 0 && Number(first[2]) <= total
+      const share = total > 0 && Number(first[7]) >= 0 && Number(first[8]) <= total + 0.000001
         ? ` (${(100 * Number(first[2]) / total).toFixed(1)}% of sales)` : "";
       const finding = Number(first[2]) === Number(last[2])
         ? `All ${first[6]} groups recorded ${money(Number(first[2]))} each.`
-        : `${first[1]} led with ${money(Number(first[2]))}${share}. Lowest: ${last[1]} at ${money(Number(last[2]))}.`;
+        : `${first[1]} contributed ${money(Number(first[2]))}${share} from ${first[4]} records.`
+          + (share && rows.length > 3 ? ` The top two groups account for ${(100 * (Number(first[2]) + Number(rows[1][2])) / total).toFixed(1)}%.` : "");
       if (i < dimensions.length && insights.length < 3) insights.push(`${group.name} — ${finding}`);
       const top = rows.slice(0, 10);
       let cumulative = 0;

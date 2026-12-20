@@ -62,6 +62,9 @@ try {
     const runE2e = runAll || flags.has("--e2e") || flags.size === 0;
     const runIntegration = runAll || flags.has("--integration");
 
+    if (flags.has("--refinement") || runAll) {
+      await runBrowserSuite("e2e:refinement", page => import("./e2e/refinement.mjs").then(m => m.verifyRefinement(page, base)));
+    }
     if(flags.has("--unchanged-retail") || runE2e){
       await import("./e2e/unchanged-retail.mjs").then(m=>m.unchangedRetail(chromium,launchOpts,base));
     }
