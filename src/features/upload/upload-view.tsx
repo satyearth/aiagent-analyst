@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { excelAccept, inspectUploads, inspectUploadTable, type UploadTable } from "@/lib/parsing/file-import";
-import { discard } from "@/lib/database/engine";
+import { database, discard } from "@/lib/database/engine";
 import {
   listAllCatalogWorkbooks,
   readBeginnerUpload,
@@ -126,6 +126,9 @@ export function UploadView() {
 
   useEffect(() => {
     mounted.current = true;
+    router.prefetch("/preview");
+    // Overlap the local worker and Wasm startup with the file picker.
+    void database().catch(() => {});
     const tables = temporary.current;
     return () => {
       mounted.current = false;
@@ -133,7 +136,7 @@ export function UploadView() {
       for (const id of tables) void discard(id).catch(() => {});
       tables.clear();
     };
-  }, []);
+  }, [router]);
 
   async function persist(next: BeginnerUploadDraft) {
     draft.current = next;

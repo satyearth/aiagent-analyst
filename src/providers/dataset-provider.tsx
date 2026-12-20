@@ -61,8 +61,8 @@ export function DatasetProvider({ children }: { children: ReactNode }) {
 
   async function select(id: string) {
     try {
-      const current = await loadCatalog();
-      await selectDataset(current.project.id, id);
+      const projectId = state?.project.id ?? (await loadCatalog()).project.id;
+      await selectDataset(projectId, id);
       await changed();
       setError("");
     } catch (e) { setError(String(e)); }

@@ -1,13 +1,14 @@
 import type { Result } from "@/lib/analytics/analytics";
 import type { Dataset } from "@/lib/storage/catalog";
-import { discard, inspectWithMeta, page, workbook, type ImportOptions } from "@/lib/database/engine";
+import { discard, inspectWithMeta, page, type ImportOptions } from "@/lib/database/engine";
 import { decodeBytes, detectDelimitedMeta, splitDelimitedRecords, type WorkbookSheet } from "@/lib/parsing/import-parsers";
 import {
   detectWorksheetStructure,
   type DetectedRegion,
   type DetectedRegionRole,
 } from "@/lib/parsing/workbook-structure";
-import { extractXlsxFormulaMeta, type SheetFormulaMeta } from "@/lib/parsing/xlsx-meta";
+import { readWorkbook } from "./workbook-reader";
+import type { SheetFormulaMeta } from "@/lib/parsing/xlsx-meta";
 
 export const excelAccept = ".xlsx";
 export const beginnerAccept = ".xlsx,.csv";
@@ -368,11 +369,11 @@ export async function inspectUploads(
       let sheets: WorkbookSheet[];
       let formulaMap: Map<string, SheetFormulaMeta> = new Map();
       try {
-        [sheets, formulaMap] = await Promise.all([
-          workbook(file),
-          extractXlsxFormulaMeta(file).catch(() => new Map<string, SheetFormulaMeta>()),
-        ]);
+        const decoded = await readWorkbook(file, true, signal);
+        sheets = decoded.sheets;
+        formulaMap = decoded.formulas ?? formulaMap;
       } catch {
+        signal?.throwIfAborted();
         tables.push({
           key: `${file.name}:error`,
           title: file.name,

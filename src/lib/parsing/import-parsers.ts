@@ -166,7 +166,17 @@ export async function validateFileHeader(file: File, ext: string) {
   }
 }
 
-export async function computeFileFingerprint(blob: Blob): Promise<string> {
+const fingerprints = new WeakMap<Blob, Promise<string>>();
+export function computeFileFingerprint(blob: Blob) {
+  const cached = fingerprints.get(blob);
+  if (cached) return cached;
+  const result = fingerprint(blob);
+  fingerprints.set(blob, result);
+  void result.catch(() => fingerprints.delete(blob));
+  return result;
+}
+
+async function fingerprint(blob: Blob): Promise<string> {
   const slice = await blob.slice(0, 64 * 1024 * 1024).arrayBuffer();
   if (typeof crypto !== "undefined" && crypto.subtle) {
     const hash = await crypto.subtle.digest("SHA-256", slice);

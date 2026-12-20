@@ -1,4 +1,5 @@
 import { AsyncDuckDB, VoidLogger, type WorkerTaskReturnType, type WorkerTaskVariant } from "@duckdb/duckdb-wasm";
+import { readWorkbook } from "@/lib/parsing/workbook-reader";
 import { original, type Dataset } from "@/lib/storage/catalog";
 import {
   computeFileFingerprint,
@@ -105,23 +106,17 @@ export const identifier = (s: string) => '"' + s.replaceAll('"', '""') + '"';
 export const literal = (s: string) => "'" + s.replaceAll("'", "''") + "'";
 export const table = (id: string) => identifier("data_" + id);
 
-export async function workbook(file: Blob): Promise<WorkbookSheet[]> {
-  // Avoid building a DOM for large, plain tabular exports. Styled workbooks
-  // require Excel number/date formats and always use the full reader.
-  if (file.size > 180_000) {
-    const { readXlsxIterativeFallback } = await import("@/lib/parsing/xlsx-fast-reader");
-    try { return await readXlsxIterativeFallback(file, true); } catch { /* full reader below */ }
-  }
-  try {
-    const { default: read } = await import("read-excel-file/browser");
-    return await read(await file.arrayBuffer(), { trim: false });
-  } catch (err) {
-    if (err instanceof RangeError || (err instanceof Error && /call stack/i.test(err.message))) {
-      const { readXlsxIterativeFallback } = await import("@/lib/parsing/xlsx-fast-reader");
-      return readXlsxIterativeFallback(file);
-    }
-    throw err;
-  }
+// Sibling worksheets share one immutable stored blob. Keep only the most
+// recent decode briefly so sequential sheet switches also benefit.
+let recent: { key: string; sheets: Promise<WorkbookSheet[]> } | undefined;
+function restoredSheets(data: Dataset) {
+  const key = data.storageKey ?? data.id;
+  if (recent?.key === key) return recent.sheets;
+  const sheets = original(data).then(file => readWorkbook(file)).then(result => result.sheets);
+  recent = { key, sheets };
+  const release = () => { if (recent?.sheets === sheets) recent = undefined; };
+  void sheets.then(() => setTimeout(release, 30_000), release);
+  return sheets;
 }
 
 function sliceSheetRows(rows: WorkbookSheet["data"], options?: ImportOptions) {
@@ -189,18 +184,19 @@ function normalizeDelimited(rawBytes: Uint8Array, ext: string, options?: ImportO
   };
 }
 
-async function materialize(data: Pick<Dataset, "id" | "format" | "sheet">, file: Blob, sheet?: WorkbookSheet, options?: ImportOptions) {
+async function materialize(data: Pick<Dataset, "id" | "format" | "sheet">, file: Blob | undefined, sheet?: WorkbookSheet, options?: ImportOptions) {
   let bytes: Uint8Array;
   let format = data.format;
   let detected: InspectResult["detected"] = {};
 
   if (format === "xlsx") {
-    const sheets = sheet ? [sheet] : await workbook(file);
-    const selected = sheet ?? (data.sheet === undefined ? sheets[0] : sheets.find(s => s.sheet === data.sheet));
+    const selected = sheet;
     if (!selected?.data.length) throw new Error("The selected table or worksheet is empty.");
     const rows = sliceSheetRows(selected.data, options);
     bytes = rowsToCsvBytes(rows);
     format = "csv";
+  } else if (!file) {
+    throw new Error("The original file is unavailable.");
   } else if (["csv", "tsv", "txt"].includes(format)) {
     const raw = new Uint8Array(await file.arrayBuffer());
     const normalized = normalizeDelimited(raw, format, options);
@@ -247,6 +243,7 @@ export async function inspectWithMeta(file: File, sheet?: WorkbookSheet, options
   const id = crypto.randomUUID();
   const format = file.name.split(".").pop()?.toLowerCase() || "csv";
   await validateFileHeader(file, format);
+  if (!sheet && format === "xlsx") sheet = (await readWorkbook(file)).sheets[0];
   const [detected, fingerprint] = await Promise.all([
     materialize({ id, format, sheet: sheet?.sheet }, file, sheet, options),
     computeFileFingerprint(file),
@@ -336,7 +333,11 @@ export async function ensureTable(data: Dataset) {
   const key=data.storageKey??data.id;
   const prior=loaded.get(data.id);
   if(prior && (!loadedVersion.has(data.id) || loadedVersion.get(data.id)===key)){
-    loadedVersion.set(data.id,key);await prior;return;
+    // Inspecting the first six rows happens before storage assigns a key.
+    // Bind that in-memory table only once saveUploadBatch has persisted it.
+    if (data.storageKey) loadedVersion.set(data.id, key);
+    await prior;
+    return;
   }
   const job=(async()=>{
     if(prior){
@@ -344,10 +345,11 @@ export async function ensureTable(data: Dataset) {
       const conn=await (await database()).connect();
       try{await conn.query("DROP TABLE IF EXISTS "+table(data.id));}finally{await conn.close();}
     }
+    const sheets = data.format === "xlsx" ? await restoredSheets(data) : undefined;
     await materialize(
       data,
-      await original(data),
-      undefined,
+      sheets ? undefined : await original(data),
+      data.sheet === undefined ? sheets?.[0] : sheets?.find(s => s.sheet === data.sheet),
       data.workbookImportOptions
         ?? (data.workbookHeaderRow === undefined ? undefined : { headerRow: data.workbookHeaderRow }),
     );
