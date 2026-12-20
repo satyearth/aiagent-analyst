@@ -144,12 +144,11 @@ export async function verifyRealWorkbook(page, base) {
   assert.equal(await dupCheckbox.isChecked(), false, "Duplicate removal must NOT be preselected");
   await dupCheckbox.check();
 
-  const titleCaseBox = page.getByLabel("Standardize capitalization (Title Case)");
-  if (await titleCaseBox.count()) {
-    assert.equal(await titleCaseBox.first().isChecked(), false, "Category merge must NOT be preselected");
-    for (let i = 0; i < await titleCaseBox.count(); i++) {
-      await titleCaseBox.nth(i).check();
-    }
+  const categoryBoxes = page.getByLabel(/Standardize capitalization/);
+  assert.ok(await categoryBoxes.count(), "Expected category variants on the Sales sheet");
+  for (const box of await categoryBoxes.all()) {
+    assert.equal(await box.isChecked(), false, "Category merge must NOT be preselected");
+    await box.check();
   }
 
   const prodLink = page.getByLabel("Connect Sales ↔ Products");

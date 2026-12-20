@@ -165,7 +165,15 @@ export function WorkbookWorkspace({
     return () => { live = false; };
   }, [shownDataset, WINDOW_SIZE, search, sorting, offset, advFilter, hasCleanedVersion, isReadOnlyOriginal, mode, rawRoot, data, reloadTick]);
 
-  // Check remaining unresolved quality recommendations on active cleaned sheet cleanly
+  // Start the next step after the first grid has painted. Large sheets
+  // wait for explicit navigation so a scan never delays initial browsing.
+  useEffect(() => {
+    if (mode !== "original" || loading || data.rowCount * data.columns.length > 100_000) return;
+    const timer = setTimeout(() => { void checkQuality(data).catch(() => {}); }, 100);
+    return () => clearTimeout(timer);
+  }, [mode, loading, data]);
+
+  // Check remaining recommendations on the active cleaned sheet.
   useEffect(() => {
     if (mode !== "cleaned") return;
     let live = true;

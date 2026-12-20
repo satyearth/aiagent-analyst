@@ -155,6 +155,7 @@ export async function computeDeepProfile(data: Dataset): Promise<ProfileSnapshot
       let maxLen: number | null = null;
       let dateFormat: string | null = null;
       let histogram: { bin: string; count: number }[] | undefined;
+      let variantEdits = 0;
       let categoryVariants: string[][] | undefined;
       let piiCount: number | undefined;
       let piiHints: string[] | undefined;
@@ -225,21 +226,29 @@ export async function computeDeepProfile(data: Dataset): Promise<ProfileSnapshot
 
         // Category casing/whitespace variant clusters (if cardinality is reasonable)
         if (unique > 1 && unique <= 500) {
-          const vRes = await conn.query(
-            `SELECT lower(${trimmed(col)}) AS norm, list(DISTINCT ${col}) AS variants
-             FROM ${source} WHERE ${present} GROUP BY 1 HAVING count(DISTINCT ${col}) > 1 LIMIT 8`,
+          // Prefer the most frequent observed spelling. Break ties by
+          // first appearance, and count cells that would actually change.
+          const values = await conn.query(
+            `WITH labels AS (
+               SELECT ${col} AS label, row_number() OVER () AS pos FROM ${source} WHERE ${present}
+             )
+             SELECT lower(${trimmed("label")}) AS norm, label, count(*) AS n
+             FROM labels GROUP BY 1, 2 ORDER BY 1, 3 DESC, min(pos)`,
           );
-          if (vRes.numRows > 0) {
-            categoryVariants = [];
-            for (let r = 0; r < vRes.numRows; r++) {
-              const rawList = vRes.getChildAt(1)!.get(r);
-              if (rawList && typeof rawList[Symbol.iterator] === "function") {
-                categoryVariants.push(Array.from(rawList as Iterable<string>).map(String));
-              }
-            }
+          const groups = new Map<string, { label: string; n: number }[]>();
+          for (const row of values.toArray()) {
+            const group = groups.get(row.norm) ?? [];
+            group.push({ label: row.label, n: Number(row.n) });
+            groups.set(row.norm, group);
+          }
+          categoryVariants = [];
+          for (const group of groups.values()) {
+            if (group.length < 2) continue;
+            const target = group[0].label.trim();
+            categoryVariants.push([target, ...group.filter(v => v.label !== target).map(v => v.label)]);
+            for (const v of group) if (v.label !== target) variantEdits += v.n;
           }
         }
-
       }
       if ((isNum || isText) && populated > 0) {
         // Local PII heuristic regex checks (advisory only)
@@ -287,7 +296,7 @@ export async function computeDeepProfile(data: Dataset): Promise<ProfileSnapshot
         piiHints, piiCount,
         topValues,
         histogram,
-        categoryVariants,
+        categoryVariants, variantEdits,
       });
     }
 
@@ -401,9 +410,10 @@ export function buildRecommendations(snap: ProfileSnapshot, data: Dataset): Prof
         severity: "medium",
         title: `${col.categoryVariants.length} inconsistent category casing/spacing group(s) in ${col.name}`,
         description: `Examples: ${col.categoryVariants[0].slice(0, 3).join(" / ")}`,
-        affectedCount: col.categoryVariants.reduce((s, g) => s + g.length, 0),
+        affectedCount: col.variantEdits ?? 0,
+        suggestedValue: JSON.stringify(col.categoryVariants.map(([target]) => target)),
         suggestedOp: "Standardize categories",
-        whereSql: `${cid} IN (${col.categoryVariants.flat().map(literal).join(", ")})`,
+        whereSql: `${cid} IN (${col.categoryVariants.flatMap(group => group.slice(1)).map(literal).join(", ")})`,
       });
     }
 

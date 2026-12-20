@@ -40,6 +40,7 @@ export interface ColumnProfileSummary {
   topValues?: { value: string; count: number }[];
   histogram?: { bin: string; count: number }[];
   categoryVariants?: string[][];
+  variantEdits?: number;
 }
 
 export interface ProfileSnapshot {

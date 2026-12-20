@@ -1,9 +1,10 @@
+import { worksheetCache } from "@/lib/cleaning/worksheet-cache";
 import { aggregate, finite, numeric, query, type Mapping, type Result } from "@/lib/analytics/analytics";
 import { buildSignalsFromSample, understandDataset, words } from "@/lib/analytics/semantic-analysis";
 import type { Dataset } from "@/lib/storage/catalog";
 import type { Step } from "@/lib/cleaning/cleaning-options";
 import { ensureTable, identifier, page, table } from "@/lib/database/engine";
-import { parsedDate, parsedNumber } from "@/lib/cleaning/cleaning";
+import { normalizeSpacing, parsedDate, parsedNumber } from "@/lib/cleaning/cleaning";
 import { buildRecommendations, computeDeepProfile, type ProfilingIssue } from "@/lib/cleaning/profiling";
 
 interface Metric {
@@ -63,7 +64,9 @@ function plainDescription(issue: ProfilingIssue): string {
   }
 }
 
-export async function checkQuality(data: Dataset) {
+export const checkQuality = worksheetCache(scanQuality);
+
+async function scanQuality(data: Dataset) {
   await ensureTable(data);
   const [profile, sample] = await Promise.all([
     computeDeepProfile(data),
@@ -85,17 +88,7 @@ export async function checkQuality(data: Dataset) {
   );
 
   // Detect 100% blank rows, formula errors (#N/A, #VALUE!, etc.), and invisible/repeated spacing
-  let blankRows = 0;
-  try {
-    const emptyCond = data.columns
-      .map(c => `(${identifier(c.name)} IS NULL OR trim(CAST(${identifier(c.name)} AS VARCHAR)) = '')`)
-      .join(" AND ");
-    if (emptyCond) {
-      const res = await query(data, `SELECT count(*) FROM ${table(data.id)} WHERE ${emptyCond}`);
-      blankRows = Number(res.rows[0]?.[0] ?? 0);
-    }
-  } catch { blankRows = 0; }
-
+  const blankRows = profile.emptyRows;
   const extraIssues: ProfilingIssue[] = [];
   const coveredColumns = new Set(rawIssues.filter(i => i.kind === "inconsistent_type").map(i => i.column));
 
@@ -113,57 +106,33 @@ export async function checkQuality(data: Dataset) {
     });
   }
 
-  const formulaErrCols = new Set<string>();
-  const formulaErrCounts = new Map<string, number>();
-  const hiddenCharCols = new Map<string, number>();
-  for (const col of data.columns.slice(0, 30)) {
-    if (!/VARCHAR|TEXT|STRING/i.test(col.type)) continue;
-    const cid = identifier(col.name);
-    try {
-      const r = await query(
-        data,
-        `SELECT count(*) FILTER (WHERE regexp_matches(upper(trim(${cid})), '^#(N/A|REF!|VALUE!|NAME\\?|DIV/0!|NUM!|NULL!|SPILL!|CALC!)$')), count(*) FILTER (WHERE regexp_matches(${cid}, '[\\x00-\\x1F\\x7F\\u200B-\\u200D\\uFEFF]') OR ${cid} <> regexp_replace(${cid}, '\\s+', ' ', 'g')) FROM ${table(data.id)}`,
-      );
-      const ferr = Number(r.rows[0]?.[0] ?? 0);
-      const hidden = Number(r.rows[0]?.[1] ?? 0);
-      if (ferr > 0) {
-        formulaErrCols.add(col.name);
-        formulaErrCounts.set(col.name, ferr);
-      }
-      if (hidden > 0 && !rawIssues.some(i => i.kind === "whitespace" && i.column === col.name)) {
-        hiddenCharCols.set(col.name, hidden);
-      }
-    } catch { /* skip */ }
-  }
-
-  for (const colName of formulaErrCols) {
-    const ferr = formulaErrCounts.get(colName) ?? 1;
-    const cid = identifier(colName);
-    extraIssues.push({
-      id: `formula-err-${colName}`,
-      column: colName,
-      kind: "inconsistent_type",
-      severity: "medium",
-      title: `Spreadsheet formula errors in ${colName}`,
-      affectedCount: ferr,
-      suggestedOp: "Clear formula errors",
-      description: `${colName} contains spreadsheet formula error text such as #N/A or #VALUE!.`,
-      whereSql: `regexp_matches(upper(trim(CAST(${cid} AS VARCHAR))), '^#(N/A|REF!|VALUE!|NAME\\?|DIV/0!|NUM!|NULL!|SPILL!|CALC!)$')`,
+  // Batch predicates across columns so wide sheets need fewer worker round trips.
+  const textColumns = data.columns.filter(c => /VARCHAR|TEXT|STRING/i.test(c.type));
+  for (let start = 0; start < textColumns.length; start += 32) {
+    const checks = textColumns.slice(start, start + 32).flatMap(({ name }) => {
+      const id = identifier(name);
+      return [
+        { name, formula: true, where: `regexp_matches(upper(trim(${id})), '^#(N/A|REF!|VALUE!|NAME[?]|DIV/0!|NUM!|NULL!|SPILL!|CALC!)$')` },
+        { name, formula: false, where: `${normalizeSpacing(id)} <> regexp_replace(${id}, '^\\s+|\\s+$', '', 'g')` },
+      ];
     });
-  }
-
-  for (const [colName, hiddenCount] of hiddenCharCols.entries()) {
-    const cid = identifier(colName);
-    extraIssues.push({
-      id: `hidden-ws-${colName}`,
-      column: colName,
-      kind: "whitespace",
-      severity: "low",
-      title: `Extra spacing or invisible characters in ${colName}`,
-      affectedCount: hiddenCount,
-      suggestedOp: "Strip invisible characters",
-      description: `${colName} contains repeated spaces or invisible characters that can break matching.`,
-      whereSql: `regexp_matches(${cid}, '[\\x00-\\x1F\\x7F\\u200B-\\u200D\\uFEFF]') OR ${cid} <> regexp_replace(${cid}, '\\s+', ' ', 'g')`,
+    const projection = checks.map(check => `count(*) FILTER (WHERE ${check.where})`).join(",");
+    const [counts] = (await query(data, `SELECT ${projection} FROM ${table(data.id)}`)).rows;
+    checks.forEach(({ name, formula, where }, index) => {
+      const affectedCount = Number(counts[index]);
+      if (!affectedCount) return;
+      extraIssues.push({
+        id: (formula ? "formula-err-" : "hidden-ws-") + name,
+        column: name,
+        kind: formula ? "inconsistent_type" : "whitespace",
+        severity: formula ? "medium" : "low",
+        title: (formula ? "Spreadsheet formula errors in " : "Repeated or invisible spaces in ") + name,
+        affectedCount,
+        suggestedOp: formula ? "Clear formula errors" : "Normalize spaces",
+        description: formula ? "Spreadsheet errors such as #N/A or #VALUE! need review." :
+          "Repeated spaces, line breaks and invisible separators can be intentional. Check the examples first.",
+        whereSql: where,
+      });
     });
   }
 
@@ -206,7 +175,7 @@ export async function checkQuality(data: Dataset) {
         description: `${field.name} contains numbers stored as text (with commas or spacing).`,
         whereSql: `${identifier(field.name)} IS NOT NULL`,
       });
-    } else if (field.subtype === "date" && !/DATE|TIME/i.test(field.type) && sig.nonNullCount >= 2 && sig.dateLikeCount >= 2) {
+    } else if (field.subtype === "date" && !/DATE|TIME/i.test(field.type) && sig.nonNullCount > 0 && (sig.dateLikeCount > 0 || /\bdate\b/.test(words(field.name)))) {
       extraIssues.push({
         id: `beginner-date-${field.name}`,
         kind: "inconsistent_type",
@@ -238,8 +207,17 @@ export async function checkQuality(data: Dataset) {
     const [counts] = (await query(data, `SELECT count(*),count(${parsed}),
       count(DISTINCT nullif(${code},'')),max(${code}),count(*) FILTER (WHERE regexp_matches(${text}, '^0[0-9]+$'))
       FROM ${table(data.id)} WHERE ${text} <> ''`)).rows;
-    if (!Number(counts[0]) || counts[0] !== counts[1] || Number(counts[2]) > 1 ||
+    const invalid = Number(counts[0]) - Number(counts[1]);
+    if (invalid > 0) {
+      issue.affectedCount = invalid;
+      issue.whereSql = `${text} <> '' AND (${parsed}) IS NULL`;
+      if (date) issue.title = `Invalid or ambiguous dates in ${field.name}`;
+      continue;
+    }
+    if (!Number(counts[0]) || Number(counts[2]) > 1 ||
       (counts[3] && counts[3] !== field.currency) || (!date && Number(counts[4]))) continue;
+    issue.affectedCount = Number(counts[0]);
+    issue.whereSql = `${text} <> ''`;
     validated.add(issue.id);
   }
 
@@ -292,6 +270,16 @@ export async function checkQuality(data: Dataset) {
         };
 
       case "whitespace":
+        if (issue.suggestedOp === "Normalize spaces") {
+          return {
+            issue, category: "decision", title: issue.title, explanation: issue.description,
+            choices: [{
+              id: issue.id + ":spacing", label: "Normalize spacing", requiresDecision: true,
+              consequence: "Trims edges, collapses spaces and line breaks, and removes zero-width spaces.",
+              step: { column: issue.column, op: "Normalize spaces", value: "", replacement: "" },
+            }],
+          };
+        }
         return {
           issue,
           category: "safe",
@@ -316,13 +304,13 @@ export async function checkQuality(data: Dataset) {
           issue,
           category: "decision",
           title: `Inconsistent text casing or variants in ${issue.column}`,
-          explanation: plainDescription(issue),
+          explanation: `Review matching labels before combining them. ${issue.description}.`,
           choices: [{
             id: `${issue.id}:titlecase`,
-            label: "Standardize capitalization (Title Case)",
-            consequence: "Combines variants like \"sales\" and \"Sales\" so totals and charts group them together.",
+            label: "Standardize capitalization (matching labels only)",
+            consequence: "Keeps the most frequent spelling in each group. Other labels stay unchanged.",
             requiresDecision: true,
-            step: { column: issue.column, op: "Title case", value: "", replacement: "" },
+            step: { column: issue.column, op: "Standardize categories", value: issue.suggestedValue ?? "", replacement: "" },
           }],
         };
 
@@ -343,13 +331,12 @@ export async function checkQuality(data: Dataset) {
           };
         }
         if (!validated.has(issue.id)) {
-          return { issue, category:"notice", title:`Review formats in ${issue.column}`,
+          return { issue, category:"notice", title:issue.title.startsWith("Invalid or ambiguous") ? issue.title : `Review formats in ${issue.column}`,
             explanation:"Some values are ambiguous or incompatible. Kept the original column to avoid losing data.", choices:[] };
         }
         const isCurrency = Boolean(sig && (sig.currencyLikeCount > 0 || ["Salary", "Revenue", "Cost", "Profit", "Price"].includes(field?.role ?? "")));
         const isPercent = issue.suggestedOp === "Normalize percentage" || Boolean(sig && sig.percentLikeCount > 0 && sig.percentLikeCount / Math.max(1, sig.nonNullCount) >= 0.7);
         const isDateText = field?.subtype === "date" && !/DATE|TIME/i.test(colInfo?.type ?? "");
-        const ambiguousDates = !validated.has(issue.id);
         const choices: QualityFixChoice[] = [];
         if (isPercent) {
           choices.push({
@@ -379,10 +366,8 @@ export async function checkQuality(data: Dataset) {
           choices.push({
             id: `${issue.id}:date`,
             label: `Convert ${issue.column} text dates to calendar dates`,
-            consequence: ambiguousDates
-              ? "Some dates use slash formats like 01/02/2025 where month and day could swap. Review examples before applying."
-              : "Parses ISO and named-month dates into consistent calendar dates.",
-            ...(ambiguousDates ? { requiresDecision: true } : { recommended: true }),
+            consequence: "Every nonblank entry has an unambiguous calendar date.",
+            recommended: true,
             step: { column: issue.column, op: "Standardize date", value: "auto", replacement: "" },
           });
         }

@@ -1,5 +1,6 @@
 "use client";
 
+import { worksheetCache } from "@/lib/cleaning/worksheet-cache";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -34,6 +35,35 @@ interface SheetScanResult {
   counts:Record<string,number>;
 }
 
+const scanSheet = worksheetCache(async sheet => {
+  const res = await checkQuality(sheet);
+  const counts:Record<string,number>={};
+  const examples:Record<string,string[]>={};
+  const rowIndices: Record<string, number[]> = {};
+  await Promise.all(
+    res.items.map(async item => {
+      if (sheet.columns.some(c => c.name === item.issue.column)) {
+        const choice=item.choices.find(c=>c.recommended) ?? item.choices.find(c=>c.step.op==="Standardize categories");
+        let where=item.issue.whereSql;
+        if(choice && (!choice.requiresDecision || choice.step.op==="Standardize categories")){
+          const plan=cleaningPlan(sheet,choice.step);
+          if(!plan.dedup && plan.condition) where=plan.condition;
+          const result=await review(sheet,choice.step).catch(()=>undefined);
+          if(result) counts[item.issue.id]=result.affected;
+          if(result?.rows[0]) examples[item.issue.id]=result.rows[0];
+        }
+        rowIndices[item.issue.id] = await inspectIssueCellIndices(sheet, where, 100);
+      }
+    }),
+  );
+  return {
+    dataset: sheet,
+    items: res.items.map(item => ({ ...item, issue: { ...item.issue, affectedCount: counts[item.issue.id] ?? item.issue.affectedCount } })),
+    genericHeaders: res.genericHeaders,
+    rowIndices,examples,counts,
+  } satisfies SheetScanResult;
+});
+
 const destructive = (step: Step) => ["Drop missing rows","Cap outliers (IQR)","Fill missing (median)","Clear formula errors"].includes(step.op);
 
 interface SheetPreview {
@@ -52,6 +82,9 @@ function CleaningReview({ previews, links, risky }: {
   risky: boolean;
 }) {
   return <div className="sc-review">
+    {previews.some(p => p.choices.some(c => c.requiresDecision)) && (
+      <p className="sc-warning">Approval includes the listed decisions. Check repeated rows and category matches before continuing.</p>
+    )}
     {risky && <strong className="sc-warning">Warning — these changes may remove valid records or alter totals. Cancel to revise your selection.</strong>}
     <p>{previews.length ? "Changes will be saved in a copy. Your original stays untouched." : "Only sheet connections will change. Your original stays untouched."}</p>
     {previews.map(({scan, choices, predictedRows, edits, impact, example}) => {
@@ -72,7 +105,7 @@ function CleaningReview({ previews, links, risky }: {
         <details open={risky || choices.length <= 2}>
           <summary>{choices.length === 1 ? "1 proposed fix" : choices.length + " proposed fixes"}</summary>
           <ul>{choices.map(({id, label, step}) => <li key={id}>
-            {step.op === "Title case" ? "Standardize capitalization in " + step.column
+            {step.op === "Standardize categories" ? "Standardize capitalization in " + step.column
               : step.op === "Trim whitespace" || step.op === "Strip invisible characters" ? label + " in " + step.column : label}
           </li>)}</ul>
         </details>
@@ -125,7 +158,7 @@ function IssueItem({
     setWaiting(true);
     setFailure("");
     try {
-      const chosenStep = item.choices.find(c => selectedChoiceIds.includes(c.id))?.step ?? item.choices.find(c=>c.recommended)?.step;
+      const chosenStep = item.choices.find(c => selectedChoiceIds.includes(c.id))?.step ?? item.choices.find(c=>c.recommended || c.step.op==="Standardize categories")?.step;
       const [rawRows, rev] = await Promise.all([
         item.issue.kind !== "pii" ? inspectIssueRows(sheet, item.issue.whereSql, 5).catch(() => undefined) : Promise.resolve(undefined),
         chosenStep ? review(sheet, chosenStep).catch(() => undefined) : Promise.resolve(undefined),
@@ -148,7 +181,7 @@ function IssueItem({
         <span className="ws-badge">
           {item.issue.affectedCount.toLocaleString()}{" "}
           {item.issue.kind === "inconsistent_categories"
-            ? "variants"
+            ? "cells"
             : item.issue.kind === "fuzzy_duplicates"
               ? "candidates"
               : "affected"}
@@ -268,34 +301,7 @@ export function CleaningView({ data }: { data: Dataset }) {
     });
 
     void Promise.all(
-      siblings.map(async sheet => {
-        const res = await checkQuality(sheet);
-        const counts:Record<string,number>={};
-        const examples:Record<string,string[]>={};
-        const rowIndices: Record<string, number[]> = {};
-        await Promise.all(
-          res.items.slice(0, 20).map(async item => {
-            if (sheet.columns.some(c => c.name === item.issue.column)) {
-              const choice=item.choices.find(c=>c.recommended) ?? item.choices.find(c=>c.step.op==="Title case");
-              let where=item.issue.whereSql;
-              if(choice && (!choice.requiresDecision || choice.step.op==="Title case")){
-                const plan=cleaningPlan(sheet,choice.step);
-                if(!plan.dedup && plan.condition) where=plan.condition;
-                const result=await review(sheet,choice.step).catch(()=>undefined);
-                if(result) counts[item.issue.id]=result.affected;
-                if(result?.rows[0]) examples[item.issue.id]=result.rows[0];
-              }
-              rowIndices[item.issue.id] = await inspectIssueCellIndices(sheet, where, 100);
-            }
-          }),
-        );
-        return {
-          dataset: sheet,
-          items: res.items,
-          genericHeaders: res.genericHeaders,
-          rowIndices,examples,counts,
-        } satisfies SheetScanResult;
-      }),
+      siblings.map(async sheet => ({ ...await scanSheet(sheet), dataset: sheet })),
     ).then(
       results => {
         if (!live) return;
@@ -420,7 +426,7 @@ export function CleaningView({ data }: { data: Dataset }) {
       selections[scan.dataset.id] = scan.items.flatMap(item => item.choices.filter(choice =>
         (choice.recommended && !(choice.step.op==="Trim whitespace" &&
           /^(attendance status|payment method)$/i.test(choice.step.column) &&
-          scan.items.some(other=>other.issue.column===choice.step.column && other.choices.some(c=>c.step.op==="Title case")))) || (choice.step.op === "Title case" && /^(sales channel|channel|payment status|attendance status|payment method|employment status)$/i.test(choice.step.column))
+          scan.items.some(other=>other.issue.column===choice.step.column && other.choices.some(c=>c.step.op==="Standardize categories")))) || (choice.step.op === "Standardize categories" && /^(sales channel|channel|payment status|attendance status|payment method|employment status)$/i.test(choice.step.column))
       ).map(c=>c.id));
     }
     return selections;
@@ -505,7 +511,7 @@ export function CleaningView({ data }: { data: Dataset }) {
       for (const planItem of perSheetPlans) {
         const batch = await runPipeline(planItem.scan.dataset, datasets, recipeFor(planItem.scan.dataset, planItem.steps));
         // Show one real, short example per sheet. Never include full records in the dialog.
-        const format = planItem.steps.find(step=>/^(Normalize |Standardize date|Title case|Trim whitespace|Strip invisible)/.test(step.op));
+        const format = planItem.steps.find(step=>/^(Normalize |Standardize date|Standardize categories|Trim whitespace|Strip invisible)/.test(step.op));
         const sample = format && await review(planItem.scan.dataset, format).catch(()=>undefined);
         const pair = sample?.rows.find(([before,after])=>before!==after && before.length+after.length<=80);
         previews.push({
@@ -640,7 +646,7 @@ export function CleaningView({ data }: { data: Dataset }) {
   const sheetCount = new Set(siblings.map(s=>s.workbookSheetIndex ?? s.sheet ?? s.id)).size;
   const corrections = groups.filter(({scan,item})=>item.choices.some(c=>recommended[scan.dataset.id]?.includes(c.id)));
   const observations = groups.filter(g=>!corrections.includes(g) && (g.item.category==="notice" || ["missing","outliers","pii"].includes(g.item.issue.kind)));
-  const decisions = groups.filter(g=>!observations.includes(g) && !corrections.includes(g) && !corrections.some(c=>c.scan===g.scan && c.item.issue.column===g.item.issue.column));
+  const decisions = groups.filter(g=>!observations.includes(g) && !corrections.includes(g));
   const canReview = customPlan ? totalSelectedSteps>0 : corrections.length+connections.length>0;
   const activeSafe = (activeScan?.items ?? []).filter(i => i.category === "safe" || i.category === "format");
   const activeDecisions = (activeScan?.items ?? []).filter(i => i.category === "decision" || i.category === "notice");
@@ -695,6 +701,7 @@ export function CleaningView({ data }: { data: Dataset }) {
       {!checking && activeScan && totalIssues>0 && (
         <div className="sc-panel-body">
           <section className="sc-group sc-plan">
+            {canReview && <p className="sc-choice-note">Workbook review · Check the selected fixes before saving a copy.</p>}
             <h3>{canReview ? customPlan ? "Your selection" : "Recommended changes" : "Ready to analyze"}</h3>
             {!customPlan && !!corrections.length && <ul>{corrections.map(({scan,item})=>{
               const issue=item.issue;
@@ -713,7 +720,7 @@ export function CleaningView({ data }: { data: Dataset }) {
                     if(details){details.open=true;details.querySelector("summary")?.focus();}
                   }
                 }}>
-                  <strong>{action} · {(scan.counts[issue.id]??issue.affectedCount).toLocaleString()}</strong>
+                  <strong>{item.choices.some(c => c.requiresDecision) ? "Decide · " : ""}{action} · {(scan.counts[issue.id]??issue.affectedCount).toLocaleString()}</strong>
                   <small>{shortDatasetLabel(scan.dataset)}{issue.column?" / "+issue.column:""}</small>
                   {example && <span>{JSON.stringify(example[0])} → {Number.isFinite(Number(example[1])) ? Number(example[1]).toLocaleString("en-US",{maximumFractionDigits:8}) : example[1]}</span>}
                 </button>
@@ -729,6 +736,7 @@ export function CleaningView({ data }: { data: Dataset }) {
           </section>
           <details className="sc-custom">
             <summary>Inspect examples &amp; choose fixes</summary>
+            <p className="sc-choice-note">This table · {shortDatasetLabel(activeScan.dataset)} · {activeScan.items.length} checks flagged</p>
             <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={selectVerified}>Select verified fixes &amp; links</button>
           {activeSafe.length > 0 && (
             <section className="sc-group">

@@ -5,6 +5,10 @@ import { castTypes, type Step } from "@/lib/cleaning/cleaning-options";
 export type { Operation, Step } from "@/lib/cleaning/cleaning-options";
 const numeric = /^(U?(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT)|FLOAT|DOUBLE|DECIMAL)/;
 const trimmed = (col: string) => `regexp_replace(${col}, '^\\s+|\\s+$', '', 'g')`;
+// Keep words separated when tabs or line breaks are normalized. Preserve
+// joiners used by emoji and non-Latin scripts.
+export const normalizeSpacing = (col: string) =>
+  `trim(regexp_replace(regexp_replace(${col}, '[\\x{200B}\\x{FEFF}]', '', 'g'), '[\\s\\x{00A0}]+', ' ', 'g'))`;
 const missing = (col: string, type: string) => type === "VARCHAR" ? `(${col} IS NULL OR ${trimmed(col)} = '')` : `${col} IS NULL`;
 
 /** Parse only complete, unambiguous values. Shared by review, impact and execution. */
@@ -178,6 +182,12 @@ export function cleaningPlan(data: Dataset, step: Step, relation = table(data.id
       expression = step.op === "Regex replace" ? `regexp_replace(${col}, ${value}, ${literal(step.replacement)}, 'g')` : `translate(${col}, ${value}, '')`;
       break;
     case "Standardize categories":
+      if (step.value) {
+        const targets: string[] = JSON.parse(step.value);
+        const cases = targets.map(label => `WHEN lower(${literal(label)}) THEN ${literal(label)}`);
+        expression = `CASE lower(${trimmed(col)}) ${cases.join(" ")} ELSE ${col} END`;
+        break;
+      }
       expression = `lower(regexp_replace(trim(${col}), '\\s+', ' ', 'g'))`;
       break;
     case "Normalize number":
@@ -209,7 +219,7 @@ export function cleaningPlan(data: Dataset, step: Step, relation = table(data.id
       expression = trimmed(col);
       break;
     case "Normalize spaces":
-      expression = `regexp_replace(${trimmed(col)}, '\\s+', ' ', 'g')`;
+      expression = normalizeSpacing(col);
       break;
     case "Strip invisible characters":
       expression = `regexp_replace(regexp_replace(CAST(${col} AS VARCHAR), '[\\x00-\\x1F\\x7F\\u200B-\\u200D\\uFEFF]', '', 'g'), '^\\s+|\\s+$', '', 'g')`;
