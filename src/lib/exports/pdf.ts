@@ -38,7 +38,7 @@ function parseSelectedPages(rangeSpec: string | undefined, total: number): Set<n
 }
 
 async function renderChartPng(result: Result, kind: string, dpr: number, color?: string, labels?: boolean): Promise<string> {
-  const ec = await import("echarts");
+  const ec = await import("@/lib/charts/runtime");
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;left:-10000px;top:0;width:720px;height:340px;pointer-events:none;background:#fff;";
   document.body.appendChild(host);
@@ -76,7 +76,7 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
   let y = m.top + 3;
 
   const ensureSpace = (needed: number) => {
-    if (y + needed > bottom) {
+    if (y > m.top + 3 && y + needed > bottom) {
       doc.addPage();
       y = m.top + 3;
     }
@@ -89,13 +89,13 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
   doc.setTextColor(...accentRgb);
   doc.text(report.headerText?.trim() || report.theme?.brandTitle?.trim() || "CLEANLYTICS · LOCAL REPORT", m.left, y);
   doc.setFont(fontFamily, "normal");
-  doc.setTextColor(89, 100, 121);
+  doc.setTextColor(93, 86, 78);
   doc.text(new Date().toLocaleDateString(), pageW - m.right, y, { align: "right" });
   y += 7;
 
   doc.setFont(fontFamily, "bold");
   doc.setFontSize(18);
-  doc.setTextColor(23, 32, 56);
+  doc.setTextColor(28, 25, 23);
   const resolvedTitle = resolveReportTokens(report.title.trim() || `${data.name} report`, data);
   const titleLines = doc.splitTextToSize(printable(resolvedTitle), width) as string[];
   doc.text(titleLines, m.left, y);
@@ -104,20 +104,20 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
   if (report.description.trim()) {
     doc.setFont(fontFamily, "normal");
     doc.setFontSize(10);
-    doc.setTextColor(89, 100, 121);
+    doc.setTextColor(93, 86, 78);
     const descLines = doc.splitTextToSize(printable(resolveReportTokens(report.description.trim(), data)), width) as string[];
     doc.text(descLines, m.left, y);
     y += descLines.length * 4.8 + 2;
   }
 
-  doc.setDrawColor(221, 225, 235);
+  doc.setDrawColor(226, 223, 218);
   doc.line(m.left, y, m.left + width, y);
   y += 7;
 
   const pages = getReportPages(report);
   for (let pageIdx = 0; pageIdx < pages.length; pageIdx++) {
     const rPage = pages[pageIdx];
-    if (pageIdx > 0) {
+    if (pageIdx > 0 && y > m.top + 3) {
       doc.addPage();
       y = m.top + 3;
     }
@@ -147,6 +147,8 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
       // Measure wrapped captions before placing the heading. Keep charts with their evidence.
       const isTable = ["table", "audit", "pivot"].includes(section.kind);
       const isChart = section.result?.rows.length && !isTable && section.kind !== "kpi";
+      // Leave room for the evidence and disclosures on a mixed closing page.
+      const chartHeight = rPage.sections.some(item => item.kind === "table") ? 73 : 85;
       const titleSize = section.kind === "cover" ? 16 : 12.5;
       doc.setFont(fontFamily, "bold");
       doc.setFontSize(titleSize);
@@ -158,12 +160,29 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
       const lines: string[] = section.text.trim()
         ? doc.splitTextToSize(printable(resolveReportTokens(section.text.trim(), data)), width) : [];
       const captionHeight = lines.length * 4.5 + 2;
-      const required = headingHeight + (isChart ? captionHeight + 88 : isTable ? captionHeight + 16 : Math.min(captionHeight, 12));
+      // Keep small tables together, and reserve the header and first row for longer ones.
+      const cols = isTable ? section.result?.columns.slice(0, 6) ?? [] : [];
+      const colW = width / Math.max(1, cols.length);
+      doc.setFontSize(8);
+      doc.setFont(fontFamily, "bold");
+      const headers = cols.map(c => doc.splitTextToSize(printable(c), colW - 3) as string[]);
+      const headerHeight = 3 + 3.5 * Math.max(1, ...headers.map(lines => lines.length));
+      const rows = isTable ? section.result?.rows.slice(0, 100) ?? [] : [];
+      const measured = rows.map(row => {
+        const cells = cols.map((_, idx) => {
+          doc.setFont(fontFamily, section.title === "Key business figures" && idx === 1 ? "bold" : "normal");
+          return doc.splitTextToSize(printable(String(row[idx] || "—")), colW - 3) as string[];
+        });
+        return { cells, height: 2.6 + 3.5 * Math.max(1, ...cells.map(lines => lines.length)) };
+      });
+      const tableHeight = headerHeight + measured.reduce((sum, row) => sum + row.height, 0);
+      const tableStart = tableHeight < (bottom - m.top) * .45 ? tableHeight : headerHeight + (measured[0]?.height ?? 0);
+      const required = headingHeight + (isChart ? captionHeight + chartHeight + 3 : isTable ? captionHeight + tableStart : Math.min(captionHeight, 32));
       ensureSpace(Math.min(required, bottom - m.top - 3));
       if (heading.length) {
         doc.setFont(fontFamily, "bold");
         doc.setFontSize(titleSize);
-        doc.setTextColor(23, 32, 56);
+        doc.setTextColor(28, 25, 23);
         doc.text(heading, m.left, y);
         y += headingHeight;
       }
@@ -172,7 +191,7 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
         const allTitles = pages.flatMap(pg => pg.sections.filter(s => s.kind !== "toc" && s.kind !== "divider" && s.kind !== "page_break" && s.title).map(s => `• ${s.title}`));
         doc.setFont(fontFamily, "normal");
         doc.setFontSize(9.5);
-        doc.setTextColor(56, 67, 89);
+        doc.setTextColor(61, 56, 51);
         for (const item of allTitles) {
           ensureSpace(5);
           doc.text(item, m.left + 2, y);
@@ -185,7 +204,7 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
       if (section.text.trim()) {
         doc.setFont(fontFamily, "normal");
         doc.setFontSize(9.5);
-        doc.setTextColor(56, 67, 89);
+        doc.setTextColor(61, 56, 51);
         for (const line of lines) {
           ensureSpace(5);
           doc.text(line, m.left, y);
@@ -208,7 +227,7 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
         doc.roundedRect(m.left, y, width, 18, 2, 2, "FD");
         doc.setFont(fontFamily, "normal");
         doc.setFontSize(8.5);
-        doc.setTextColor(89, 100, 121);
+        doc.setTextColor(93, 86, 78);
         doc.text(section.result.columns[0] ?? "Value", m.left + 5, y + 6);
         doc.setFont(fontFamily, "bold");
         doc.setFontSize(15);
@@ -216,52 +235,57 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
         doc.text(String(section.result.rows[0]?.[0] ?? "—"), m.left + 5, y + 14);
         y += 23;
       } else if (section.result && isTable) {
-        const cols = section.result.columns.slice(0, 6);
-        const colW = width / Math.max(1, cols.length);
-        const rows = section.result.rows.slice(0, 100);
         const drawHeader = () => {
-          ensureSpace(12);
+          ensureSpace(headerHeight);
           doc.setFillColor(242, 239, 233);
-          doc.rect(m.left, y, width, 6.5, "F");
+          doc.rect(m.left, y, width, headerHeight, "F");
           doc.setFont(fontFamily, "bold");
           doc.setFontSize(8);
           doc.setTextColor(28, 25, 23);
-          cols.forEach((c, idx) => doc.text(c.slice(0, 28), m.left + idx * colW + 1.5, y + 4.4, { maxWidth: colW - 3 }));
-          y += 6.5;
+          headers.forEach((c, idx) => doc.text(c, m.left + idx * colW + 1.5, y + 4.4, { maxWidth: colW - 3 }));
+          y += headerHeight;
         };
         drawHeader();
         doc.setFont(fontFamily, "normal");
         doc.setFontSize(8);
-        for (let rIdx = 0; rIdx < rows.length; rIdx++) {
-          const row = rows[rIdx];
-          const cells = cols.map((_,idx)=>doc.splitTextToSize(printable(String(row[idx] || "—")), colW-3) as string[]);
-          const height = 2.6 + 3.5 * Math.max(1,...cells.map(lines=>lines.length));
-          if (y + height > bottom) {
-            doc.addPage();
-            y = m.top + 3;
-            drawHeader();
+        for (const [index, { cells, height }] of measured.entries()) {
+          // Move normal rows intact. A single wrapped cell may itself span
+          // more than a page, so split it only at measured line boundaries.
+          const lines = Math.max(1, ...cells.map(cell => cell.length));
+          const fitsPage = height <= bottom - m.top - 3 - headerHeight;
+          let start = 0;
+          while (start < lines) {
+            if (y + (fitsPage ? height : 6.1) > bottom) {
+              doc.addPage();
+              y = m.top + 3;
+              drawHeader();
+            }
+            const count = Math.max(1, Math.min(lines - start, Math.floor((bottom - y - 2.6) / 3.5)));
+            const block = 2.6 + 3.5 * count;
+            if (index % 2 === 1) {
+              doc.setFillColor(250, 249, 246);
+              doc.rect(m.left, y, width, block, "F");
+            }
+            doc.setTextColor(60, 56, 52);
+            cells.forEach((cell, idx) => {
+              const figure = section.title === "Key business figures" && idx === 1;
+              const chunk = cell.slice(start, start + count);
+              if (!chunk.length) return;
+              doc.setFont(fontFamily, figure ? "bold" : "normal");
+              doc.text(chunk, m.left + (figure ? (idx + 1) * colW - 1.5 : idx * colW + 1.5),
+                y + 4.1, { align: figure ? "right" : "left", lineHeightFactor: 1.2 });
+            });
             doc.setFont(fontFamily, "normal");
-            doc.setFontSize(8);
+            doc.setDrawColor(232, 228, 220);
+            y += block;
+            doc.line(m.left, y, m.left + width, y);
+            start += count;
           }
-          if (rIdx % 2 === 1) {
-            doc.setFillColor(250, 249, 246);
-            doc.rect(m.left, y, width, height, "F");
-          }
-          doc.setTextColor(60, 56, 52);
-          cells.forEach((lines,idx)=>{
-            const figure=section.title==="Key business figures" && idx===1;
-            doc.setFont(fontFamily,figure?"bold":"normal");
-            doc.text(lines, m.left+(figure?(idx+1)*colW-1.5:idx*colW+1.5),y+4.1,{align:figure?"right":"left"});
-          });
-          doc.setFont(fontFamily,"normal");
-          doc.setDrawColor(232, 228, 220);
-          doc.line(m.left, y+height, m.left+width, y+height);
-          y += height;
         }
         if (section.result.rows.length > rows.length || section.result.columns.length > cols.length) {
           ensureSpace(6);
           doc.setFontSize(7.5);
-          doc.setTextColor(89, 100, 121);
+          doc.setTextColor(93, 86, 78);
           doc.text(
             `Showing ${rows.length} of ${section.result.rows.length} rows (${cols.length} of ${section.result.columns.length} columns). Export XLSX/CSV for complete rows.`,
             m.left,
@@ -271,17 +295,18 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
         }
         y += 3;
       } else if (section.result && section.result.rows.length) {
-        ensureSpace(88);
+        ensureSpace(chartHeight + 3);
         const png = await renderChartPng(section.result, section.kind, dpr, section.color, section.labels);
-        doc.addImage(png, "PNG", m.left, y, width, 85, undefined, "FAST");
-        y += 90;
+        const chartWidth = Math.min(width, chartHeight * 720 / 340);
+        doc.addImage(png, "PNG", m.left + (width - chartWidth) / 2, y, chartWidth, chartHeight, undefined, "FAST");
+        y += chartHeight + 3;
       }
 
-      if (section.pageBreakAfter) {
+      if (section.pageBreakAfter && section !== rPage.sections.at(-1)) {
         doc.addPage();
         y = m.top + 3;
       } else {
-        y += report.spacingMm ?? 3;
+        y += report.spacingMm ?? 2;
       }
     }
   }
@@ -302,7 +327,15 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
     doc.setPage(p);
     doc.setFont(fontFamily, "normal");
     doc.setFontSize(8);
-    doc.setTextColor(120, 130, 150);
+    doc.setTextColor(99, 93, 85);
+    doc.setDrawColor(226, 223, 218);
+    doc.line(m.left, pageH - 13, pageW - m.right, pageH - 13);
+    if (p > 1) {
+      doc.setFont(fontFamily, "bold");
+      doc.text(report.headerText?.trim() || "CLEANLYTICS", m.left, 9);
+      doc.setFont(fontFamily, "normal");
+      doc.line(m.left, 12, pageW - m.right, 12);
+    }
     doc.text(report.footerText?.trim() || "Cleanlytics · Processed 100% locally in your browser", m.left, pageH - 8);
     if (report.showPageNumbers !== false) {
       doc.text(`Page ${p} of ${total}`, pageW - m.right, pageH - 8, { align: "right" });

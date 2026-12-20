@@ -34,7 +34,7 @@ export function ReportView({ data }: { data: Dataset }) {
 
   const [includeAllCharts, setIncludeAllCharts] = useState(false);
   const [analysis, setAnalysis] = useState<WorkbookAnalysis>();
-  const [unresolvedCount, setUnresolvedCount] = useState<number>();
+  const [quality, setQuality] = useState<{ signature: string; count: number | null; missing: number; duplicates: number }>();
   const [aiNote, setAiNote] = useState<{ summary: string; modelId?: string }>();
   const [loadError, setLoadError] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
@@ -48,6 +48,8 @@ export function ReportView({ data }: { data: Dataset }) {
     () => activeTables.map(t => `${t.id}:${t.storageKey ?? ""}:${t.rowCount}:${t.step?.at ?? 0}`).join("|"),
     [activeTables],
   );
+  const checks = quality?.signature === tablesSignature ? quality : undefined;
+  const unresolvedCount = checks?.count;
   const relKey = useMemo(
     () => JSON.stringify(project?.model?.relationships ?? []),
     [project?.model?.relationships],
@@ -77,21 +79,16 @@ export function ReportView({ data }: { data: Dataset }) {
 
   useEffect(() => {
     let live = true;
-    if (!activeTables.length) {
-      queueMicrotask(() => { if (live) setUnresolvedCount(0); });
-      return;
-    }
-    void Promise.all(
-      activeTables.map(async ds => {
-        try {
-          const q = await checkQuality(ds);
-          return q.items.filter(i=>i.category==="decision" && i.issue.kind!=="missing").length;
-        } catch {
-          return 0;
-        }
-      }),
-    ).then(counts => {
-      if (live) setUnresolvedCount(counts.reduce((sum, n) => sum + n, 0));
+    void Promise.all(activeTables.map(checkQuality)).then(results => {
+      if (!live) return;
+      setQuality({
+        signature: tablesSignature,
+        count: results.reduce((n, q) => n + q.items.filter(i => i.category === "decision" && i.issue.kind !== "missing").length, 0),
+        missing: results.reduce((n, q) => n + q.profile.columns.reduce((sum, col) => sum + col.absent, 0), 0),
+        duplicates: results.reduce((n, q) => n + q.profile.duplicates, 0),
+      });
+    }, () => {
+      if (live) setQuality({ signature: tablesSignature, count: null, missing: 0, duplicates: 0 });
     });
     return () => { live = false; };
   }, [activeTables, tablesSignature]);
@@ -126,9 +123,11 @@ export function ReportView({ data }: { data: Dataset }) {
       charts: includeAllCharts ? charts : charts.slice(0, overviewChartLimit),
       aiSummary: aiNote?.summary,
       cleanedSheetsCount,
-      unresolvedIssuesCount: unresolvedCount,
+      unresolvedIssuesCount: unresolvedCount ?? undefined,
+      qualityNote: !checks ? undefined : checks.count === null ? "Worksheet checks could not finish. Review the source before sharing."
+        : `Across unfiltered tables, ${checks.missing.toLocaleString()} blank cells and ${checks.duplicates.toLocaleString()} extra identical rows remain.`,
     });
-  }, [analysis, data, aiNote?.summary, cleanedSheetsCount, unresolvedCount, charts, includeAllCharts]);
+  }, [analysis, data, aiNote?.summary, cleanedSheetsCount, unresolvedCount, checks, charts, includeAllCharts]);
 
   if (loadError || !analysis || !report) {
     return (
@@ -192,10 +191,10 @@ export function ReportView({ data }: { data: Dataset }) {
         <button
           type="button"
           className="ws-primary"
-          disabled={Boolean(busy)}
+          disabled={Boolean(busy) || !checks}
           onClick={() => void runAction("Generating PDF report…", handleDownloadPdf)}
         >
-          {busy.startsWith("Generating PDF") ? "Generating PDF…" : "Download PDF Report"}
+          {busy.startsWith("Generating PDF") ? "Generating PDF…" : !checks ? "Checking worksheets…" : "Download PDF Report"}
         </button>
         <Link className="ws-tool" href="/dashboard">Back to Dashboard</Link>
       </PageHeader>
@@ -255,7 +254,7 @@ export function ReportView({ data }: { data: Dataset }) {
                     {cleanedSheetsCount > 0
                       ? (unresolvedCount === undefined
                           ? "Cleaned (Checking…)"
-                          : unresolvedCount > 0
+                          : unresolvedCount === null ? "Cleaned · checks unavailable" : unresolvedCount > 0
                             ? "Cleaned · optional review"
                             : "Cleaned")
                       : "Original (Unchanged)"}
