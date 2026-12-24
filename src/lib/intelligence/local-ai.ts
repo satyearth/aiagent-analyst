@@ -82,7 +82,7 @@ function ensureWorker(): Worker {
   return instance;
 }
 
-function sendWorker<T>(type: "init" | "analyze" | "narrative" | "unload", payload?: string): Promise<T> {
+function sendWorker<T>(type: "plan" | "init" | "analyze" | "narrative" | "unload", payload?: string): Promise<T> {
   const id = crypto.randomUUID();
   const w = ensureWorker();
   return new Promise<T>((resolve, reject) => {
@@ -251,4 +251,9 @@ export async function requestGroundedReportSummary(facts: string[], fallbackSumm
   } catch {
     return { summary: fallbackSummary, source: "deterministic" };
   }
+}
+
+export async function localPlan(payload: string) {
+  const reply = await sendWorker<{content:string}>("plan",payload);
+  return reply.content;
 }

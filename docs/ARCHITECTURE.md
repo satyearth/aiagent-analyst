@@ -1,10 +1,14 @@
-# AnalysisLab Architecture
+# Analyst Architecture
 
-AnalysisLab runs as a static/client-heavy Next.js 16 App Router application where every data operation occurs inside the user's browser.
+The Next.js App Router serves the client workspace at /. The manual workbook routes share the existing browser catalog. src/lib/agent/execute.ts checks attachment identity and validates result shape. Provider output selects a local tool through a Zod schema. SQL passes through src/lib/database/select.ts. DuckDB-Wasm executes calculations in the browser. Provider requests require opt-in. See [provider boundaries](PROVIDERS.md).
+
+Chat records use revision-checked analyst.chat.* keys in the preferences store of cleanlytics-data v4. The first open migrates the earlier analyst-conversations store. Chat-inclusive restores validate source references before remapping IDs and inserting chats in the project transaction. The analyst-vault database is independent. Existing OPFS originals and theme keys keep their legacy names.
+
+Chat chart rendering reuses ECharts. Maps require named longitude and latitude columns with valid numeric ranges. The bundled [Natural Earth land polygons](https://github.com/nvkelso/natural-earth-vector/blob/v5.1.2/geojson/ne_110m_land.geojson) are public domain, generalized at 1:110m. Coordinates render locally without tile or geocoding requests.
 
 ## Analytical scope and evidence (2026-12-13)
 
-The workbook flow uses /sources, /upload, /preview, /clean, /cleaned, /dashboard and /report. The original blob stays separate from regenerated exports. worksheetRow resolves source offsets and excluded rows. Formula metadata describes cached values. AnalysisLab does not evaluate Excel expressions.
+The workbook flow uses /sources, /upload, /preview, /clean, /cleaned, /dashboard and /report. The original blob stays separate from regenerated exports. worksheetRow resolves source offsets and excluded rows. Formula metadata describes cached values. Analyst does not evaluate Excel expressions.
 
 computeWorkbookAnalysis shares one promise between dashboard and report. The key includes active table identity, workbook versions, schema, relationships, domain and filters. Failed requests are evicted. Superseded computations can still finish in the background.
 

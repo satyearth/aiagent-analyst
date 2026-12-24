@@ -54,6 +54,33 @@ export function buildChartOption(
   };
   const cats = rows.map(r => r[0] ?? "NULL");
   const values = rows.map(r => (r[1] === null ? null : Number(r[1])));
+  if (kind === "map") {
+    const longitude = result.columns.findIndex(name => /^(lon|lng|longitude)$/i.test(name));
+    const latitude = result.columns.findIndex(name => /^(lat|latitude)$/i.test(name));
+    return {
+      ...chartChrome(theme),
+      tooltip: chartTooltip(theme),
+      geo: {map: "earth", roam: true, silent: true, itemStyle: {areaColor: theme.line, borderWidth: 0}},
+      series: [{
+        type: "scatter", coordinateSystem: "geo", symbolSize: 8,
+        dimensions: ["Longitude", "Latitude"], itemStyle: {color: baseColor},
+        data: rows.map(row => [Number(row[longitude]), Number(row[latitude])]),
+      }],
+    } as EChartsOption;
+  }
+  if(kind==="funnel") {
+    return {...chartChrome(theme),color:palette,tooltip,series:[{
+      type:"funnel",sort:"none",gap:3,label:{color:theme.text},data:cats.map((name,i)=>({name,value:values[i]??0})),
+    }]} as EChartsOption;
+  }
+  if(kind==="bubble"){
+    const max=Math.max(...rows.map(row=>Number(row[2])));
+    return {...chartChrome(theme),tooltip,color:palette,
+      xAxis:{...chartAxis(theme),type:"value"},yAxis:{...chartAxis(theme),type:"value"},
+      series:[{type:"scatter",dimensions:result.columns,data:rows.filter(row=>row.every(value=>value!=null)).map(row=>row.map(Number)),
+        symbolSize:(values:number[])=>Math.max(3,44*Math.sqrt(values[2]/max))}]
+    } as EChartsOption;
+  }
   if (["paired-line","grouped","stacked"].includes(kind)) {
     const trend = kind==="paired-line";
     return {

@@ -49,7 +49,7 @@ export async function query(data:Dataset,sql:string,signal?:AbortSignal):Promise
   signal?.addEventListener("abort",cancel);
   try {
     signal?.throwIfAborted();
-    const reader=await conn.send("SELECT left(COLUMNS(*)::VARCHAR,4096) FROM ("+sql+") AS report",true);
+    const reader=await conn.send("SELECT COLUMNS(*)::VARCHAR FROM ("+sql+") AS report",true);
     await reader.open();
     const columns=reader.schema.fields.map(f=>f.name);
     const rows:Result["rows"]=[];
@@ -135,18 +135,26 @@ export async function aggregate(data:Dataset,m:Mapping,filters:Filter[],relation
 
 export interface Insight { title: string; detail: string; tone: "neutral" | "warn" | "ok" }
 
-export async function correlationMatrix(data: Dataset, filters: Filter[]): Promise<Result | null> {
+export async function correlationMatrix(data: Dataset, filters: Filter[], signal?: AbortSignal): Promise<Result | null> {
   const nums = data.columns.filter(c => numeric(c.type)).slice(0, 6);
   if (nums.length < 2) return null;
-  const pairs: string[] = [];
+  // Compute the upper triangle in one scan, then mirror it for the heatmap.
+  const aggregates: string[] = [];
+  const indices: number[][] = nums.map(() => []);
   for (let i = 0; i < nums.length; i++) {
-    for (let j = 0; j < nums.length; j++) {
+    for (let j = i; j < nums.length; j++) {
       const a = finite(identifier(nums[i].name));
       const b = finite(identifier(nums[j].name));
-      pairs.push(`SELECT ${literal(nums[i].name)} AS x, ${literal(nums[j].name)} AS y, CASE WHEN isfinite(corr(${a}, ${b})) THEN round(corr(${a}, ${b}),3) END AS r FROM base`);
+      indices[i][j] = indices[j][i] = aggregates.length;
+      aggregates.push(`CASE WHEN isfinite(corr(${a}, ${b})) THEN round(corr(${a}, ${b}),3) END AS r_${i}_${j}`);
     }
   }
-  return query(data, `WITH base AS (SELECT * FROM ${table(data.id)}${where(data, filters)}) ${pairs.join(" UNION ALL ")}`);
+  const { rows: [values] } = await query(data,
+    `SELECT ${aggregates.join(",")} FROM ${table(data.id)}${where(data, filters)}`, signal);
+  return {
+    columns: ["x", "y", "r"],
+    rows: nums.flatMap((a, i) => nums.map((b, j) => [a.name, b.name, values[indices[i][j]]])),
+  };
 }
 
 export async function deriveInsights(data: Dataset, m: Mapping, stats: Result, chart: Result, filters: Filter[]): Promise<Insight[]> {

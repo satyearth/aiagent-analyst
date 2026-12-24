@@ -1,3 +1,4 @@
+import {bindCancellation} from "./cancellation";
 import type { BrandTheme, Report } from "@/lib/exports/report-model";
 import type {
   CleaningRecipe,
@@ -213,7 +214,7 @@ function openCatalog() {
   } });
 }
 let connection: ReturnType<typeof openCatalog> | undefined;
-function catalog() {
+export function catalog() {
   return connection ??= openCatalog().catch(error => { connection = undefined; throw error; });
 }
 export async function readBeginnerUpload(projectId: string) {
@@ -331,6 +332,7 @@ export async function storageInventory() {
   return { projectCount: projects.length, datasetCount: datasets.length, opfsCount, idbCount, pendingGarbage, recordedBytes };
 }
 export async function clearAllWorkspaceData() {
+  await (await import("./chats")).prepareWorkspaceClear();
   const db = await catalog();
   const datasets = await db.getAll("datasets");
   try {
@@ -372,13 +374,20 @@ async function writeStoredBlob(source: Blob, idbFallbackKey: string) {
   }
   return { backend, storageKey: backend === "opfs" ? opfsKey : idbFallbackKey, cleanup: () => backend === "opfs" ? dir?.removeEntry(opfsKey).catch(() => {}) : Promise.resolve() };
 }
-export async function saveDataset(projectId: string, data: Dataset, source: Blob) {
+export async function saveDataset(projectId: string, data: Dataset, source: Blob, expected: Dataset[] = [], signal?:AbortSignal) {
   const db = await catalog();
   const stored = await writeStoredBlob(source, data.id);
   try {
     const tx = db.transaction(["datasets", "originals", "projects"], "readwrite");
+    bindCancellation(tx,signal);
     const project = await tx.objectStore("projects").get(projectId);
     if (!project) throw new Error("Project has been deleted.");
+    for (const input of expected) {
+      const latest=await tx.objectStore("datasets").get(input.id);
+      if (!latest || latest.projectId!==projectId || latest.storageKey!==input.storageKey) {
+        throw new Error("A source changed. Preview again.");
+      }
+    }
     if (data.beginnerImportKey) {
       const records = await tx.objectStore("datasets").getAll();
       if (records.some(record => record.projectId === projectId && record.beginnerImportKey === data.beginnerImportKey)) {
@@ -398,6 +407,8 @@ export async function saveUploadBatch(
   projectName: string,
   items: { dataset: Dataset; file: Blob }[],
   clearDraftForProjectId?: string,
+  freshProject = false,
+  signal?:AbortSignal,
 ): Promise<{ project: Project; datasets: Dataset[] }> {
   if (!items.length) throw new Error("Select at least one spreadsheet table to upload.");
   const db = await catalog();
@@ -410,7 +421,7 @@ export async function saveUploadBatch(
     : [];
 
   // Reuse active folder ONLY if it is completely empty and NOT the sample demo folder.
-  const canReuse = Boolean(
+  const canReuse = !freshProject && Boolean(
     currentProject
     && currentDatasets.length === 0
     && currentProject.name !== "Retail Sales Demo",
@@ -434,6 +445,7 @@ export async function saveUploadBatch(
 
   try {
     for (const item of items) {
+      signal?.throwIfAborted();
       let stored = blobByKey.get(item.file);
       if (!stored) {
         stored = await writeStoredBlob(item.file, item.dataset.id);
@@ -451,6 +463,7 @@ export async function saveUploadBatch(
     }
 
     const tx = db.transaction(["projects", "datasets", "originals", "preferences", "beginnerUploads"], "readwrite");
+    bindCancellation(tx,signal);
     await tx.objectStore("projects").put(targetProject);
     await tx.objectStore("preferences").put(targetProjectId, "project");
     for (const ds of prepared) {
@@ -493,7 +506,8 @@ export async function exportProjectState(projectId: string) {
   }
   return { project, datasets, blobs };
 }
-export async function restoreProjectState(sourceProject: Project, sourceDatasets: Dataset[], sourceBlobs: Map<string, Blob>) {
+export async function restoreProjectState(sourceProject: Project, sourceDatasets: Dataset[], sourceBlobs: Map<string, Blob>,
+  conversations?: (projectId: string, ids: Map<string,string>, versions: Versions) => import("./chats").Chat[]) {
   const db = await catalog();
   const now = Date.now();
   const projectId = crypto.randomUUID();
@@ -516,7 +530,11 @@ export async function restoreProjectState(sourceProject: Project, sourceDatasets
       opened: now,
       active: sourceProject.active ? idMap.get(sourceProject.active) : idMap.get(sourceDatasets[0]?.id ?? ""),
     };
+    const chats = conversations?.(projectId,idMap,versions) ?? [];
     const tx = db.transaction(["projects", "datasets", "originals", "preferences"], "readwrite");
+    for (const chat of chats) {
+      await tx.objectStore("preferences").add(JSON.stringify(chat), "analyst.chat." + chat.id);
+    }
     await tx.objectStore("projects").add(project);
     await tx.objectStore("preferences").put(project.id, "project");
     for (const d of sourceDatasets) {

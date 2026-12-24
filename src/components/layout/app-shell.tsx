@@ -194,7 +194,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         {error && <p role="alert" className="bn-message">{error}</p>}
         {project || pathname === "/sources" ? (
-          <WorkspaceDialogs key={`${project?.id}:${pathname}`}>
+          <WorkspaceDialogs key={pathname === "/settings" ? pathname : `${project?.id}:${pathname}`}>
             {children}
           </WorkspaceDialogs>
         ) : (

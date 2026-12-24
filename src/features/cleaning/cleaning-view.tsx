@@ -494,11 +494,11 @@ export function CleaningView({ data }: { data: Dataset }) {
     setFailure("");
     setSavedNotice("");
 
-    const selection = customPlan ? selectedBySheet : recommendedPlan();
+    const selection = selectedBySheet;
     const perSheetPlans = Object.values(scanMap)
       .map(scan => ({ scan, ...buildStepsForSheet(scan,selection) }))
       .filter(p => p.steps.length > 0);
-    const linksToAdd = connections.filter(c => !customPlan || approvedLinks.includes(c.id));
+    const linksToAdd = connections.filter(c => approvedLinks.includes(c.id));
 
     if (!perSheetPlans.length && !linksToAdd.length) return;
 
@@ -640,14 +640,14 @@ export function CleaningView({ data }: { data: Dataset }) {
 
   const totalSelectedSteps =
     allScans.reduce((sum, s) => sum + buildStepsForSheet(s).steps.length, 0) + connections.filter(c=>approvedLinks.includes(c.id)).length;
-  const recommended = recommendedPlan();
+  const recommended = selectedBySheet;
   const groups = allScans.flatMap(scan=>scan.items.map(item=>({scan,item})));
   const checking = scanning || (siblings.length>1 && checkedBook!==workbookSignature);
   const sheetCount = new Set(siblings.map(s=>s.workbookSheetIndex ?? s.sheet ?? s.id)).size;
   const corrections = groups.filter(({scan,item})=>item.choices.some(c=>recommended[scan.dataset.id]?.includes(c.id)));
   const observations = groups.filter(g=>!corrections.includes(g) && (g.item.category==="notice" || ["missing","outliers","pii"].includes(g.item.issue.kind)));
   const decisions = groups.filter(g=>!observations.includes(g) && !corrections.includes(g));
-  const canReview = customPlan ? totalSelectedSteps>0 : corrections.length+connections.length>0;
+  const canReview = totalSelectedSteps > 0;
   const activeSafe = (activeScan?.items ?? []).filter(i => i.category === "safe" || i.category === "format");
   const activeDecisions = (activeScan?.items ?? []).filter(i => i.category === "decision" || i.category === "notice");
 
@@ -737,7 +737,7 @@ export function CleaningView({ data }: { data: Dataset }) {
           <details className="sc-custom">
             <summary>Inspect examples &amp; choose fixes</summary>
             <p className="sc-choice-note">This table · {shortDatasetLabel(activeScan.dataset)} · {activeScan.items.length} checks flagged</p>
-            <button type="button" className="ws-tool" disabled={Boolean(busy)} onClick={selectVerified}>Select verified fixes &amp; links</button>
+            <button type="button" className="ws-tool" disabled={Boolean(busy) || (!connections.length && !Object.values(recommendedPlan()).some(ids=>ids.length))} onClick={selectVerified}>Select verified fixes &amp; links</button>
           {activeSafe.length > 0 && (
             <section className="sc-group">
               <h3>Safe formatting ({activeSafe.filter(i=>i.choices.some(c=>selectedBySheet[activeScan.dataset.id]?.includes(c.id))).length} selected)</h3>

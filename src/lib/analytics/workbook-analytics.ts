@@ -1516,10 +1516,10 @@ export function buildWorkbookReport(
     title: `${analysis.title ?? bookTitle} · Executive report`.slice(0, 240),
     reportingPeriod: analysis.reportingPeriod,
     description: [data.workbookName ?? data.name, analysis.reportingPeriod].filter(Boolean).join(" · "),
-    headerText: "ANALYSISLAB · EXECUTIVE ANALYSIS",
-    footerText: "AnalysisLab · Processed 100% locally in your browser",
+    headerText: "ANALYST · EXECUTIVE ANALYSIS",
+    footerText: "Analyst · Processed 100% locally in your browser",
     theme: {
-      name: "AnalysisLab Editorial",
+      name: "Analyst Editorial",
       palette: ["#C85A2E", "#2C5E8A", "#4A7C59", "#B45309", "#6D4C7D"],
       font: "sans-serif",
     },

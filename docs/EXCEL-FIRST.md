@@ -1,6 +1,6 @@
 # Working with Excel files
 
-Choose a local `.xlsx` workbook. CSV import is internal only.
+Choose a local `.xlsx` workbook. Use Attach in chat for CSV, TSV, delimited text, JSON, JSON Lines and Parquet.
 
 **Upload → Preview → Clean → Dashboard → Report**
 

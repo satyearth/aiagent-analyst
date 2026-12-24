@@ -349,7 +349,7 @@ export function DashboardView({ data }: { data: Dataset }) {
           <h1>{filters.tableId ? shortDatasetLabel(analysis.primary) : analysis.title ?? bookLabel}</h1>
           <p className="ss-head-meta">
             {analysis.title ? bookLabel : shortDatasetLabel(analysis.primary)}
-            {analysis.reportingPeriod ? ` · ${analysis.reportingPeriod}` : ""}
+            {analysis.reportingPeriod ? ` · ${analysis.reportingPeriod.replace(/(\d{4})-(\d\d)-(\d\d)/g, "$1‑$2‑$3")}` : ""}
             {` · ${analysis.tables.length} active ${analysis.tables.length === 1 ? "table" : "tables"}`}
           </p>
         </div>

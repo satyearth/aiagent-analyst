@@ -62,6 +62,21 @@ try {
     const runE2e = runAll || flags.has("--e2e") || flags.size === 0;
     const runIntegration = runAll || flags.has("--integration");
 
+    if (flags.has("--provider") || runAll) {
+      await runBrowserSuite("mock-provider",page=>import("./integration/provider.mjs").then(m=>m.verifyProvider(page,base)));
+    }
+    if (flags.has("--edges") || runAll) {
+      await runBrowserSuite("study-edges",page=>import("./e2e/study-edges.mjs").then(m=>m.verifyStudyEdges(page,base)));
+    }
+    if (flags.has("--chat-isolation") || runAll) {
+      await runBrowserSuite("chat-isolation",page=>import("./e2e/chat-isolation.mjs").then(m=>m.verifyChatIsolation(page,base)));
+    }
+    if (flags.has("--transform") || runAll) {
+      await runBrowserSuite("transform",page=>import("./e2e/transform.mjs").then(m=>m.verifyTransforms(page,base)));
+    }
+    if (flags.has("--analyst") || runAll) {
+      await runBrowserSuite("analyst",page=>import("./e2e/analyst.mjs").then(m=>m.verifyAnalyst(page,base)));
+    }
     if (flags.has("--refinement") || runAll) {
       await runBrowserSuite("e2e:refinement", page => import("./e2e/refinement.mjs").then(m => m.verifyRefinement(page, base)));
     }

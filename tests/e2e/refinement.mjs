@@ -20,6 +20,7 @@ export async function verifyRefinement(page, base) {
   await page.reload();
   await page.getByRole("button", {name: "Discard draft"}).click();
 
+  await page.getByLabel("Choose Excel workbook").waitFor({state:"attached"});
   const labels = ["East","EAST","EAST","East","East","West","west","West","NASA"];
   await upload([["Site","Reading","Test Date"], ...labels.map((v,i) =>
     [v, 10 + 2*i, i === 2 ? "2026-02-30" : "2026-01-0"+(i+1)])]);

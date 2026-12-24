@@ -1,4 +1,5 @@
 "use client";
+import { ProviderSettings } from "./provider-settings";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { clearAllWorkspaceData, collectGarbage, storageInventory } from "@/lib/storage/catalog";
@@ -16,7 +17,6 @@ async function readDiagnostics() {
   return { inventory, estimate };
 }
 
-let pendingNotice = "";
 
 export function SettingsView() {
   const { confirm } = useWorkspaceDialog();
@@ -24,12 +24,9 @@ export function SettingsView() {
   const { datasets, manage, restore, project } = useDatasets();
   const [estimate, setEstimate] = useState<{ usage?: number; quota?: number }>({});
   const [inventory, setInventory] = useState<Awaited<ReturnType<typeof storageInventory>>>();
+  const [includeChats,setIncludeChats] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState(() => {
-    const msg = pendingNotice;
-    pendingNotice = "";
-    return msg;
-  });
+  const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const backupInput = useRef<HTMLInputElement>(null);
 
@@ -59,7 +56,7 @@ export function SettingsView() {
     setBusy(true); setError(""); setStatus("");
     try {
       const { exportProjectBackup } = await import("@/lib/storage/backup");
-      const { blob, filename } = await exportProjectBackup(project.id);
+      const { blob, filename } = await exportProjectBackup(project.id,includeChats);
       download(blob, filename);
       setStatus("Backup file downloaded locally.");
     } catch (e) { setError(String(e)); }
@@ -71,6 +68,7 @@ export function SettingsView() {
     setBusy(true); setError(""); setStatus("");
     try {
       const restored = await restore(file);
+      setIncludeChats(false);
       applyDiagnostics(await readDiagnostics());
       setStatus(`Restored "${restored.name}" locally.`);
     } catch (e) { setError(String(e)); }
@@ -81,17 +79,17 @@ export function SettingsView() {
   }
 
   async function wipeAllData() {
-    if (!(await confirm("This permanently deletes all saved workbooks, cleaned versions, and dashboards from this browser.", "Clear saved data", true))) return;
+    if (!(await confirm("This permanently deletes workbooks, cleaned versions, conversations and dashboards from this browser.", "Clear saved data", true))) return;
     setBusy(true); setError(""); setStatus("");
     try {
       const engine = await import("@/lib/database/engine");
       await Promise.all(datasets.map(d => engine.discard(d.id).catch(() => {})));
       const fresh = await clearAllWorkspaceData();
-      pendingNotice = "All saved browser data has been cleared.";
+      setIncludeChats(false);
       await manage("open", fresh.id);
       applyDiagnostics(await readDiagnostics());
-      setStatus("All saved browser data has been cleared.");
-    } catch (e) { pendingNotice = ""; setError(String(e)); }
+      setStatus("All saved browser data has been cleared. Provider configurations are managed separately.");
+    } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   }
 
@@ -106,6 +104,7 @@ export function SettingsView() {
       </header>
 
       <div className="ws-panel ws-data settings-panel">
+        <ProviderSettings />
         <section className="ws-settings-section">
           <div className="ws-bar">
             <div>
@@ -152,6 +151,7 @@ export function SettingsView() {
               <p className="ws-card-sub">Save a ZIP backup of <strong>{project?.name ?? "your current folder"}</strong> or restore a previous backup.</p>
             </div>
             <div className="bn-actions">
+              <label><input type="checkbox" checked={includeChats} onChange={e=>setIncludeChats(e.target.checked)} /> Include conversations and snapshots linked entirely to current versions in this folder</label>
               <button type="button" className="ws-tool" disabled={busy || !project} onClick={() => void exportBackup()}>Download backup</button>
               <button type="button" className="ws-tool" disabled={busy} onClick={() => backupInput.current?.click()}>Restore backup</button>
               <input hidden aria-label="Restore backup file" ref={backupInput} type="file" accept=".zip,.analysislab.zip,.cleanlytics.zip" onChange={e => void importBackup(e.target.files?.[0])} />
@@ -173,7 +173,8 @@ export function SettingsView() {
           <div className="ws-bar"><h2>Privacy</h2></div>
           <ul>
             <li>Your browser reads, cleans and analyzes your workbook on this device.</li>
-            <li>Files, names and results stay private. The optional AI download does not send your data.</li>
+            <li>External planning sends the question and displayed fields only after approval. Your files stay in the browser.</li>
+            <li>Analyst build <code>{process.env.NEXT_PUBLIC_ANALYST_BUILD}</code></li>
           </ul>
         </section>
 
@@ -181,7 +182,7 @@ export function SettingsView() {
           <div className="ws-bar">
             <div>
               <h2>Clear saved data</h2>
-              <p className="ws-card-sub">Permanently erase all saved files, cleaned versions, and dashboards from this browser.</p>
+              <p className="ws-card-sub">Permanently erase saved files, cleaned versions, conversations and dashboards. Delete credentials separately in AI provider.</p>
             </div>
             <button className="ws-tool ws-danger" disabled={busy || !project} onClick={() => void wipeAllData()}>Clear saved data</button>
           </div>

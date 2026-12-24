@@ -87,7 +87,7 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
   doc.setFont(fontFamily, "bold");
   doc.setFontSize(8.5);
   doc.setTextColor(...accentRgb);
-  doc.text(report.headerText?.trim() || report.theme?.brandTitle?.trim() || "ANALYSISLAB · LOCAL REPORT", m.left, y);
+  doc.text(report.headerText?.trim() || report.theme?.brandTitle?.trim() || "ANALYST · LOCAL REPORT", m.left, y);
   doc.setFont(fontFamily, "normal");
   doc.setTextColor(93, 86, 78);
   doc.text(new Date().toLocaleDateString(), pageW - m.right, y, { align: "right" });
@@ -332,11 +332,11 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
     doc.line(m.left, pageH - 13, pageW - m.right, pageH - 13);
     if (p > 1) {
       doc.setFont(fontFamily, "bold");
-      doc.text(report.headerText?.trim() || "ANALYSISLAB", m.left, 9);
+      doc.text(report.headerText?.trim() || "ANALYST", m.left, 9);
       doc.setFont(fontFamily, "normal");
       doc.line(m.left, 12, pageW - m.right, 12);
     }
-    doc.text(report.footerText?.trim() || "AnalysisLab · Processed 100% locally in your browser", m.left, pageH - 8);
+    doc.text(report.footerText?.trim() || "Analyst · Processed 100% locally in your browser", m.left, pageH - 8);
     if (report.showPageNumbers !== false) {
       doc.text(`Page ${p} of ${total}`, pageW - m.right, pageH - 8, { align: "right" });
     }

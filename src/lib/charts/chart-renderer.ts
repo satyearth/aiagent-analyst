@@ -1,6 +1,7 @@
 import type { ECharts, EChartsOption } from "echarts";
 
-export async function createChart(element:HTMLElement,renderer:"svg"|"canvas"="svg",width?:number,height?:number,signal?:AbortSignal){
+export async function createChart(element:HTMLElement,renderer:"svg"|"canvas"="svg",width?:number,height?:number,signal?:AbortSignal,kind?:string){
+  if(kind==="map") await import("./geography");
   const echarts=await import("@/lib/charts/runtime");
   signal?.throwIfAborted();
   return echarts.init(element,undefined,{renderer,width,height});

@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [master, "feature/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TEST_PORT: "3199"
+
+jobs:
+  verify-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run lint
+      - run: npm run build
+      - run: npm run test:unit
+      - name: Provider connection and restart persistence (mocked NIM, Secret Service)
+        run: |
+          sudo apt-get update && sudo apt-get install -y gnome-keyring dbus-x11
+          dbus-run-session -- bash -c 'echo -n test | gnome-keyring-daemon --unlock --components=secrets >/dev/null && npm run test:connection'
+      - name: Browser regression (mock provider, workspace layout, dataset isolation)
+        run: node tests/run.mjs --provider --layout --isolation
+        env:
+          BROWSER_CHANNEL: chrome
+
+  verify-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: node --check scripts/local.mjs
+      - run: npx tsc --noEmit
+      - run: npm run build
+      - run: npm run test:unit
+      - name: Windows Credential Manager round trip
+        run: node scripts/keyring-smoke.mjs
+      - name: Provider connection and restart persistence (mocked NIM, Credential Manager)
+        run: npm run test:connection
+      - name: Browser smoke (mock provider, workspace layout)
+        run: node tests/run.mjs --provider --layout
+        env:
+          BROWSER_CHANNEL: msedge

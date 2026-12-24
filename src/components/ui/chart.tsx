@@ -48,7 +48,7 @@ export function Chart({result,kind,color,labels=false,legend=false,integerTicks=
     if(!el || kind==="kpi" || kind==="table") return;
     const controller=new AbortController();
     let release=()=>{};
-    void createChart(el,"svg",undefined,undefined,controller.signal).then(chart=>{
+    void createChart(el,"svg",undefined,undefined,controller.signal,kind).then(chart=>{
       if(controller.signal.aborted){chart.dispose();return;}
       release=()=>chart.dispose();
       release=observeChart(el,chart,()=>buildChartOption(result,kind,workspaceChart(el),color,labels,legend,integerTicks,smoothLines));
