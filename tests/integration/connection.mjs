@@ -1,11 +1,12 @@
 // Drives the local API bridge with a mocked NVIDIA NIM and the real OS credential store.
 // Needs a production build, a free port 3000 and an unlocked credential store.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { fork, spawnSync } from "node:child_process";
+import { buildId } from "../../scripts/build-id.mjs";
 import { once } from "node:events";
 import http from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
-import { defaults, readPlan } from "../../src/lib/ai/provider.ts";
+import { defaults, modelIds, readPlan } from "../../src/lib/ai/provider.ts";
 
 const secret = "synthetic-" + crypto.randomUUID();
 const env = {
@@ -52,24 +53,22 @@ function call(action, patch = {}, extra = {}, origin = "http://127.0.0.1:3000") 
 }
 
 async function start() {
-  server = spawn(
-    process.execPath,
-    ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", "3000"],
-    { env, windowsHide: true },
-  );
+  server = fork("scripts/local.mjs", [], { env, silent: true, windowsHide: true });
   server.stdout.on("data", (chunk) => (logs += chunk));
   server.stderr.on("data", (chunk) => (logs += chunk));
   for (let i = 0; i < 120 && !logs.includes("Ready"); i++) {
     if (server.exitCode !== null) break;
     await delay(250);
   }
-  assert.ok(logs.includes("Ready"), "Server did not start: " + logs);
+  assert.ok(logs.includes("Ready"), "Local server did not start.");
 }
 async function stop() {
   if (!server || server.exitCode !== null || server.signalCode) return;
   const exited = once(server, "exit");
-  server.kill();
-  await exited;
+  if (process.platform === "win32") server.disconnect();
+  else server.kill("SIGINT");
+  const [code] = await exited;
+  assert.equal(code, 0);
   logs = logs.replaceAll("Ready", "");
 }
 const saved = async () => JSON.parse((await call("status")).text).saved;
@@ -77,13 +76,26 @@ const test = async (patch, extra) => call("plan", patch, { prompt: "test", ...ex
 
 try {
   await start();
+  const duplicate = spawnSync(process.execPath, ["scripts/local.mjs"], { encoding: "utf8", timeout: 10000 });
+  assert.equal(duplicate.status, 1);
+  assert.match(duplicate.stderr, /Stop the previous server/);
+  for (const route of ["", "settings", "files", "sources", "upload", "preview", "clean", "cleaned", "dashboard", "report", "workspace"]) {
+    const response = await fetch(`http://127.0.0.1:3000/${route}`);
+    assert.equal(response.status, 200, route);
+    assert.ok((await response.text()).includes(`data-dpl-id="${buildId()}"`), route + " build ID");
+  }
+  console.log("PASS launcher, occupied port and current build across 11 routes");
   assert.equal(await saved(), false);
   assert.equal((await test()).failure, "no_key");
   assert.deepEqual(
-    JSON.parse((await call("models")).text).data.map((model) => model.id),
-    ["org/chat-b", "org/chat-a", "org/embed-1"],
+    modelIds(JSON.parse((await call("models")).text), "NVIDIA NIM"),
+    ["org/chat-a", "org/chat-b"],
+    "embedding and unserved models are not offered",
   );
-  assert.equal((await test({}, { key: "wrong" })).failure, "auth");
+  const rejected = await test({}, { key: "wrong" });
+  assert.deepEqual([rejected.failure, rejected.upstream], ["auth", "403"]);
+  assert.equal((await call("save", {}, {key: "wrong"})).status, 200);
+  assert.equal((await test()).failure, "auth");
   assert.equal((await call("save", {}, { key: secret })).status, 200);
   assert.equal(await saved(), true);
 
@@ -93,6 +105,9 @@ try {
   const connected = await test();
   assert.equal(connected.status, 200);
   assert.deepEqual(await readPlan(new Response(connected.text), () => {}), { tool: "schema", sql: "" });
+  const json = await test({stream: false});
+  assert.deepEqual(await readPlan(new Response(json.text), () => {}), { tool: "schema", sql: "" });
+  assert.equal((await call("models")).status, 200);
   console.log("PASS credential reused after server restart");
 
   for (const [model, failure, upstream] of [

@@ -174,6 +174,7 @@ export function SettingsView() {
           <ul>
             <li>Your browser reads, cleans and analyzes your workbook on this device.</li>
             <li>External planning sends the question and displayed fields only after approval. Your files stay in the browser.</li>
+            <li>Analyst build <code>{process.env.NEXT_PUBLIC_ANALYST_BUILD}</code></li>
           </ul>
         </section>
 

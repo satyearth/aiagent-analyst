@@ -15,6 +15,7 @@ export function ModelPicker({
   const words = filtering ? value.toLowerCase().split(/\s+/).filter(Boolean) : [];
   const matches = models.filter((id) => words.every((word) => id.toLowerCase().includes(word))).slice(0, 200);
   const expanded = open && matches.length > 0;
+  const highlighted = expanded && active >= 0 && active < matches.length;
 
   function show() {
     setOpen(true);
@@ -34,8 +35,9 @@ export function ModelPicker({
         role="combobox"
         aria-autocomplete="list"
         aria-expanded={expanded}
-        aria-controls="model-options"
-        aria-activedescendant={expanded && active >= 0 ? "model-option-" + active : undefined}
+        aria-controls={expanded ? "model-options" : undefined}
+        aria-activedescendant={highlighted ? "model-option-" + active : undefined}
+        maxLength={200}
         autoComplete="off"
         spellCheck={false}
         placeholder={models.length ? "Search or enter a model ID" : "Refresh models or enter an ID"}
@@ -58,7 +60,7 @@ export function ModelPicker({
             const next = Math.max(0, Math.min(matches.length - 1, active + step));
             setActive(next);
             document.getElementById("model-option-" + next)?.scrollIntoView({ block: "nearest" });
-          } else if (e.key === "Enter" && expanded && active >= 0) {
+          } else if (e.key === "Enter" && highlighted && !e.nativeEvent.isComposing) {
             e.preventDefault();
             select(matches[active]);
           }
@@ -71,11 +73,9 @@ export function ModelPicker({
               key={id}
               id={"model-option-" + i}
               role="option"
-              aria-selected={i === active || id === value}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                select(id);
-              }}
+              aria-selected={highlighted ? i === active : id === value}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => select(id)}
             >
               {id}
             </li>

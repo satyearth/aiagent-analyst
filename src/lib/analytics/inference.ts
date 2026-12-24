@@ -5,10 +5,12 @@ export function compare(groups: Group[], test: string, reference = 0, sigma = 0)
   if (
     !groups.length ||
     groups.length > 100 ||
-    groups.some((g) => g.n < 2 || !Number.isFinite(g.mean) || !Number.isFinite(g.variance) || g.variance < 0)
+    groups.some((g) => !Number.isSafeInteger(g.n) || g.n < 2 || !Number.isFinite(g.mean) || !Number.isFinite(g.variance) || g.variance < 0)
   ) {
     throw new Error("Use 1–100 groups with at least two finite observations each.");
   }
+  if (!Number.isFinite(reference)) throw new Error("Choose a finite reference value.");
+  if (test.startsWith("One-sample") && groups.length !== 1) throw new Error("Choose one sample.");
   const first = groups[0];
   const n = groups.reduce((sum, g) => sum + g.n, 0);
   if (test === "ANOVA") {
@@ -33,7 +35,7 @@ export function compare(groups: Group[], test: string, reference = 0, sigma = 0)
     throw new Error("Select a grouping field with exactly two groups.");
   const second = groups[1];
   const z = test === "One-sample Z";
-  if (z && !(sigma > 0)) throw new Error("Provide a known positive population standard deviation.");
+  if (z && (!Number.isFinite(sigma) || !(sigma > 0))) throw new Error("Provide a known positive population standard deviation.");
   const a = (z ? sigma * sigma : first.variance) / first.n;
   const b = second ? second.variance / second.n : 0;
   const se = Math.sqrt(a + b);
@@ -63,9 +65,11 @@ export function independence(rows: string[][]) {
   let n = 0;
   for (const [x, y, value] of rows) {
     const count = Number(value);
+    if (!Number.isSafeInteger(count) || count <= 0) throw new Error("Use positive whole cell counts.");
     left.set(x, (left.get(x) ?? 0) + count);
     right.set(y, (right.get(y) ?? 0) + count);
-    cells.set(JSON.stringify([x, y]), count);
+    const key = JSON.stringify([x, y]);
+    cells.set(key, (cells.get(key) ?? 0) + count);
     n += count;
   }
   if (left.size < 2 || right.size < 2 || left.size * right.size > 1000)

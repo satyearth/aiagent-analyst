@@ -11,7 +11,7 @@ import { profiles, choose, selectedProvider, type Profile } from "@/lib/ai/clien
 import { execute } from "@/lib/agent/execute";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Brand } from "@/components/ui/brand";
 import { Glyph } from "@/components/ui/glyph";
 import { ChatResult } from "./result";
@@ -25,6 +25,10 @@ function attachment({ id, projectId, storageKey, name }: Dataset): Attachment {
   return { id, projectId, storageKey, name };
 }
 
+const AnswerText = memo(function AnswerText({ text }: { text: string }) {
+  return <Markdown skipHtml allowedElements={["p", "strong", "em", "ul", "ol", "li", "code", "pre"]}>{text}</Markdown>;
+});
+
 export function Workspace() {
   const dark = useWorkspaceTheme();
   const router = useRouter();
@@ -36,6 +40,13 @@ export function Workspace() {
   const [current, setCurrent] = useState<Chat>();
   const [library, setLibrary] = useState<Dataset[]>([]);
   const [search, setSearch] = useState("");
+  const matches = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return term ? chats.filter((chat) =>
+      chat.title.toLowerCase().includes(term) ||
+      chat.attachments.some((item) => item.name.toLowerCase().includes(term)) ||
+      chat.turns.some((turn) => turn.question.toLowerCase().includes(term))) : chats;
+  }, [chats, search]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState("");
   const [retry, setRetry] = useState<{ question: string; research?: Study }>();
@@ -43,12 +54,32 @@ export function Workspace() {
   const [tools, setTools] = useState(false);
   const [pins, setPins] = useState(false);
   const [toggle, setToggle] = useState(false);
+  const [mobile, setMobile] = useState(false);
+  const showSidebar = mobile ? toggle : !toggle;
+  const openSidebar = useRef<HTMLButtonElement>(null);
+  const closeSidebar = useRef<HTMLButtonElement>(null);
   const [drag, setDrag] = useState(false);
   const running = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const source = current?.attachments.find((item) => item.id === current.active);
+
+  useEffect(() => {
+    const screen = matchMedia("(max-width: 760px)");
+    const resize = () => {
+      setMobile(screen.matches);
+      setToggle(false);
+    };
+    resize();
+    screen.addEventListener("change", resize);
+    return () => screen.removeEventListener("change", resize);
+  }, []);
+
+  function sidebar(open: boolean) {
+    setToggle(mobile ? open : !open);
+    requestAnimationFrame(() => (open ? closeSidebar : openSidebar).current?.focus());
+  }
 
   useEffect(() => {
     let live = true;
@@ -95,7 +126,7 @@ export function Workspace() {
     setRetry(undefined);
     setError("");
     if (matchMedia("(max-width: 760px)").matches) setToggle(false);
-    composer.current?.focus();
+    requestAnimationFrame(() => composer.current?.focus());
   }
 
   async function run(
@@ -171,6 +202,7 @@ export function Workspace() {
   function ask(question: string, research?: Study) {
     question = question.trim();
     if (!question) return;
+    if (stale) return setError("Attach the current version before asking a question.");
     if (!source) {
       setError("Attach a file or select saved data to ask a question.");
       return;
@@ -183,7 +215,9 @@ export function Workspace() {
         research,
         profile,
         cancel: signal,
-        status: setBusy,
+        status: (message) => {
+          if (!signal.aborted) setBusy(message);
+        },
       }).catch((error) => {
         if (!signal.aborted) setRetry({ question, research });
         throw error;
@@ -304,16 +338,16 @@ export function Workspace() {
       data-dark={dark}
       data-toggle={toggle}
       onKeyDown={(e) => {
-        if (e.key === "Escape") setToggle(false);
+        if (e.key === "Escape" && mobile && showSidebar) sidebar(false);
       }}
     >
       <a className="skip" href="#question">
         Skip to question
       </a>
-      <aside aria-label="Conversation sidebar">
+      <aside id="chat-sidebar" aria-label="Conversation sidebar">
         <div className="chat-row">
           <Brand />
-          <button aria-label="Close sidebar" onClick={() => setToggle(!toggle)}>
+          <button ref={closeSidebar} aria-label="Close sidebar" onClick={() => sidebar(false)}>
             <Glyph name="collapse" />
           </button>
         </div>
@@ -331,14 +365,8 @@ export function Workspace() {
           />
         </label>
         <nav aria-label="History">
-          {chats
-            .filter((c) =>
-              [c.title, ...c.turns.map((t) => t.question)]
-                .join(" ")
-                .toLowerCase()
-                .includes(search.toLowerCase()),
-            )
-            .map((c) => (
+          {!matches.length && search.trim() && <small role="status">No matching chats</small>}
+          {matches.map((c) => (
               <button key={c.id} aria-current={current?.id === c.id} onClick={() => select(c)}>
                 {c.title || c.attachments[0]?.name}
               </button>
@@ -379,8 +407,9 @@ export function Workspace() {
           Settings
         </Link>
       </aside>
-      <button className="chat-scrim" aria-label="Dismiss sidebar" onClick={() => setToggle(false)} />
+      <button className="chat-scrim" aria-label="Dismiss sidebar" onClick={() => sidebar(false)} />
       <main
+        inert={mobile && showSidebar}
         onDragOver={(e) => {
           e.preventDefault();
           setDrag(true);
@@ -393,7 +422,7 @@ export function Workspace() {
         }}
       >
         <header className="chat-row">
-          <button className="chat-expand" aria-label="Open sidebar" onClick={() => setToggle(!toggle)}>
+          <button ref={openSidebar} className="chat-expand" aria-controls="chat-sidebar" aria-expanded={showSidebar} aria-label="Open sidebar" onClick={() => sidebar(true)}>
             <Glyph name="collapse" />
           </button>
           <select
@@ -487,12 +516,7 @@ export function Workspace() {
                     <small>
                       {origin.name} · {origin.id.slice(0, 6)}
                     </small>
-                    <Markdown
-                      skipHtml
-                      allowedElements={["p", "strong", "em", "ul", "ol", "li", "code", "pre"]}
-                    >
-                      {answer.text}
-                    </Markdown>
+                    <AnswerText text={answer.text} />
                     {request && (
                       <p>
                         {request.method} · {request.fields.join(", ")}

@@ -34,7 +34,7 @@ export async function execute({
   cancel,
   status,
 }: Request): Promise<Turn> {
-  const deadline = AbortSignal.timeout(((profile?.timeout ?? 60) + 60) * 1000);
+  const deadline = AbortSignal.timeout(profile ? 420_000 : 120_000);
   const signal = AbortSignal.any([cancel, deadline]);
   const data = await resolveSource(source);
   signal.throwIfAborted();

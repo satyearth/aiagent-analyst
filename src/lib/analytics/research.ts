@@ -94,7 +94,13 @@ export async function study(
         ),
         chart: "bar",
       };
-    case "Monthly churn":
+    case "Monthly churn": {
+      const coverage = await execute(`WITH periods AS (
+        SELECT DISTINCT date_trunc('month',${b}) m FROM ${source} WHERE ${a} IS NOT NULL AND ${b} IS NOT NULL)
+        SELECT count(*),date_diff('month',min(m),max(m))+1 FROM periods`);
+      const [observed, span] = coverage.rows[0];
+      if (Number(observed) < 2 || observed !== span)
+        throw new Error("Churn requires at least two consecutive months with no missing months.");
       return {
         text: "Customers active in one month and absent the following month. Assumes complete monthly coverage. Last month excluded.",
         result:
@@ -102,6 +108,7 @@ export async function study(
         periods AS (SELECT m,lead(m) OVER (PARTITION BY customer ORDER BY m) next_m,max(m) OVER () last_m FROM activity)
         SELECT m,count(*) customers,count(*) FILTER (WHERE next_m IS NULL OR date_diff('month',m,next_m)>1) lost,100.0*lost/customers churn_pct FROM periods WHERE m<last_m GROUP BY 1 ORDER BY 1 LIMIT 500`),
       };
+    }
     case "Observed lifetime value":
       return {
         text: "Historical spend, one currency. Excludes incomplete transactions. Top 500 customers by observed spend.",
@@ -184,7 +191,7 @@ export async function study(
       };
     }
     case "Correlation matrix": {
-      const result = await correlationMatrix(data, []);
+      const result = await correlationMatrix(data, [], signal);
       if (!result) throw new Error("Choose a table with at least two numeric fields.");
       return {
         text: "Pearson correlations · first six numeric fields, pairwise complete observations. Association does not establish causality.",

@@ -30,11 +30,12 @@ export async function verifyProvider(page, base) {
   await settings.getByLabel("Credential storage").selectOption("browser");
   await settings.getByLabel("API key").fill(key);
   await settings.getByLabel("Vault passphrase").fill(password);
-  await button("Refresh models").click();
-  await settings.getByText("1 models available").waitFor();
+  await settings.getByText("1 model available").waitFor();
+  assert.equal(calls, 1);
   await settings.getByLabel("Model ID").fill("synthetic");
   await button("Save and use").click();
   await settings.getByText("Active · OpenAI").waitFor();
+  assert.equal(await settings.getByLabel("Model ID").inputValue(), "synthetic");
   assert.equal(await settings.getByLabel("API key").inputValue(), "");
   assert.ok(
     await page.evaluate(async (sentinel) => {
@@ -150,10 +151,16 @@ async function verifyNim(page, settings, button) {
     await settings.getByRole("status").getByText(pattern).waitFor();
   };
   await expectStatus("org/alpha-chat", "", /No saved API key/);
+  await button("Save and use").click();
+  await settings.getByText(/No saved API key/).waitFor();
   await expectStatus("org/alpha-chat", "bad", /API key rejected \(HTTP 401\)/);
   await expectStatus("org/unknown", "good", /"org\/unknown" is unavailable for chat \(HTTP 404\)/);
   await expectStatus("org/limited", "good", /Rate limit exceeded \(HTTP 429\)/);
   await expectStatus("org/offline", "good", /Could not reach the provider/);
+  await model.fill("org/hangs");
+  await button("Test connection").click();
+  await button("Stop").click();
+  await settings.getByText("Stopped", {exact:true}).waitFor();
   await settings.getByLabel("Timeout in seconds").fill("5");
   await expectStatus("org/hangs", "good", /Timed out after 5 seconds/);
   await expectStatus("org/manual-entry", "good", /Connection and plan validation succeeded/);

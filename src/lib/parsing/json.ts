@@ -26,9 +26,16 @@ export async function jsonRows(file: Blob, format: string, textFields = new Set<
   ) {
     throw new Error("Expected an array of records or one object per JSON Lines record.");
   }
-  const fields = Array.from(new Set(records.flatMap((row) => Object.keys(row))));
-  if (!fields.length || fields.length > 1000 || fields.length * records.length > 2000000)
-    throw new Error("Use 1–1000 fields and at most two million JSON cells.");
+  const keys = new Set<string>();
+  const maxFields = Math.min(1000, Math.floor(2000000 / records.length));
+  for (const row of records) {
+    for (const key of Object.keys(row)) {
+      keys.add(key);
+      if (keys.size > maxFields) throw new Error("Use 1–1000 fields and at most two million JSON cells.");
+    }
+  }
+  const fields = Array.from(keys);
+  if (!fields.length) throw new Error("Provide at least one JSON field.");
   if (
     fields.some((name) => !name.trim() || name.includes("\0")) ||
     new Set(fields.map((name) => name.toLowerCase())).size !== fields.length

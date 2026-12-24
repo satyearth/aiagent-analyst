@@ -48,10 +48,11 @@ export async function POST(request: Request) {
   const { config, action, key, prompt } = parsed.data;
   if (config.vault !== "system" || ["Custom", "WebLLM"].includes(config.provider))
     return new Response(null, { status: 400 });
-  let credential = key;
+  const publicCatalog = action === "models" && !needsKey(config.provider, true) && needsKey(config.provider, false);
+  let credential = publicCatalog ? "" : key;
   try {
     const origin = baseURL(config);
-    if (action === "save" || action === "delete" || action === "status" || !key) {
+    if (!publicCatalog && (action === "save" || action === "delete" || action === "status" || !key)) {
       const { AsyncEntry } = await import("@napi-rs/keyring");
       const entry = new AsyncEntry(
         process.env.ANALYST_CREDENTIAL_SERVICE ?? "Analyst",
@@ -61,11 +62,11 @@ export async function POST(request: Request) {
         },
       );
       if (action === "delete") {
-        await entry.deletePassword();
+        if (await entry.getPassword()) await entry.deletePassword();
         return Response.json({ deleted: true });
       }
       if (action === "save") {
-        if (!key) return new Response(null, { status: 400 });
+        if (!key || /[^\x21-\x7e]/.test(key)) return fail(new ProviderError("auth"), 400);
         await entry.setPassword(key);
         if ((await entry.getPassword()) !== key) throw new Error("Credential was not stored.");
         return Response.json({ saved: true });
@@ -94,7 +95,8 @@ export async function POST(request: Request) {
     }
     return new Response(response.body, {
       headers: {
-        "Content-Type": action === "plan" ? "text/event-stream" : "application/json",
+        "Content-Type": action === "plan" && config.stream !== false &&
+          !response.headers.get("content-type")?.includes("application/json") ? "text/event-stream" : "application/json",
         "Cache-Control": "no-store, no-transform",
         "X-Content-Type-Options": "nosniff",
       },

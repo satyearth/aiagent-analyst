@@ -1,5 +1,12 @@
 # Analyst — Progress Log
 
+## 24 December 2026 · Production and provider stabilization
+
+- The local launcher requires a production build matching the checked-out source, detects a busy port, and prints the same build ID shown in Settings. The test exercised a stale build, a duplicate launcher, 11 app routes and a server restart on Linux.
+- NVIDIA NIM discovery filters recognized non-chat models without requesting chat completions or sending an authorization header. Other provider changes cover current Together and Azure endpoints, retry delays, and JSON and streamed plan responses. The catalog can still list models without a chat endpoint.
+- Settings checks saved credentials by endpoint. Linux Secret Service tests verified replacement, restart reuse and deletion with a mocked NVIDIA provider. Authenticated live responses and the reported Windows timeout remain unverified.
+- Monthly churn requires consecutive months. Correlation reads the symmetric matrix from a single DuckDB aggregate and preserves missing values. Statistical input and JSON import checks reject invalid counts earlier. The workspace keeps keyboard focus usable when toggling the sidebar, displays empty-result states, and reuses unchanged table and message rendering. Generated workbook reports now carry Analyst branding.
+
 ## 24 December 2026 · Provider connection fixes
 
 - NVIDIA NIM returned HTTP 404 for listed models without a chat endpoint. Discovery now omits recognizable non-chat models and the error names the unavailable model.

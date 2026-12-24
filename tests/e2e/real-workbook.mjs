@@ -263,7 +263,8 @@ export async function verifyRealWorkbook(page, base) {
   assert.match(pdfDl.suggestedFilename(), /-executive-report\.pdf$/);
   const pdfText = (await readFile(await pdfDl.path())).toString("latin1");
   assert.match(pdfText, /^%PDF/);
-  assert.match(pdfText, /ANALYSISLAB/);
+  assert.match(pdfText, /ANALYST/);
+  assert.doesNotMatch(pdfText, /ANALYSISLAB · EXECUTIVE/);
   if (process.env.REAL_WORKBOOK_SCREENSHOTS) await pdfDl.saveAs(join(process.env.REAL_WORKBOOK_SCREENSHOTS,"answer-key.pdf"));
 
   const excel = page.getByText("Excel downloads",{exact:true});

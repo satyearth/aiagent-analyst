@@ -1516,7 +1516,7 @@ export function buildWorkbookReport(
     title: `${analysis.title ?? bookTitle} · Executive report`.slice(0, 240),
     reportingPeriod: analysis.reportingPeriod,
     description: [data.workbookName ?? data.name, analysis.reportingPeriod].filter(Boolean).join(" · "),
-    headerText: "ANALYSISLAB · EXECUTIVE ANALYSIS",
+    headerText: "ANALYST · EXECUTIVE ANALYSIS",
     footerText: "Analyst · Processed 100% locally in your browser",
     theme: {
       name: "Analyst Editorial",

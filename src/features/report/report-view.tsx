@@ -267,7 +267,7 @@ export function ReportView({ data }: { data: Dataset }) {
           <article key={pg.id} className="rp-sheet">
             <div className="rp-accent-bar" aria-hidden="true" />
             <header className="rp-sheet-head">
-              <span className="rp-sheet-brand">ANALYSISLAB · EXECUTIVE ANALYSIS</span>
+              <span className="rp-sheet-brand">ANALYST · EXECUTIVE ANALYSIS</span>
               <span className="rp-sheet-meta">{data.workbookName ?? shortDatasetLabel(data)} · {todayStr}</span>
             </header>
 

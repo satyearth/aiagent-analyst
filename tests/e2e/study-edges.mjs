@@ -107,6 +107,7 @@ export async function verifyStudyEdges(page, base) {
     ["Seasonality", ["amount", "constant"], /date or timestamp/],
     ["One-sample t", ["category"], /numeric/],
     ["Seasonality", ["amount", "month"], /24 consecutive complete months/],
+    ["Monthly churn", ["record", "month"], /no missing months/],
     ["Monthly forecast", ["amount", "month"], /missing months/],
   ];
   for (const [method, fields, pattern] of errors) {

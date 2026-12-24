@@ -20,9 +20,11 @@ No authenticated live completion or WebGPU inference has been verified. Listing,
 
 ### Models and connection errors
 
-Refresh models reads the provider's `/models` endpoint. The Model ID field searches that list and accepts any ID you type. Models whose ID or metadata marks them as embedding, image, speech or safety models are omitted. A listed model can still lack a chat endpoint. NVIDIA NIM answers HTTP 404 in that case. NVIDIA NIM, OpenRouter and Hugging Face list models without a key, so a successful refresh does not validate the key. Use Test connection for that.
+Refresh models reads the provider's `/models` endpoint. Leaving the API key field also starts discovery for presets with a model list. For Custom, use Refresh models. The Model ID field searches that list and accepts any ID you type. Discovery omits models marked as inactive, embedding, image, speech, routing or safety models. A listed model can still lack a chat endpoint. NVIDIA NIM answers HTTP 404 in that case. NVIDIA NIM, OpenRouter and Hugging Face expose public model catalogs. Use Test connection to validate the key and selected model.
 
-The timeout is the longest wait without any response data, with a total limit of five minutes. Increase it for large reasoning models. The adapters retry rate limits, 502 and 503 up to twice. Errors separate rejected keys, missing permission, unavailable models, rate limits, exhausted quota, rejected requests, provider outages, network failures and timeouts. Provider response text is never shown or logged.
+Streaming is enabled by default. Turn it off if the model returns a single JSON response. The timeout is the longest wait without any response data, with a total limit of five minutes per provider request. Increase it for large reasoning models. Errors separate rejected keys, missing permission, unavailable models, rate limits, exhausted quota, rejected requests, provider outages, network failures and timeouts. Provider error bodies are discarded after classification.
+
+If you still see the old NVIDIA message after an update, stop the local server, pull the feature branch, run `npm ci` and `npm run build`, then launch with `npm run local`. Compare the build ID in the terminal with the one in Settings under Privacy. Use the same browser origin to retain local settings and data.
 
 ## Credentials
 

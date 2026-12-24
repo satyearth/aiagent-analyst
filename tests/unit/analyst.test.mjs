@@ -37,6 +37,14 @@ for (const provider of names) {
       },
     });
     assert.deepEqual(await readPlan(new Response(stream), () => {}), plan);
+    const json = requestFor({ ...config, stream: false }, key, "test");
+    assert.equal(JSON.parse(json.init.body).stream, false);
+    const message = { tool_calls: [{ function: { name: "analyze", arguments: JSON.stringify(plan) } }] };
+    const body = anthropic ? { content: [{ type: "tool_use", name: "analyze", input: plan }] } : { choices: [{ message }] };
+    assert.deepEqual(await readPlan(Response.json(body), () => {}), plan);
+    const content = JSON.stringify(plan);
+    const text = anthropic ? { content: [{ type: "text", text: content }] } : { choices: [{ message: { content } }] };
+    assert.deepEqual(await readPlan(new Response(JSON.stringify(text, null, 2)), () => {}), plan);
   });
 }
 test("reject unknown tools and invalid destinations", () => {
@@ -88,6 +96,11 @@ test("independent inference reference values", () => {
   ];
   assert.ok(Math.abs(independence(table).chiSquared - 20 / 3) < 1e-9);
   assert.throws(() => compare([a], "Welch A/B"));
+  assert.throws(() => compare([{...a, n: NaN}], "One-sample t"));
+  assert.throws(() => compare([a], "One-sample Z", 3, Infinity));
+  assert.throws(() => compare([a,b], "One-sample t"));
+  assert.deepEqual(independence([...table.slice(1), ["a","x","3"], ["a","x","7"]]), independence(table));
+  assert.throws(() => independence([...table, ["b","x","-1"]]));
 });
 
 import { offlineQuery } from "../../src/lib/agent/offline.ts";
@@ -287,6 +300,32 @@ test("model lists accept each provider shape and omit non-chat models", () => {
   assert.deepEqual(modelIds({ data: [{ id: "models/gemini-example" }] }), ["gemini-example"]);
   assert.deepEqual(modelIds({ data: [{ id: "ocr", capabilities: { completion_chat: false } }] }), []);
   assert.throws(() => modelIds({ error: {} }), { code: "listing" });
+});
+
+test("NIM discovery excludes listed completion-only and routing models without probing chat", () => {
+  const data = ["bigcode/starcoder2-15b", "nvidia/nemotron-3.5-decision-8b",
+    "perplexity-ai/pplx-decider-v1.3", "org/new-chat"].map(id => ({id}));
+  assert.deepEqual(modelIds({data}, "NVIDIA NIM"), ["org/new-chat"]);
+  assert.deepEqual(modelIds([{id:"media",architecture:{output_modalities:["image"]}}, {id:"old", active:false}]), []);
+  assert.equal(classify(403, '{"detail":"Authorization failed"}'), "auth");
+  assert.equal(classify(403, "not authorized to access this resource"), "permission");
+});
+
+test("Together keeps pre-upgrade vault bindings; Azure accepts resource and Foundry endpoints", () => {
+  assert.equal(baseURL(defaults("Together")), "https://api.together.ai/v1");
+  assert.equal(baseURL({...defaults("Together"), endpoint:"https://api.together.xyz/v1"}), "https://api.together.xyz/v1");
+  assert.equal(baseURL({...defaults("Azure"), endpoint:"https://demo.services.ai.azure.com/"}), "https://demo.services.ai.azure.com/openai/v1");
+});
+
+test("SSE end marker finishes a plan even on an open connection", async () => {
+  const plan = {tool:"schema", sql:""};
+  const event = {choices:[{delta:{content:JSON.stringify(plan)}}]};
+  const response = new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\ndata: [DONE]\n\n`));
+    },
+  }));
+  assert.deepEqual(await readPlan(response, () => {}), plan);
 });
 
 test("plans tolerate reasoning text and report stream errors", async () => {

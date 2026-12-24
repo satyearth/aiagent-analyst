@@ -10,7 +10,7 @@ export const endpoints = {
   Groq: "https://api.groq.com/openai/v1",
   Mistral: "https://api.mistral.ai/v1",
   OpenRouter: "https://openrouter.ai/api/v1",
-  Together: "https://api.together.xyz/v1",
+  Together: "https://api.together.ai/v1",
   Cerebras: "https://api.cerebras.ai/v1",
   "Hugging Face": "https://router.huggingface.co/v1",
   Azure: "",
@@ -28,6 +28,7 @@ export const settingsSchema = z
     endpoint: z.string().max(512),
     timeout: z.number().int().min(5).max(300),
     tools: z.boolean(),
+    stream: z.boolean().optional(),
     vault: z.enum(["system", "browser"]),
   })
   .strict();
@@ -70,7 +71,7 @@ export function classify(status: number, body: string, listing = false): Failure
   if (status === 402 || (status === 429 && /insufficient_quota|billing|credit/i.test(body))) return "quota";
   if (status === 429) return "rate";
   if (status === 401) return "auth";
-  if ([400, 403].includes(status) && /api.?key|authenticat|credentials/i.test(body)) return "auth";
+  if ([400, 403].includes(status) && /api.?key|authenticat|authorization failed|credentials/i.test(body)) return "auth";
   if (status === 403) return "permission";
   if (status === 404 || status === 410) return listing ? "listing" : "model";
   if (
@@ -104,7 +105,7 @@ export function explain(config: Settings, error: ProviderError) {
   const { provider, model, timeout, tools, vault } = config;
   const code = error.status ? " (HTTP " + error.status + ")" : "";
   const messages: Record<Failure, string> = {
-    auth: "API key rejected" + code + ". Check or replace the key.",
+    auth: "API key rejected" + code + ". Check that it is current and belongs to this provider.",
     permission: "The key does not have access to this model or service" + code + ".",
     no_key: "No saved API key found. Enter the key and save it.",
     model: 'Model "' + model + '" is unavailable for chat' + code + ". Refresh models and choose another.",
@@ -160,33 +161,39 @@ export function needsKey(provider: Provider, listing: boolean) {
 }
 
 const notChat =
-  /embed|rerank|retriever|nvclip|whisper|transcribe|(^|[-/])tts([-/]|$)|dall-e|gpt-image|imagen|(^|[-/])veo|sora|moderation|guard|gliner|detector|translate|realtime/i;
-export function modelIds(body: unknown): string[] {
+  /embed|rerank|retriever|nvclip|whisper|transcribe|(^|[-/])tts([-/]|$)|dall-e|gpt-image|imagen|(^|[-/])veo|sora|moderation|guard|gliner|detector|translate|realtime|(^|[-/])(decider|decision)([-/]|$)|\/starcoder\d*-\d+b$/i;
+export function modelIds(body: unknown, provider?: Provider): string[] {
   const list = Array.isArray(body) ? body : (body as { data?: unknown } | null)?.data;
   if (!Array.isArray(list)) throw new ProviderError("listing");
   const ids = list
     .filter(
       (model) =>
         model?.capabilities?.completion_chat !== false &&
-        !["embedding", "image", "audio", "video", "rerank", "moderation", "transcribe"].includes(model?.type),
+        model?.active !== false &&
+        (!Array.isArray(model?.architecture?.output_modalities) ||
+          model.architecture.output_modalities.includes("text")) &&
+        !["completion", "embedding", "image", "audio", "video", "rerank", "moderation", "transcribe"].includes(model?.type),
     )
     .map((model) => model?.id)
     .filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 200)
-    .map((id) => id.replace(/^models\//, ""))
-    .filter((id) => !notChat.test(id));
+    .map((id) => !provider || provider === "Gemini" ? id.replace(/^models\//, "") : id)
+    .filter((id) => id.trim() && !notChat.test(id));
   return [...new Set(ids)].sort();
 }
 
 export function baseURL(config: Settings) {
   const { provider, endpoint } = config;
   if (provider === "WebLLM") return "";
+  // Keep existing keyring IDs and encrypted vault bindings on the original host.
+  if (provider === "Together" && endpoint === "https://api.together.xyz/v1") return endpoint;
   if (provider !== "Azure" && provider !== "Custom") return endpoints[provider];
+  if (!URL.canParse(endpoint)) throw new Error("Enter the provider’s HTTPS endpoint.");
   const url = new URL(endpoint);
   if (url.username || url.password || url.hash || url.search || url.port || url.protocol !== "https:") {
     throw new Error("Use a plain HTTPS endpoint without credentials or query parameters.");
   }
   if (provider === "Azure") {
-    if (!/^[a-z0-9-]+\.openai\.azure\.com$/.test(url.hostname))
+    if (!/^[a-z0-9-]+\.(openai\.azure|services\.ai\.azure)\.com$/.test(url.hostname))
       throw new Error("Enter your Azure OpenAI resource URL.");
     return url.origin + "/openai/v1";
   }
@@ -237,14 +244,16 @@ export function requestFor(config: Settings, key: string, prompt?: string) {
   const base = baseURL(config);
   if (prompt === undefined)
     return { url: base + "/models" + (anthropic ? "?limit=1000" : ""), init: { headers } };
-  headers.set("Accept", "text/event-stream");
+  if (!config.model.trim()) throw new Error("Choose a model or enter an ID.");
+  const stream = config.stream !== false;
+  headers.set("Accept", stream ? "text/event-stream" : "application/json");
   const messages = [{ role: "user", content: prompt }];
   const definition = { name: "analyze", description: "Choose a read-only analysis" };
   const body = {
-    model: config.model,
-    stream: true,
+    model: config.model.trim(),
+    stream,
     // Reasoning models spend part of this allowance before the plan.
-    [["OpenAI", "Azure"].includes(config.provider) ? "max_completion_tokens" : "max_tokens"]: 4096,
+    [["OpenAI", "Azure", "Groq", "Cerebras"].includes(config.provider) ? "max_completion_tokens" : "max_tokens"]: 4096,
     ...(anthropic
       ? { system: instruction, messages }
       : { messages: [{ role: "system", content: instruction }, ...messages] }),
@@ -278,7 +287,8 @@ export async function upstream(config: Settings, key: string, signal: AbortSigna
       cache: "no-store",
     });
     if (attempt >= 2 || !transient.includes(response.status)) return response;
-    const seconds = Number(response.headers.get("Retry-After"));
+    const retry = response.headers.get("Retry-After");
+    const seconds = retry && isNaN(Number(retry)) ? (Date.parse(retry) - Date.now()) / 1000 : Number(retry);
     if (seconds > 10) return response;
     await response.body?.cancel();
     signal.throwIfAborted();
@@ -311,30 +321,42 @@ export async function readPlan(
     text = "",
     args = "";
   try {
-    while (true) {
+    let json = false;
+    read: while (true) {
       const chunk = await reader.read();
       touch();
       received += chunk.value?.length ?? 0;
       if (received > 2_000_000) throw new Error("Provider stream exceeds the response limit.");
       pending += chunk.value ?? "";
-      const lines = pending.split(/\r?\n/);
+      if (!text && !args && pending.trimStart().startsWith("{")) json = true;
+      if (json && !chunk.done) continue;
+      const lines = json ? ["data:" + pending] : pending.split(/\r?\n/);
       pending = chunk.done ? "" : lines.pop()!;
       for (const line of lines) {
         if (!line.startsWith("data:")) continue;
         const data = line.slice(5).trim();
-        if (!data || data === "[DONE]") continue;
+        if (data === "[DONE]") break read;
+        if (!data) continue;
         const event = JSON.parse(data);
+        if (event.type === "message_stop") break read;
         if (event.error) {
           const status = Number(event.error.status ?? event.error.code);
           throw new ProviderError(classify(status >= 400 ? status : 500, JSON.stringify(event.error)));
         }
-        const delta = event.choices?.[0]?.delta ?? event.delta;
+        const choice = event.choices?.[0];
+        const delta = choice?.delta ?? choice?.message ?? event.delta ?? event;
+        const blocks = Array.isArray(delta.content) ? delta.content : [];
+        const tools = blocks.filter((part: {type?: string}) => part?.type === "tool_use");
+        if (tools.length > 1 || (tools.length && tools[0].name !== "analyze"))
+          throw new Error("Expected one analysis tool.");
+        if (tools.length) args += JSON.stringify(tools[0].input);
         if (delta?.tool_calls?.length > 1 || event.choices?.length > 1)
           throw new Error("Expected one analysis plan.");
         const call = delta?.tool_calls?.[0];
         const name = call?.function?.name ?? event.content_block?.name;
         if ((name && name !== "analyze") || call?.index > 0) throw new Error("Unsupported tool request.");
-        args += call?.function?.arguments ?? delta?.partial_json ?? "";
+        const input = call?.function?.arguments ?? delta?.partial_json ?? "";
+        args += typeof input === "string" ? input : JSON.stringify(input);
         const content = delta?.text ?? delta?.content;
         if (typeof content === "string") text += content;
         else if (Array.isArray(content)) text += content.map((part) => part?.text ?? "").join("");

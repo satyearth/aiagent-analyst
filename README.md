@@ -14,7 +14,7 @@ npm run local
 
 On Windows, use `npm.cmd` if PowerShell blocks npm.ps1. The launcher binds to 127.0.0.1 on port 3000. Open [localhost:3000](http://localhost:3000) in a current Chrome or Edge profile. Keep the same browser profile, scheme, host and port when upgrading. Switching between localhost and 127.0.0.1 switches storage. Stop with Ctrl+C. Run `npm run local` again to reopen. Setup requires the package registry and build assets. Once built, offline analyses need only the local server and browser. No Devin service is required.
 
-Use `npm start` for the ordinary production server without keyring access or `npm run dev` during development. Windows runtime verification remains open.
+When updating, stop the running process before pulling and rebuilding. The launcher rejects stale builds and prints the build ID, which also appears under Privacy in Settings. Use `npm start` for the ordinary loopback production server without keyring access or `npm run dev` during development.
 
 ## Files, privacy and recovery
 

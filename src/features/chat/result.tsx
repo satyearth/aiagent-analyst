@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Chart, ResultTable } from "@/components/ui/chart";
 import type { Result } from "@/lib/analytics/analytics";
 import { download } from "@/lib/exports/download";
@@ -59,17 +59,19 @@ type Props = {
   onError: (message: string) => void;
 };
 
+const StableTable = memo(ResultTable);
+
 export function ChatResult({ result, kind, disabled, change, onError }: Props) {
   const [filter, setFilter] = useState("");
   const [labels, setLabels] = useState(false);
-  const types = chartTypes(result);
+  const types = useMemo(() => chartTypes(result), [result]);
   const chart = kind && types.includes(kind) ? kind : "";
-  const visible = filter
+  const visible = useMemo(() => filter
     ? {
         ...result,
         rows: result.rows.filter((row) => row.some((v) => v?.toLowerCase().includes(filter.toLowerCase()))),
       }
-    : result;
+    : result, [filter, result]);
   async function save(format: string) {
     try {
       if (format === "csv") return download(resultCsv(visible), "Analyst.csv");
@@ -133,7 +135,7 @@ export function ChatResult({ result, kind, disabled, change, onError }: Props) {
             onChange={(e) => setFilter(e.target.value)}
           />
         )}
-        <select aria-label="Export result" value="" onChange={(e) => save(e.target.value)}>
+        <select disabled={!visible.rows.length} aria-label="Export result" value="" onChange={(e) => save(e.target.value)}>
           <option value="" disabled>
             Export
           </option>
@@ -148,7 +150,8 @@ export function ChatResult({ result, kind, disabled, change, onError }: Props) {
       {chart && visible.rows.length > 0 && (
         <Chart result={visible} kind={chart} labels={labels} legend smoothLines={false} />
       )}
-      <ResultTable result={visible} />
+      {visible.rows.length ? <StableTable result={visible} /> :
+        <p role="status">{filter ? "No matching rows. Clear the filter to see all rows." : "No rows returned."}</p>}
     </>
   );
 }

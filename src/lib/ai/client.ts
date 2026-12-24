@@ -144,8 +144,11 @@ async function decrypt(config: Settings, signal: AbortSignal) {
 }
 
 function clean(config: Settings) {
-  const { provider, model, tools, timeout, vault } = config;
-  return settingsSchema.parse({ provider, model, tools, timeout, vault, endpoint: baseURL(config) });
+  const { provider, model, tools, stream, timeout, vault } = config;
+  if (!Number.isInteger(timeout) || timeout < 5 || timeout > 300)
+    throw new Error("Choose a whole number of seconds from 5 to 300.");
+  if (model.length > 200) throw new Error("Model IDs must be at most 200 characters.");
+  return settingsSchema.parse({ provider, model, tools, stream, timeout, vault, endpoint: baseURL(config) });
 }
 
 async function request(
@@ -185,14 +188,18 @@ async function exchange<T>(
   prompt: string | undefined,
   read: (response: Response, touch: () => void) => Promise<T>,
 ): Promise<T> {
-  const credential = config.vault === "browser" ? key || (await decrypt(config, cancel)) : key;
+  config = clean(config);
+  const publicCatalog = action === "models" && !needsKey(config.provider, true) && needsKey(config.provider, false);
+  const credential = publicCatalog ? "" : key?.trim() || (config.vault === "browser" ? await decrypt(config, cancel) : "");
   const limit = deadline(config.timeout, cancel);
   try {
     if (config.vault === "browser" && !credential && needsKey(config.provider, action === "models"))
       throw new ProviderError("no_key");
     const response = await request(config, action, limit.signal, credential, prompt);
     limit.touch();
-    return await read(response, limit.touch);
+    const result = await read(response, limit.touch);
+    limit.signal.throwIfAborted();
+    return result;
   } catch (error) {
     cancel.throwIfAborted();
     const cause = limit.signal.aborted ? limit.signal.reason : error;
@@ -206,6 +213,8 @@ async function exchange<T>(
 
 export async function configure(config: Settings, key: string, password: string, remove = false) {
   const settings = clean(config);
+  key = remove ? "" : key.trim();
+  if (key.length > 4096 || /[^\x21-\x7e]/.test(key)) throw new Error("Enter a valid API key without spaces.");
   const db = await vault();
   try {
     const old = await db.get("providers", settings.provider);
@@ -223,15 +232,20 @@ export async function configure(config: Settings, key: string, password: string,
         throw error instanceof ProviderError ? new Error(explain(settings, error)) : error;
       });
     } else if (key && !remove) secret = await encrypt(settings, key, password);
-    const hasKey =
-      !!key ||
-      (settings.vault === "system"
-        ? await storedKey(settings, AbortSignal.timeout(15000)).catch(() => !!old?.hasKey)
-        : !!old?.hasKey);
     if (remove) await db.delete("providers", settings.provider);
-    else await db.put("providers", { settings, hasKey, secret }, settings.provider);
+    else {
+      const hasKey = !!key || (settings.vault === "system"
+        ? await storedKey(settings, AbortSignal.timeout(15000)).catch((error) => {
+            if (!needsKey(settings.provider, false)) return false;
+            throw error instanceof ProviderError ? new Error(explain(settings, error)) : error;
+          })
+        : !!secret);
+      if (!hasKey && needsKey(settings.provider, false)) throw new Error(explain(settings, new ProviderError("no_key")));
+      await db.put("providers", { settings, hasKey, secret }, settings.provider);
+    }
     lock();
-    choose(remove ? "" : settings.provider);
+    if (!remove) choose(settings.provider);
+    else if (selectedProvider() === settings.provider) choose("");
   } finally {
     db.close();
   }
@@ -244,7 +258,8 @@ export async function discover(config: Settings, key: string, signal: AbortSigna
     if (!info.supported) throw new Error(info.detail);
     return ["Automatic · SmolLM2"];
   }
-  return exchange(config, "models", signal, key, undefined, readModels);
+  return exchange(config, "models", signal, key, undefined, async (response, touch) =>
+    modelIds(await readModels(response, touch), config.provider));
 }
 
 async function readModels(response: Response, touch: () => void) {
@@ -268,7 +283,7 @@ async function readModels(response: Response, touch: () => void) {
   } catch {
     throw new ProviderError("listing");
   }
-  return modelIds(parsed);
+  return parsed;
 }
 
 export async function plan(
@@ -281,10 +296,20 @@ export async function plan(
   if (config.provider === "WebLLM") {
     const signal = AbortSignal.any([cancel, AbortSignal.timeout(config.timeout * 1000)]);
     const local = await import("@/lib/intelligence/local-ai");
-    await local.enableEnhancedLocalIntelligence();
     signal.throwIfAborted();
-    const reply = await local.localPlan(prompt);
-    return planSchema.parse(JSON.parse(reply));
+    signal.addEventListener("abort", local.cancelEnhancedLocalIntelligence, { once: true });
+    try {
+      await local.enableEnhancedLocalIntelligence();
+      signal.throwIfAborted();
+      const reply = await local.localPlan(prompt);
+      signal.throwIfAborted();
+      return planSchema.parse(JSON.parse(reply));
+    } catch {
+      cancel.throwIfAborted();
+      throw new Error(signal.aborted ? "WebLLM timed out." : "WebLLM could not produce a plan. Check WebGPU or use Offline.");
+    } finally {
+      signal.removeEventListener("abort", local.cancelEnhancedLocalIntelligence);
+    }
   }
   return exchange(config, "plan", cancel, key, prompt, (response, touch) =>
     readPlan(response, progress, touch).catch((error) => {

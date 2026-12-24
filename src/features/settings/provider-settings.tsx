@@ -10,7 +10,7 @@ import {
   type Profile,
 } from "@/lib/ai/client";
 import { ModelPicker } from "./model-picker";
-import { defaults, names, type Provider, type Settings } from "@/lib/ai/provider";
+import { baseURL, defaults, names, type Provider, type Settings } from "@/lib/ai/provider";
 
 export function ProviderSettings() {
   const [saved, setSaved] = useState<Profile[]>([]);
@@ -19,14 +19,17 @@ export function ProviderSettings() {
   const [key, setKey] = useState("");
   const [password, setPassword] = useState("");
   const [status, setStatus] = useState("");
-  const [stored, setStored] = useState<{ provider: string; saved: boolean }>();
-  const [busy, setBusy] = useState(false);
+  const [stored, setStored] = useState<{ endpoint: string; saved: boolean }>();
+  const [busy, setBusy] = useState<"initial" | "discover" | "test" | "save" | "delete" | "">("initial");
   const controller = useRef<AbortController | null>(null);
-  const { provider, vault } = config;
+  const automatic = useRef<AbortController | null>(null);
+  const edited = useRef(false);
+  const { provider, vault, endpoint } = config;
   const previous = saved.find((item) => item.provider === provider);
   const web = provider === "WebLLM";
-  const inStore = vault === "system" && stored?.provider === provider ? stored.saved : undefined;
-  const hasKey = inStore ?? previous?.hasKey;
+  const initializing = busy === "initial";
+  const inStore = vault === "system" && stored?.endpoint === endpoint ? stored.saved : undefined;
+  const hasKey = inStore ?? (previous?.vault === vault && previous.endpoint === endpoint && previous.hasKey);
 
   useEffect(() => {
     void profiles()
@@ -36,18 +39,55 @@ export function ProviderSettings() {
         if (selected) setConfig(selected);
         setStatus(selected ? "Active · " + selected.provider : "Offline");
       })
-      .catch(() => setStatus("Storage unavailable"));
-    return () => controller.current?.abort();
+      .catch(() => setStatus("Storage unavailable"))
+      .finally(() => setBusy(""));
+    return () => {
+      controller.current?.abort();
+      automatic.current?.abort();
+    };
   }, []);
 
   useEffect(() => {
-    if (vault !== "system" || provider === "Azure") return;
+    if (vault !== "system" || initializing || !["localhost:3000", "127.0.0.1:3000"].includes(location.host)) return;
     const cancel = new AbortController();
-    void storedKey(defaults(provider), cancel.signal)
-      .then((found) => setStored({ provider, saved: found }))
-      .catch(() => {});
-    return () => cancel.abort();
-  }, [provider, vault, saved]);
+    const timer = setTimeout(() => {
+      void storedKey({ ...defaults(provider), endpoint }, cancel.signal)
+        .then((found) => {
+          if (!cancel.signal.aborted) setStored({ endpoint, saved: found });
+        })
+        .catch(() => {});
+    }, provider === "Azure" ? 500 : 0);
+    return () => {
+      clearTimeout(timer);
+      cancel.abort();
+    };
+  }, [provider, vault, saved, endpoint, initializing]);
+
+  function clearDiscovery() {
+    automatic.current?.abort();
+    edited.current = false;
+    setModels([]);
+    setStatus("");
+  }
+
+  async function loadModels(signal: AbortSignal) {
+    const list = await discover(config, key, signal);
+    signal.throwIfAborted();
+    setModels(list);
+    setStatus(list.length ? `${list.length} model${list.length === 1 ? "" : "s"} available`
+      : "No chat models listed. Enter the model ID manually.");
+  }
+
+  function autoDiscover() {
+    if (!edited.current || !key.trim() || provider === "Custom") return;
+    edited.current = false;
+    const cancel = new AbortController();
+    automatic.current = cancel;
+    setStatus("Loading models…");
+    void loadModels(cancel.signal).catch((error) => {
+      if (!cancel.signal.aborted) setStatus(error instanceof Error ? error.message : "Refresh models or enter an ID.");
+    });
+  }
 
   function change(patch: Partial<Settings>) {
     setConfig({ ...config, ...patch });
@@ -55,32 +95,24 @@ export function ProviderSettings() {
   }
 
   async function act(action: "discover" | "test" | "save" | "delete") {
+    if (controller.current) return;
+    automatic.current?.abort();
+    edited.current = false;
+    if (action === "test" && !web && !config.model.trim()) return setStatus("Choose a model or enter an ID.");
     if (action === "delete" && !confirm("Remove the saved " + provider + " configuration and credential?"))
-      return;
-    if (
-      action === "test" &&
-      !confirm(
-        web
-          ? "Load WebLLM on this device? The initial download can exceed 300 MB."
-          : "Send a synthetic schema request to " + config.endpoint + "? Provider fees may apply.",
-      )
-    )
       return;
     const cancel = new AbortController();
     controller.current = cancel;
     const { signal } = cancel;
-    setBusy(true);
+    setBusy(action);
     setStatus("Working…");
     try {
       if (action === "discover") {
-        const list = await discover(config, key, signal);
-        setModels(list);
-        setStatus(
-          list.length
-            ? list.length + " models available"
-            : "No chat models listed. Enter the model ID manually.",
-        );
+        await loadModels(signal);
       } else if (action === "test") {
+        if (!confirm(web ? "Load WebLLM on this device? The initial download can exceed 300 MB."
+          : "Send a synthetic schema request to " + baseURL(config) + "? Provider fees may apply."))
+          return setStatus("Stopped");
         await plan(config, '{"question":"Show schema","fields":["example"]}', signal, () => {}, key);
         signal.throwIfAborted();
         setStatus("Connection and plan validation succeeded");
@@ -94,7 +126,12 @@ export function ProviderSettings() {
         setSaved(await profiles());
         setPassword("");
         setKey("");
-        setStatus(action === "save" ? "Active · " + provider : "Removed · Offline");
+        setStored(undefined);
+        if (action === "delete") {
+          setConfig(defaults(provider));
+          setModels([]);
+        }
+        setStatus(action === "save" ? "Active · " + provider : "Removed · " + (selectedProvider() ?? "Offline"));
       }
     } catch (error) {
       setStatus(
@@ -105,16 +142,18 @@ export function ProviderSettings() {
             : "Provider request failed",
       );
     } finally {
-      setBusy(false);
+      controller.current = null;
+      setBusy("");
     }
   }
   return (
     <section className="ws-settings-section" id="providers">
       <h2>AI provider</h2>
       <p className="ws-card-sub">
-        Offline analysis is available without a key. Review each external request before sending.
+        Offline analysis needs no key. Leaving the API key field loads models from the selected preset.
+        Custom endpoints require Refresh models.
       </p>
-      <fieldset disabled={busy} className="provider-fields">
+      <fieldset disabled={!!busy} className="provider-fields">
         <label>
           Provider
           <select
@@ -122,7 +161,7 @@ export function ProviderSettings() {
             onChange={(e) => {
               const name = e.target.value as Provider;
               setConfig(saved.find((item) => item.provider === name) ?? defaults(name));
-              setModels([]);
+              clearDiscovery();
               setPassword("");
               setKey("");
               setStatus("");
@@ -146,7 +185,7 @@ export function ProviderSettings() {
                   onChange={(e) => {
                     change({ endpoint: e.target.value });
                     setKey("");
-                    setModels([]);
+                    clearDiscovery();
                   }}
                 />
               </label>
@@ -157,7 +196,11 @@ export function ProviderSettings() {
               <select
                 disabled={provider === "Custom"}
                 value={vault}
-                onChange={(e) => change({ vault: e.target.value as Settings["vault"] })}
+                onChange={(e) => {
+                  clearDiscovery();
+                  setPassword("");
+                  change({ vault: e.target.value as Settings["vault"] });
+                }}
               >
                 <option value="system">OS keyring · npm run local</option>
                 <option value="browser">Encrypted browser vault</option>
@@ -170,7 +213,14 @@ export function ProviderSettings() {
                 type="password"
                 value={key}
                 placeholder={hasKey ? "Saved · type to replace" : "If required"}
-                onChange={(e) => setKey(e.target.value)}
+                onChange={(e) => {
+                  clearDiscovery();
+                  edited.current = true;
+                  setKey(e.target.value);
+                }}
+                onBlur={(e) => {
+                  if (!e.relatedTarget?.closest("button,select")) autoDiscover();
+                }}
               />
             </label>
             {vault === "browser" && key && (
@@ -195,6 +245,10 @@ export function ProviderSettings() {
               />
             </label>
             <label>
+              <input type="checkbox" checked={config.stream !== false}
+                onChange={(e) => change({ stream: e.target.checked })} /> Stream response
+            </label>
+            <label>
               <input
                 type="checkbox"
                 checked={config.tools}
@@ -212,21 +266,24 @@ export function ProviderSettings() {
         </p>
       )}
       <div className="ws-bar">
+        <button className="ws-tool" disabled={!!busy} onClick={() => act("save")}>
+          Save and use
+        </button>
         {!web && (
-          <button className="ws-tool" disabled={busy} onClick={() => act("discover")}>
+          <button className="ws-tool" disabled={!!busy} onClick={() => act("discover")}>
             Refresh models
           </button>
         )}
-        <button className="ws-tool" disabled={busy} onClick={() => act("test")}>
+        <button className="ws-tool" disabled={!!busy} onClick={() => act("test")}>
           Test connection
-        </button>
-        <button className="ws-tool" disabled={busy} onClick={() => act("save")}>
-          Save and use
         </button>
         <button
           className="ws-tool"
-          disabled={busy}
+          disabled={!!busy}
           onClick={() => {
+            clearDiscovery();
+            setPassword("");
+            setKey("");
             choose("");
             setStatus("Offline");
           }}
@@ -234,9 +291,12 @@ export function ProviderSettings() {
           Use offline
         </button>
         {(previous || inStore) && (
-          <button className="ws-tool" disabled={busy} onClick={() => act("delete")}>
+          <button className="ws-tool" disabled={!!busy} onClick={() => act("delete")}>
             Delete configuration
           </button>
+        )}
+        {(busy === "test" || busy === "discover") && (
+          <button className="ws-tool" onClick={() => controller.current?.abort()}>Stop</button>
         )}
       </div>
       <p role="status">{status}</p>
