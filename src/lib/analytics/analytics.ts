@@ -49,7 +49,7 @@ export async function query(data:Dataset,sql:string,signal?:AbortSignal):Promise
   signal?.addEventListener("abort",cancel);
   try {
     signal?.throwIfAborted();
-    const reader=await conn.send("SELECT left(COLUMNS(*)::VARCHAR,4096) FROM ("+sql+") AS report",true);
+    const reader=await conn.send("SELECT COLUMNS(*)::VARCHAR FROM ("+sql+") AS report",true);
     await reader.open();
     const columns=reader.schema.fields.map(f=>f.name);
     const rows:Result["rows"]=[];

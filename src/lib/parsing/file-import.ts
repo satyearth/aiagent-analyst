@@ -291,9 +291,15 @@ function buildRegionItem(
 
 export async function inspectUploads(
   files: File[],
-  options?: { signal?: AbortSignal; onProgress?: (message: string) => void; excelOnly?: boolean },
+  options?: { signal?: AbortSignal; onInspect?:(id:string)=>void; onProgress?: (message: string) => void; excelOnly?: boolean },
 ): Promise<UploadTable[]> {
+  if(files.reduce((total,file)=>total+file.size,0)>512*1024*1024) throw new Error("Upload at most 512 MiB per batch.");
   const tables: UploadTable[] = [];
+  async function inspect(item:UploadTable) {
+    const inspected=await inspectUploadTable(item);
+    if(inspected.data) options?.onInspect?.(inspected.data.id);
+    tables.push(inspected);
+  }
   const signal = options?.signal;
   const report = options?.onProgress;
   const excelOnly = options?.excelOnly ?? false;
@@ -342,14 +348,14 @@ export async function inspectUploads(
         blankColumns: 0,
         duplicateHeaders: 0,
         error: ext === "csv"
-          ? "CSV upload is coming soon. Save your file as a Microsoft Excel (.xlsx) workbook and try again."
+          ? "Attach CSV in Analyst chat. This view requires a Microsoft Excel (.xlsx) workbook."
           : `Unsupported file format (.${ext || "unknown"}). Please upload a Microsoft Excel (.xlsx) workbook.`,
         defaultSelected: false,
       });
       continue;
     }
 
-    if (ext !== "xlsx" && ext !== "csv") {
+    if (!["xlsx","csv","tsv","txt","json","jsonl","ndjson","parquet"].includes(ext)) {
       tables.push({
         key: `${file.name}:unsupported`,
         title: file.name,
@@ -358,7 +364,7 @@ export async function inspectUploads(
         blanks: 0,
         blankColumns: 0,
         duplicateHeaders: 0,
-        error: "Only Excel (.xlsx) and CSV (.csv) files are supported.",
+        error: "Choose XLSX, CSV, TSV, delimited text, JSON, JSON Lines or Parquet.",
         defaultSelected: false,
       });
       continue;
@@ -433,7 +439,7 @@ export async function inspectUploads(
             formulaMap.get(sheet.sheet),
             sheets.length,
           );
-          tables.push(await inspectUploadTable(baseItem));
+          await inspect(baseItem);
         }
       }
     } else {
@@ -450,6 +456,10 @@ export async function inspectUploads(
         tableRole: "primary",
         defaultSelected: true,
       };
+      if (["json","jsonl","ndjson","parquet"].includes(ext)) {
+        await inspect(baseItem);
+        continue;
+      }
       try {
         const { text } = decodeBytes(new Uint8Array(await file.arrayBuffer()));
         signal?.throwIfAborted();
@@ -474,7 +484,7 @@ export async function inspectUploads(
         // Fallback to direct delimited inspection
       }
       signal?.throwIfAborted();
-      tables.push(await inspectUploadTable(baseItem));
+      await inspect(baseItem);
     }
   }
 

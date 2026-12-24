@@ -63,9 +63,9 @@ export async function verifyRealWorkbook(page, base) {
 
   // 1. Homepage -> Upload -> Data Source selection (/sources) -> Upload (/upload)
   await page.goto(base + "/");
-  await page.getByRole("heading", { level: 1, name: "Make sense of your data.", exact: true }).waitFor();
+  await page.getByRole("heading", { level: 1, name: "Your Personal AI Data Analyst.", exact: true }).waitFor();
   await captureStage(page, "homepage");
-  await page.getByRole("link", { name: "Start Excel analysis", exact: true }).first().click();
+  await page.getByRole("link", { name: "Open Excel workspace", exact: true }).first().click();
   await page.waitForURL("**/upload");
   await page.getByRole("link",{name:"All data sources"}).click();
   await page.waitForURL("**/sources");
@@ -73,8 +73,8 @@ export async function verifyRealWorkbook(page, base) {
   await page.getByRole("heading", { level: 1, name: "Choose your data source", exact: true }).waitFor();
   const sourcesText = await page.locator("main").innerText();
   assert.match(sourcesText, /Available[\s\S]*Microsoft Excel/);
-  assert.match(sourcesText, /Coming Soon[\s\S]*CSV/);
-  assert.match(sourcesText, /Coming Soon[\s\S]*MySQL/);
+  assert.match(sourcesText, /Local files[\s\S]*CSV/);
+  assert.equal(await page.getByRole("link",{name:/Local files/}).getAttribute("href"),"/");
   await captureStage(page, "sources");
 
   await page.getByRole("link", { name: /Microsoft Excel/ }).click();
@@ -83,8 +83,8 @@ export async function verifyRealWorkbook(page, base) {
   // 5-stage horizontal bar check (no sidebar, no Beginner/Advanced toggle)
   assert.equal(await page.locator(".ws-side").count(), 0);
   const topNavText = await page.locator(".app-header").innerText();
-  assert.match(topNavText, /AnalysisLab/);
-  assert.match(await page.title(), /AnalysisLab/);
+  assert.match(topNavText, /Analyst/);
+  assert.match(await page.title(), /Analyst/);
   assert.match(topNavText, /My Files/);
   assert.match(topNavText, /Settings/);
   const stageText = await page.locator(".app-stage-strip").innerText();
@@ -327,7 +327,7 @@ export async function verifyRealWorkbook(page, base) {
   await page.waitForURL("**/clean", { timeout: 30000 });
   await page.getByText(/Your workbook looks clean/i).waitFor({ timeout: 20000 });
 
-  console.log("AnalysisLab v2 Excel acceptance suite passed across Sources, Upload, Preview, Clean, Cleaned, Dashboard, Report, My Files, Settings, Answer Key metrics, live filters, exports, and responsive Light/Dark themes.");
+  console.log("Analyst Excel acceptance suite passed across Sources, Upload, Preview, Clean, Cleaned, Dashboard, Report, My Files, Settings, Answer Key metrics, live filters, exports, and responsive Light/Dark themes.");
 }
 
 export async function verifyMessyWorkbook(page, base) {
@@ -509,8 +509,14 @@ export async function verifyExcelSuite(chromium, launchOpts, base, subset) {
       if(process.env.REAL_WORKBOOK_SCREENSHOTS && [2,3].includes(index+1))await captureStage(page,"review-"+id);
       if(skip){
         await panel.getByRole("link",{name:/^Skip$|^Skip cleaning$|^Continue/}).first().click();actions++;
-      }else if(await page.getByRole("button",{name:"Review recommended changes"}).count()){
-        await click("Review recommended changes");
+      }else if(await panel.locator(".sc-custom button").first().isEnabled()){
+        await panel.locator(".sc-custom > summary").click();
+        if(key.net_cash_flow_INR) {
+          const optional = panel.getByLabel(/Standardize capitalization/).first();
+          assert.equal(await optional.isChecked(), false);
+        }
+        await click("Select verified fixes & links");
+        await panel.getByRole("button",{name:/Review selection/}).click();
         const approval = page.getByRole("dialog");
         const review=await approval.innerText();
         if (key.net_sales_INR) {
@@ -520,7 +526,7 @@ export async function verifyExcelSuite(chromium, launchOpts, base, subset) {
           await captureStage(page, "approval-" + id);
           await page.keyboard.press("Escape");
           await approval.waitFor({state:"hidden"});
-          await click("Review recommended changes");
+          await panel.getByRole("button",{name:/Review selection/}).click();
           await approval.getByText("6 proposed fixes").click();
           assert.match(await approval.innerText(), /Remove extra copies/);
         }

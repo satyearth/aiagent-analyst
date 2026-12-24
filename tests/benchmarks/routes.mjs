@@ -27,7 +27,7 @@ try {
                 row[name || 'home'] = Math.round(performance.now() - t);
             }
             await p.goto(base, { waitUntil: 'domcontentloaded' });
-            await step('', '.lp-nav-cta');
+            await step('', '.chat-composer');
             await step('sources', '.excel-choice');
             await step('upload', 'input[type=file]');
             await p.waitForTimeout(350);

@@ -98,13 +98,13 @@ export async function verifySecurityAndBackup(page, base) {
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Download backup (.zip)" }).first().click(),
   ]);
-  assert.ok(archive.suggestedFilename().endsWith(".analysislab.zip"));
+  assert.ok(archive.suggestedFilename().endsWith(".analyst.zip"));
   const entries = unzipSync(await readFile(await archive.path()));
   const manifest = JSON.parse(strFromU8(entries["manifest.json"]));
-  assert.equal(manifest.app, "analysislab");
+  assert.equal(manifest.app, "analyst");
   const saved = page.locator("main li.bn-panel");
   let expected = await saved.count();
-  for (const app of ["analysislab", "cleanlytics"]) {
+  for (const app of ["analyst", "analysislab", "cleanlytics"]) {
     await page.reload();
     entries["manifest.json"] = strToU8(JSON.stringify({ ...manifest, app }));
     await page.getByLabel("Restore backup", { exact: true }).setInputFiles({

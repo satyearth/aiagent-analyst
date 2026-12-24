@@ -321,7 +321,7 @@ export async function review(data: Dataset, step: Step) {
     const affected = Number((await conn.query(affectedQuery)).getChildAt(0)!.get(0));
     const removal = step.op === "Drop missing rows" || step.op === "Drop blank rows" || step.op === "Remove column" || step.op === "Remove outliers (IQR)";
     const examples = customExamples ?? (dedup
-      ? `SELECT CAST(src AS VARCHAR), CAST(count(*) AS VARCHAR) || ' copies → 1' FROM ${source} src GROUP BY ALL HAVING count(*)>1`
+      ? `SELECT CAST(src AS VARCHAR), CAST(count(*) AS VARCHAR) || ' copies → 1' FROM ${source} src GROUP BY 1 HAVING count(*)>1`
       : `SELECT CAST(${col} AS VARCHAR), ${removal ? "'Removed'" : `CAST(${expression} AS VARCHAR)`} FROM ${source} WHERE ${condition}`);
     const rows = await conn.query(examples + " LIMIT 8");
     const expected = Number((await conn.query(`SELECT count(*) FROM (${sql})`)).getChildAt(0)!.get(0));

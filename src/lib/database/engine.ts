@@ -76,13 +76,15 @@ class LocalDuckDB extends AsyncDuckDB {
 }
 
 async function start(invalidate: () => void) {
-  const worker = new Worker("/duckdb/duckdb-browser-mvp.worker.js");
+  const version = "?v=" + encodeURIComponent(process.env.NEXT_PUBLIC_DUCKDB_VERSION!);
+  const worker = new Worker("/duckdb/duckdb-browser-mvp.worker.js" + version);
   const db = new LocalDuckDB(worker, invalidate);
   try {
-    await db.instantiate("/duckdb/duckdb-mvp.wasm");
+    await db.instantiate("/duckdb/duckdb-mvp.wasm" + version);
     await db.open({});
     const conn = await db.connect();
     try {
+      await conn.query("SET memory_limit = '1GiB'");
       await conn.query("SET custom_extension_repository = " + literal(location.origin + "/duckdb"));
       await conn.query("SET allow_community_extensions = false");
     } finally { await conn.close(); }
@@ -186,6 +188,7 @@ function normalizeDelimited(rawBytes: Uint8Array, ext: string, options?: ImportO
 
 async function materialize(data: Pick<Dataset, "id" | "format" | "sheet">, file: Blob | undefined, sheet?: WorkbookSheet, options?: ImportOptions) {
   let bytes: Uint8Array;
+  const textFields=new Set<string>();
   let format = data.format;
   let detected: InspectResult["detected"] = {};
 
@@ -197,6 +200,10 @@ async function materialize(data: Pick<Dataset, "id" | "format" | "sheet">, file:
     format = "csv";
   } else if (!file) {
     throw new Error("The original file is unavailable.");
+  } else if (["json","jsonl","ndjson"].includes(format)) {
+    const { jsonRows } = await import("@/lib/parsing/json");
+    bytes = rowsToCsvBytes(await jsonRows(file,format,textFields));
+    format = "csv";
   } else if (["csv", "tsv", "txt"].includes(format)) {
     const raw = new Uint8Array(await file.arrayBuffer());
     const normalized = normalizeDelimited(raw, format, options);
@@ -216,7 +223,8 @@ async function materialize(data: Pick<Dataset, "id" | "format" | "sheet">, file:
     let reader: string;
     switch (format) {
       case "csv":
-        reader = `read_csv(${input}, header=true, delim=',', quote='"', escape='"', skip=0, null_padding=true, sample_size=-1, strict_mode=true)`;
+        const types=textFields.size?", types={"+Array.from(textFields,name=>literal(name)+":'VARCHAR'").join(",")+"}":"";
+        reader = `read_csv(${input}, header=true, delim=',', quote='"', escape='"', skip=0, null_padding=true, sample_size=-1, strict_mode=true${types})`;
         break;
       case "parquet":
         reader = `read_parquet(${input})`;

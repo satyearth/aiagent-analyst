@@ -4,7 +4,7 @@ import { DatasetProvider } from "@/providers/dataset-provider";
 import "@/styles/app.css";
 
 export const metadata = {
-  title: "AnalysisLab — Excel workbook analysis",
+  title: "Analyst — Excel workbook analysis",
 };
 
 export default function AppLayout({ children }: { children: ReactNode }) {

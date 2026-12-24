@@ -2315,3 +2315,13 @@ a.app-stage-link:hover {color:var(--brand-fg)}
 .ws .sc-panel .sc-choice-note {overflow-wrap:anywhere}
 .ws input[type="date"] {font-variant-numeric:tabular-nums}
 .ws[data-dark="true"] input[type="date"] {color-scheme:dark}
+
+.provider-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:16px;margin:16px 0;min-width:0}
+.provider-fields label {display:flex;flex-direction:column;gap:6px;min-width:0}
+.provider-fields label:has([type=checkbox]) {flex-direction:row;align-items:center}
+.provider-fields :is(input:not([type=checkbox]),select) {background:var(--surface);color:inherit;border:1px solid var(--line);padding:6px 10px;border-radius:8px;min-width:0;height:36px}
+#providers .ws-bar {flex-wrap:wrap}
+.vault-unlock {margin:auto;border-radius:12px;padding:24px;max-width:94vw;color:CanvasText;background:Canvas}
+.vault-unlock::backdrop {background:rgb(0 0 0 / .42)}
+.vault-unlock input {display:block;width:100%;border:1px solid;padding:8px;margin-block:12px;border-radius:8px}
+.vault-unlock button {cursor:pointer;padding:8px 16px}

@@ -142,7 +142,9 @@ export async function verifySales(page, base) {
       ["M","Mechanics",50,25],["L","Literature",100,passMark]];
     await upload(null,[["Exam results",exams],["Courses",courses]]);
     await page.goto(base+"/clean");
-    await page.getByRole("button",{name:"Review recommended changes"}).click();
+    await page.locator(".sc-custom > summary").click();
+    await page.getByRole("button",{name:"Select verified fixes & links"}).click();
+    await page.getByRole("button",{name:/Review selection/}).click();
     await page.getByRole("button",{name:"Approve & Clean"}).click();
     await page.waitForURL("**/cleaned");
     await dashboard();

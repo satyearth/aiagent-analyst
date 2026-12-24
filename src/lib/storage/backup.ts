@@ -1,3 +1,5 @@
+import {history} from "./chats";
+import {belongsToProject,chatArchive,restoreChats} from "./chat-backup";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { z } from "zod";
 import { exportProjectState, restoreProjectState, type Dataset, type Project } from "@/lib/storage/catalog";
@@ -67,7 +69,7 @@ const DatasetSchema = z.object({
 
 const BackupManifestSchema = z.object({
   version: z.literal(1),
-  app: z.enum(["analysislab", "cleanlytics"]),
+  app: z.enum(["analyst", "analysislab", "cleanlytics"]),
   exportedAt: z.number(),
   project: z.object({
     id: z.string().min(1),
@@ -88,14 +90,18 @@ const BackupManifestSchema = z.object({
     }).passthrough()).optional(),
   }).passthrough(),
   datasets: z.array(DatasetSchema),
+  chats: chatArchive.optional(),
   files: z.record(z.string(), z.object({
     path: z.string().min(1),
     bytes: z.number().int().nonnegative(),
   })),
 });
 
-export async function exportProjectBackup(projectId: string) {
+export async function exportProjectBackup(projectId: string, includeChats = false) {
   const { project, datasets, blobs } = await exportProjectState(projectId);
+  const limit = 512 * 1024 * 1024;
+  const bytesTotal = Array.from(blobs.values()).reduce((sum,blob)=>sum+blob.size,0);
+  if (bytesTotal > limit) throw new Error("This project exceeds the 512 MiB restore limit.");
   const files: Record<string, { path: string; bytes: number }> = {};
   const entries: Record<string, Uint8Array> = {};
 
@@ -109,24 +115,27 @@ export async function exportProjectBackup(projectId: string) {
 
   const manifest = {
     version: 1 as const,
-    app: "analysislab" as const,
+    app: "analyst" as const,
     exportedAt: Date.now(),
     project,
     datasets,
     files,
+    chats: includeChats ? chatArchive.parse((await history()).filter(chat => belongsToProject(chat,projectId,datasets))) : undefined,
   };
   entries["manifest.json"] = strToU8(JSON.stringify(manifest));
 
+  if (bytesTotal + entries["manifest.json"].byteLength > limit)
+    throw new Error("The backup including metadata exceeds the 512 MiB restore limit.");
   const zipped = zipSync(entries, { level: 6 });
-  const stem = project.name.trim().replace(/[<>:"/\\|?*]+/g, "_") || "analysislab-project";
+  const stem = project.name.trim().replace(/[<>:"/\\|?*]+/g, "_") || "analyst-project";
   return {
     blob: new Blob([new Uint8Array(zipped)], { type: "application/zip" }),
-    filename: `${stem}.analysislab.zip`,
+    filename: `${stem}.analyst.zip`,
   };
 }
 
 export async function importProjectBackup(file: File): Promise<Project> {
-  if (!file.size) throw new Error("Choose a non-empty AnalysisLab backup archive.");
+  if (!file.size) throw new Error("Choose a non-empty Analyst backup archive.");
   let entries: Record<string, Uint8Array>;
   try {
     let total = 0;
@@ -172,5 +181,11 @@ export async function importProjectBackup(file: File): Promise<Project> {
     blobs.set(key, new Blob([new Uint8Array(bytes)]));
   }
 
-  return restoreProjectState(manifest.project, manifest.datasets as Dataset[], blobs);
+  const datasets = manifest.datasets as Dataset[];
+  const chats = manifest.chats ?? [];
+  if (new Set(datasets.map(d=>d.id)).size !== datasets.length ||
+      !chats.every(chat => belongsToProject(chat,manifest.project.id,datasets)))
+    throw new Error("Invalid backup dataset references.");
+  return restoreProjectState(manifest.project, datasets, blobs,
+    (projectId,ids,versions) => restoreChats(chats,projectId,ids,versions));
 }

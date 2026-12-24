@@ -6,7 +6,7 @@ import { compileSelect } from "@/lib/database/select";
 import { cleaningPlan, parsedNumber } from "@/lib/cleaning/cleaning";
 import { operations, castTypes } from "@/lib/cleaning/cleaning-options";
 
-export const actions = ["Clean","Reference","Duplicate table","Calculate","Rename","Remove","Reorder","Duplicate column","Cast","Split","Merge text","Extract","Group by","Pivot","Unpivot","Transpose","Index","Bin","Fill down","Fill up","Append","Join"] as const;
+export const actions = ["Clean","Reference","Duplicate table","Calculate","Rename","Remove","Reorder","Duplicate column","Cast","Split","Merge text","Extract","Group by","Pivot","Unpivot","Transpose","Index","Bin","Fill down","Fill up","Append","Join","Filter","Sort","Rank","Cumulative sum","Percentage change","Normalize","Standardize","Month start"] as const;
 const joins = ["Inner","Left","Right","Full","Left anti","Right anti","Lookup"] as const;
 export const recipeSchema = z.array(z.object({
   action: z.enum(actions), field: z.string(), second: z.string(), name: z.string(), value: z.string(),
@@ -94,7 +94,36 @@ async function compile(conn:Connection, data:Dataset, source:string, step:Transf
       let val="__value"; while(names.includes(val)) val+="_";
       return `PIVOT (UNPIVOT (SELECT row_number() OVER () AS ${id(seq)}, ${projections} FROM ${source}) ON ${names.map(id).join(", ")} INTO NAME ${id(attr)} VALUE ${id(val)}) ON ${id(seq)} IN (${Array.from({length:n},(_,i)=>i+1).join(",")}) USING first(${id(val)}) GROUP BY ${id(attr)}`;
     }
-    case "Index": return add("row_number() OVER (ORDER BY "+keys().join(", ")+")");
+    case "Filter":
+      return all("*")+" WHERE "+compileSelect(data,step.value,source,true);
+    case "Sort":
+      return all("*")+" ORDER BY "+column()+(step.value==="Descending"?" DESC":" ASC")+", "+names.map(id).join(", ");
+    case "Month start":
+      return add("date_trunc('month',"+column()+")");
+    case "Rank":
+      return add("CASE WHEN "+column()+" IS NOT NULL THEN rank() OVER (ORDER BY "+column()+" DESC NULLS LAST) END");
+    case "Normalize":
+    case "Standardize": {
+      const x=column();
+      const min="min("+x+") OVER ()";
+      return step.action==="Normalize"
+        ? add("("+x+"-"+min+")/nullif(max("+x+") OVER ()-"+min+",0)")
+        : add("("+x+"-avg("+x+") OVER ())/nullif(stddev_samp("+x+") OVER (),0)");
+    }
+    case "Percentage change":
+    case "Cumulative sum": {
+      const order=field(step.second);
+      if(await scalar(conn,"SELECT count(*)-count(DISTINCT "+order+") FROM "+source)) {
+        throw new Error("Choose a unique ordering field without missing values.");
+      }
+      const x=column();
+      const previous="lag("+x+") OVER (ORDER BY "+order+")";
+      const expression=step.action==="Cumulative sum"
+        ? "sum("+x+") OVER (ORDER BY "+order+" ROWS UNBOUNDED PRECEDING)"
+        : "100.0*("+x+"-"+previous+")/nullif("+previous+",0)";
+      return add(expression)+" ORDER BY "+order;
+    }
+    case "Index": return add("row_number() OVER (ORDER BY "+[...new Set([...keys(),...names.map(id)])].join(", ")+")");
     case "Bin": {
       const size=Number(step.value); if(!Number.isFinite(size)||size<=0) throw new Error("Bin width must be positive.");
       return add(`floor(${column()}/${size})*${size}`);
@@ -137,7 +166,10 @@ async function compile(conn:Connection, data:Dataset, source:string, step:Transf
         if(!l||!r||!compatible(l.type,r.type)) throw new Error("Incompatible join keys: "+key+" / "+mapped[i]);
         return "l."+field(key)+" = r."+id(r.name);
       });
-      const group=(tableName:string,cols:string[])=>"SELECT "+cols.map((c,i)=>id(c)+" AS k"+i).join(", ")+", count(*) AS n FROM "+tableName+" GROUP BY ALL";
+      const group=(tableName:string,cols:string[])=>{
+        const aliases=cols.map((c,i)=>id(c)+" AS k"+i).join(", ");
+        return "SELECT "+aliases+", count(*) AS n FROM "+tableName+" GROUP BY "+cols.map((_,i)=>"k"+i).join(", ");
+      };
       const stats=await conn.query(`WITH l AS (${group(source,leftKeys)}), r AS (${group(table(right.id),mapped)})
         SELECT coalesce(sum(l.n*r.n),0),coalesce(sum(l.n) FILTER(WHERE r.n IS NULL),0),coalesce(sum(r.n) FILTER(WHERE l.n IS NULL),0),
         coalesce(max(l.n),0),coalesce(max(r.n),0),count(*) FILTER(WHERE l.n>1 AND r.n>1) FROM l FULL JOIN r USING (${leftKeys.map((_,i)=>"k"+i).join(",")})`);
@@ -245,7 +277,7 @@ export async function runPipeline(root:Dataset, datasets:Dataset[], raw:unknown,
         const sql=await compile(conn,data,source,step,datasets,notes,changes);
         source=id("stage_"+i);
         // Avoid re-evaluating all earlier conversions for every count and preview.
-        const stage = step.action === "Clean" && root.rowCount * root.columns.length <= 100_000 ? "TABLE" : "VIEW";
+        const stage = (materialize || step.action === "Clean") && root.rowCount * root.columns.length <= 100_000 ? "TABLE" : "VIEW";
         await conn.query(`CREATE TEMP ${stage} ${source} AS ${sql}`);
         const schema=await conn.query("DESCRIBE "+source);
         const columns=Array.from({length:schema.numRows},(_,r)=>({name:String(schema.getChildAt(0)!.get(r)),type:String(schema.getChildAt(1)!.get(r))}));

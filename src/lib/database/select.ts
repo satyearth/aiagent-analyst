@@ -3,7 +3,7 @@ import { identifier,literal,table } from "@/lib/database/engine";
 
 const functions = new Set("count sum avg min max median stddev_samp quantile_cont corr abs round lower upper length date_trunc coalesce if nullif date_diff year month day concat substr trim floor ceil sqrt rank dense_rank row_number lag lead".split(" "));
 const tokenPattern = /\s+|'(?:''|[^'])*'|"(?:""|[^"])*"|[A-Za-z_][A-Za-z_0-9]*|\d+(?:\.\d+)?|<=|>=|<>|!=|[=<>+*/(),;%-]/gy;
-export function compileSelect(data:Dataset,source:string,relation=table(data.id),expressionOnly=false) {
+export function compileSelect(data:Dataset,source:string,relation=table(data.id),expressionOnly=false, generated=false) {
   if(source.length>8192)throw new Error("Use at most 8192 SQL characters.");
   const tokens:string[]=[];tokenPattern.lastIndex=0;
   while(tokenPattern.lastIndex<source.length){
@@ -75,8 +75,12 @@ export function compileSelect(data:Dataset,source:string,relation=table(data.id)
   need("select");const distinct=take("distinct");
   let columns=0;
   const projection=list(()=>{
+    const start=i;
     let e:string;
     if(take("*")){columns+=data.columns.length;e="*";}else{columns++;e=expr();}
+    if(generated && tokens.slice(start,i).some(token=>/^['0-9]/.test(token))) {
+      throw new Error("Generated projections must use source fields and aggregates. Enter formulas manually.");
+    }
     if(take("as")){const n=name();aliases.push(n);e+=" AS "+identifier(n);}
     return e;
   });

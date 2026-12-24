@@ -16,23 +16,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: {
-    default: "AnalysisLab — Turn Excel Files Into Clean Data and Dashboards",
-    template: "%s",
-  },
-  applicationName: "AnalysisLab",
-  description: "Upload Excel workbooks, review and clean messy spreadsheets, inspect your cleaned data in a full-width grid, and generate interactive dashboards 100% locally in your browser.",
-  keywords: ["excel cleaner", "spreadsheet dashboard", "privacy-first analytics", "DuckDB-Wasm", "Apache ECharts", "local-first"],
-  openGraph: {
-    title: "AnalysisLab — Make Sense of Your Spreadsheets",
-    description: "Turn messy Excel workbooks into clean data, interactive charts, and downloadable reports without uploading a single row.",
-    type: "website",
-  },
-  twitter: {
-    card: "summary",
-    title: "AnalysisLab — Make Sense of Your Spreadsheets",
-    description: "100% browser-local Excel cleaning, spreadsheet preview, and automatic dashboards.",
-  },
+  title: "Analyst — Your Personal AI Data Analyst",
+  applicationName: "Analyst",
+  description: "Explore, clean and visualize your data locally with optional AI assistance.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

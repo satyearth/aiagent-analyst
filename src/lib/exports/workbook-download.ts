@@ -85,7 +85,9 @@ export function resolveOriginalDataset(data: Dataset, datasets: Dataset[] = []):
 export async function downloadOriginalWorkbook(data: Dataset, datasets: Dataset[] = []): Promise<string> {
   const rawRoot = resolveOriginalDataset(data, datasets);
   const blob = await readOriginalBlob(rawRoot);
-  const name = rawRoot.workbookName ?? `${shortDatasetLabel(rawRoot)}.${rawRoot.format || "xlsx"}`;
+  const extension="."+(rawRoot.format||"xlsx");
+  const label=shortDatasetLabel(rawRoot);
+  const name=rawRoot.workbookName??(label.toLowerCase().endsWith(extension)?label:label+extension);
   download(blob, name);
   return name;
 }

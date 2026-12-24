@@ -350,7 +350,16 @@ export function UploadView() {
     }
   }
 
-  function resetAll() {
+  async function resetAll() {
+    setBusy("Discarding draft…");
+    try {
+      await writeBeginnerUpload(projectId, undefined);
+    } catch {
+      setError("Could not discard the saved draft. Try again.");
+      return;
+    } finally {
+      setBusy("");
+    }
     inspectorAbort.current?.abort();
     for (const id of temporary.current) void discard(id).catch(() => {});
     temporary.current.clear();
@@ -360,7 +369,7 @@ export function UploadView() {
     setHasDraft(false);
     setError("");
     setStep("drop");
-    void persist({ files: [], headers: {}, excluded: [], included: [], goal: "complete", stage: "upload" });
+    draft.current = { files: [], headers: {}, excluded: [], included: [], goal: "complete", stage: "upload" };
   }
 
   const fileGroups = useMemo(() => {

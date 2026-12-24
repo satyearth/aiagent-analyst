@@ -336,7 +336,7 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
       doc.setFont(fontFamily, "normal");
       doc.line(m.left, 12, pageW - m.right, 12);
     }
-    doc.text(report.footerText?.trim() || "AnalysisLab · Processed 100% locally in your browser", m.left, pageH - 8);
+    doc.text(report.footerText?.trim() || "Analyst · Processed 100% locally in your browser", m.left, pageH - 8);
     if (report.showPageNumbers !== false) {
       doc.text(`Page ${p} of ${total}`, pageW - m.right, pageH - 8, { align: "right" });
     }

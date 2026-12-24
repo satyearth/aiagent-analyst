@@ -1,6 +1,6 @@
-# AnalysisLab Testing Guide
+# Analyst Testing Guide
 
-All automated tests run locally with zero external network dependencies. Browser suites actively intercept and abort any cross-origin request (`external === []` invariant).
+After the production build, run `node tests/run.mjs --analyst --provider --transform --chat-isolation` for focused workspace and vault checks. Set ANALYST_PREVIEW to a local directory to capture previews. The provider test intercepts OpenAI requests with synthetic responses. Other unexpected external requests fail the suite. The tests require no paid services. See [provider coverage](PROVIDERS.md).
 
 ## Messy workbook oracle
 
@@ -24,15 +24,20 @@ After a production build, run `node tests/run.mjs --layout` to check the workspa
 
 | Command | Scope | Runner |
 |---|---|---|
-| `npm run test:unit` | Pure logic tests (delimited CSV/encoding parsing, worksheet 2D region detection) | `node --test` (`tests/unit/*.test.mjs`) |
+| `npm run test:unit` | Pure logic tests (parsing, worksheet detection, cleaning, inference, forecasts, provider retry/stream contracts) | `node --test` (`tests/unit/*.test.mjs`) |
 | `npm run test:isolation` | Browser E2E: workbook isolation, multi-file sequential uploads, corrupt error handling, reloads, and My Files switching | `tests/e2e/dataset-isolation.mjs` |
 | `npm run test:workbook` | Browser E2E: `tests/fixtures/AnalysisLab_Real_World_Test.xlsx` vs. `AnalysisLab_Test_Answer_Key.txt`, live filter recalculation, inline edits, exports, Light/Dark screenshots | `tests/e2e/real-workbook.mjs` |
 | `node tests/run.mjs --messy` | 500-row Excel cleaning, relationships, exports, overrides and undo | `tests/e2e/real-workbook.mjs` |
 | `npm run test:e2e` | Runs E2E suites (`unchanged-retail`, `seven`, `isolation`, `workbook`, `messy-500`) sequentially against production build | `tests/run.mjs --e2e` |
-| `npm run test:bench` | 10K, 100K, and 1M row upload, cleaning preview, spreadsheet preview, and dashboard timings | `tests/benchmarks/excel-benchmark.mjs` |
+| `npm run test:bench` | 10K and 100K rows by default. Set BENCH_MILLION=1 for the separate 1M run. Measures upload, cleaning preview, spreadsheet preview, and dashboard timings | `tests/benchmarks/excel-benchmark.mjs` |
+| `node tests/run.mjs --edges` | Browser E2E: study edge cases vs scipy references — missing values, constant columns, invalid inputs, insufficient observations | `tests/e2e/study-edges.mjs` |
 | `npm run test:all` | Runs unit, integration (DuckDB cleaning, ZIP backup/security, intelligent workbook), and E2E suites | `tests/run.mjs --all` |
 
 
 ## Targeted checks
 
 Run `node tests/run.mjs --refinement` for empty, ambiguous and large files, selective fixes and filtered reports. Run `node tests/run.mjs --integration` for calculations, security, backup and multi-sheet checks. For route timings run `node tests/benchmarks/routes.mjs 3131` against a production instance listening on that port.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs install, TypeScript, ESLint, production build, unit tests and browser regression on Linux, and install, build, unit tests, a Windows Credential Manager credential round trip and a browser layout check on Windows.

@@ -25,7 +25,7 @@ import { requestGroundedReportSummary, useLocalAiState } from "@/lib/intelligenc
 import { useDatasets } from "@/providers/dataset-provider";
 
 function safeFilePart(name: string): string {
-  return name.replace(/[<>:"/\\|?*\p{Cc}]/gu, "-").slice(0, 120) || "AnalysisLab";
+  return name.replace(/[<>:"/\\|?*\p{Cc}]/gu, "-").slice(0, 120) || "Analyst";
 }
 
 export function ReportView({ data }: { data: Dataset }) {
@@ -376,7 +376,7 @@ export function ReportView({ data }: { data: Dataset }) {
             </div>
 
             <footer className="rp-sheet-foot">
-              <span>AnalysisLab · Processed 100% locally in your browser</span>
+              <span>Analyst · Processed 100% locally in your browser</span>
               <span>Section {pageIdx + 1} of {pages.length}</span>
             </footer>
           </article>
