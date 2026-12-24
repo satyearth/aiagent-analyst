@@ -24,6 +24,7 @@ After a production build, run `node tests/run.mjs --layout` to check the workspa
 
 | Command | Scope | Runner |
 |---|---|---|
+| `npm run test:connection` | Local API bridge with a mocked NVIDIA NIM and the real OS credential store: missing key, save, server restart, error types, deletion and log check. Uses a temporary credential name. Needs a build and free port 3000. | `tests/integration/connection.mjs` |
 | `npm run test:unit` | Pure logic tests (parsing, worksheet detection, cleaning, inference, forecasts, provider retry/stream contracts) | `node --test` (`tests/unit/*.test.mjs`) |
 | `npm run test:isolation` | Browser E2E: workbook isolation, multi-file sequential uploads, corrupt error handling, reloads, and My Files switching | `tests/e2e/dataset-isolation.mjs` |
 | `npm run test:workbook` | Browser E2E: `tests/fixtures/AnalysisLab_Real_World_Test.xlsx` vs. `AnalysisLab_Test_Answer_Key.txt`, live filter recalculation, inline edits, exports, Light/Dark screenshots | `tests/e2e/real-workbook.mjs` |

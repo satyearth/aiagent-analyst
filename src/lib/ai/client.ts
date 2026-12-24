@@ -1,5 +1,20 @@
 import { openDB } from "idb";
-import { baseURL, names, planSchema, readPlan, settingsSchema, upstream, type Settings } from "./provider";
+import {
+  baseURL,
+  deadline,
+  explain,
+  failure,
+  modelIds,
+  names,
+  needsKey,
+  planSchema,
+  ProviderError,
+  readPlan,
+  settingsSchema,
+  upstream,
+  type Failure,
+  type Settings,
+} from "./provider";
 
 export type Profile = Settings & { hasKey: boolean };
 const encoder = new TextEncoder();
@@ -135,12 +150,12 @@ function clean(config: Settings) {
 
 async function request(
   config: Settings,
-  action: "plan" | "models" | "save" | "delete",
+  action: "plan" | "models" | "save" | "delete" | "status",
   signal: AbortSignal,
-  key?: string,
+  key = "",
   prompt?: string,
 ) {
-  const body = { config: clean(config), action, key, prompt };
+  const body = { config: clean(config), action, key: key || undefined, prompt };
   const system = config.vault === "system";
   const response = system
     ? await fetch("/api/analyst", {
@@ -150,19 +165,43 @@ async function request(
         signal,
         redirect: "error",
       })
-    : await upstream(config, key || (await decrypt(config, signal)), signal, prompt);
-  if (response.ok) return response;
-  const reason =
-    system && response.status === 403
-      ? "Start with npm run local or use browser storage."
-      : response.status === 401 || response.status === 403
-        ? "Check the API key and permissions."
-        : response.status === 429
-          ? "Rate limit exceeded. Try later."
-          : system && response.status === 503
-            ? "Unlock the OS credential store or use browser storage."
-            : "Request failed (" + response.status + "). Check the endpoint and model.";
-  throw new Error(config.provider + " · " + reason);
+    : await upstream(config, key, signal, prompt);
+  if (response.status === 200) return response;
+  if (!system) throw await failure(response, action === "models");
+  const code = (response.headers.get("X-Analyst-Failure") ?? "local") as Failure;
+  throw new ProviderError(code, Number(response.headers.get("X-Analyst-Status")) || undefined);
+}
+
+export async function storedKey(config: Settings, signal: AbortSignal): Promise<boolean> {
+  const response = await request(config, "status", signal);
+  return (await response.json()).saved === true;
+}
+
+async function exchange<T>(
+  config: Settings,
+  action: "plan" | "models",
+  cancel: AbortSignal,
+  key: string | undefined,
+  prompt: string | undefined,
+  read: (response: Response, touch: () => void) => Promise<T>,
+): Promise<T> {
+  const credential = config.vault === "browser" ? key || (await decrypt(config, cancel)) : key;
+  const limit = deadline(config.timeout, cancel);
+  try {
+    if (config.vault === "browser" && !credential && needsKey(config.provider, action === "models"))
+      throw new ProviderError("no_key");
+    const response = await request(config, action, limit.signal, credential, prompt);
+    limit.touch();
+    return await read(response, limit.touch);
+  } catch (error) {
+    cancel.throwIfAborted();
+    const cause = limit.signal.aborted ? limit.signal.reason : error;
+    if (cause instanceof ProviderError) throw new Error(explain(config, cause));
+    if (cause instanceof TypeError) throw new Error(explain(config, new ProviderError("network")));
+    throw cause;
+  } finally {
+    limit.stop();
+  }
 }
 
 export async function configure(config: Settings, key: string, password: string, remove = false) {
@@ -180,10 +219,17 @@ export async function configure(config: Settings, key: string, password: string,
       throw new Error("Choose a model or enter an ID.");
     let secret = old?.secret;
     if (settings.vault === "system" && (key || remove)) {
-      await request(settings, remove ? "delete" : "save", AbortSignal.timeout(15000), key || undefined);
+      await request(settings, remove ? "delete" : "save", AbortSignal.timeout(15000), key).catch((error) => {
+        throw error instanceof ProviderError ? new Error(explain(settings, error)) : error;
+      });
     } else if (key && !remove) secret = await encrypt(settings, key, password);
+    const hasKey =
+      !!key ||
+      (settings.vault === "system"
+        ? await storedKey(settings, AbortSignal.timeout(15000)).catch(() => !!old?.hasKey)
+        : !!old?.hasKey);
     if (remove) await db.delete("providers", settings.provider);
-    else await db.put("providers", { settings, hasKey: !!key || !!old?.hasKey, secret }, settings.provider);
+    else await db.put("providers", { settings, hasKey, secret }, settings.provider);
     lock();
     choose(remove ? "" : settings.provider);
   } finally {
@@ -198,13 +244,17 @@ export async function discover(config: Settings, key: string, signal: AbortSigna
     if (!info.supported) throw new Error(info.detail);
     return ["Automatic · SmolLM2"];
   }
-  const response = await request(config, "models", signal, key);
-  if (!response.body) throw new Error("Empty model list. Enter the model ID manually.");
+  return exchange(config, "models", signal, key, undefined, readModels);
+}
+
+async function readModels(response: Response, touch: () => void) {
+  if (!response.body) throw new ProviderError("listing");
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let body = "";
   try {
     while (true) {
       const chunk = await reader.read();
+      touch();
       if (chunk.done) break;
       body += chunk.value;
       if (body.length > 8_000_000) throw new Error("Model list too large. Enter the model ID manually.");
@@ -212,12 +262,13 @@ export async function discover(config: Settings, key: string, signal: AbortSigna
   } finally {
     await reader.cancel().catch(() => {});
   }
-  const models = JSON.parse(body)?.data;
-  if (!Array.isArray(models)) throw new Error("Model listing unavailable. Enter the model ID manually.");
-  return models
-    .map((model) => model?.id)
-    .filter((id) => typeof id === "string" && id.length <= 200)
-    .sort();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    throw new ProviderError("listing");
+  }
+  return modelIds(parsed);
 }
 
 export async function plan(
@@ -227,18 +278,17 @@ export async function plan(
   progress: (n: number) => void,
   key?: string,
 ) {
-  const signal = AbortSignal.any([cancel, AbortSignal.timeout(config.timeout * 1000)]);
   if (config.provider === "WebLLM") {
+    const signal = AbortSignal.any([cancel, AbortSignal.timeout(config.timeout * 1000)]);
     const local = await import("@/lib/intelligence/local-ai");
     await local.enableEnhancedLocalIntelligence();
     signal.throwIfAborted();
     const reply = await local.localPlan(prompt);
     return planSchema.parse(JSON.parse(reply));
   }
-  const response = await request(config, "plan", signal, key, prompt);
-  try {
-    return await readPlan(response, progress);
-  } catch {
-    throw new Error(config.provider + " did not return a valid analysis plan. Check model and tool support.");
-  }
+  return exchange(config, "plan", cancel, key, prompt, (response, touch) =>
+    readPlan(response, progress, touch).catch((error) => {
+      throw error instanceof ProviderError || error instanceof TypeError ? error : new ProviderError("plan");
+    }),
+  );
 }

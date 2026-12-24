@@ -30,6 +30,10 @@ jobs:
       - run: npm run lint
       - run: npm run build
       - run: npm run test:unit
+      - name: Provider connection and restart persistence (mocked NIM, Secret Service)
+        run: |
+          sudo apt-get update && sudo apt-get install -y gnome-keyring dbus-x11
+          dbus-run-session -- bash -c 'echo -n test | gnome-keyring-daemon --unlock --components=secrets >/dev/null && npm run test:connection'
       - name: Browser regression (mock provider, workspace layout, dataset isolation)
         run: node tests/run.mjs --provider --layout --isolation
         env:
@@ -51,7 +55,9 @@ jobs:
       - run: npm run test:unit
       - name: Windows Credential Manager round trip
         run: node scripts/keyring-smoke.mjs
-      - name: Browser smoke (workspace layout)
-        run: node tests/run.mjs --layout
+      - name: Provider connection and restart persistence (mocked NIM, Credential Manager)
+        run: npm run test:connection
+      - name: Browser smoke (mock provider, workspace layout)
+        run: node tests/run.mjs --provider --layout
         env:
           BROWSER_CHANNEL: msedge

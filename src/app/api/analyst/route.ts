@@ -1,14 +1,33 @@
 import { z } from "zod";
-import { baseURL, settingsSchema, upstream } from "@/lib/ai/provider";
+import {
+  baseURL,
+  deadline,
+  failure,
+  needsKey,
+  ProviderError,
+  settingsSchema,
+  upstream,
+} from "@/lib/ai/provider";
 
 const requestSchema = z
   .object({
-    action: z.enum(["save", "delete", "models", "plan"]),
+    action: z.enum(["save", "delete", "status", "models", "plan"]),
     config: settingsSchema,
     key: z.string().trim().max(4096).optional(),
     prompt: z.string().min(1).max(32000).optional(),
   })
   .strict();
+
+function fail(error: ProviderError, status: number) {
+  return new Response(null, {
+    status,
+    headers: {
+      "Cache-Control": "no-store",
+      "X-Analyst-Failure": error.code,
+      ...(error.status ? { "X-Analyst-Status": String(error.status) } : {}),
+    },
+  });
+}
 
 export async function POST(request: Request) {
   const host = request.headers.get("host");
@@ -20,7 +39,7 @@ export async function POST(request: Request) {
     request.headers.get("x-analyst") !== "local" ||
     request.headers.get("content-type") !== "application/json"
   ) {
-    return new Response(null, { status: 403 });
+    return fail(new ProviderError("local"), 403);
   }
   if (Number(request.headers.get("content-length") ?? Infinity) > 131072)
     return new Response(null, { status: 413 });
@@ -32,11 +51,15 @@ export async function POST(request: Request) {
   let credential = key;
   try {
     const origin = baseURL(config);
-    if (action === "save" || action === "delete" || !key) {
+    if (action === "save" || action === "delete" || action === "status" || !key) {
       const { AsyncEntry } = await import("@napi-rs/keyring");
-      const entry = new AsyncEntry("Analyst", config.provider + ":" + origin, {
-        linux: { store: "secret-service" },
-      });
+      const entry = new AsyncEntry(
+        process.env.ANALYST_CREDENTIAL_SERVICE ?? "Analyst",
+        config.provider + ":" + origin,
+        {
+          linux: { store: "secret-service" },
+        },
+      );
       if (action === "delete") {
         await entry.deletePassword();
         return Response.json({ deleted: true });
@@ -44,29 +67,44 @@ export async function POST(request: Request) {
       if (action === "save") {
         if (!key) return new Response(null, { status: 400 });
         await entry.setPassword(key);
+        if ((await entry.getPassword()) !== key) throw new Error("Credential was not stored.");
         return Response.json({ saved: true });
       }
       credential = (await entry.getPassword()) ?? "";
+      if (action === "status") return Response.json({ saved: !!credential });
     }
   } catch {
-    return new Response(null, { status: 503 });
+    return fail(new ProviderError("storage"), 503);
   }
+  if (!credential && needsKey(config.provider, action === "models"))
+    return fail(new ProviderError("no_key"), 401);
 
+  if (action === "plan" && !prompt) return new Response(null, { status: 400 });
+  const limit = deadline(config.timeout, request.signal);
   try {
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(config.timeout * 1000)]);
-    const response = await upstream(config, credential ?? "", signal, action === "plan" ? prompt : undefined);
-    if (!response.ok) {
-      await response.body?.cancel();
-      return new Response(null, { status: response.status });
+    const response = await upstream(
+      config,
+      credential ?? "",
+      limit.signal,
+      action === "plan" ? prompt : undefined,
+    );
+    if (response.status !== 200) {
+      const error = await failure(response, action === "models");
+      return fail(error, response.ok ? 503 : response.status);
     }
     return new Response(response.body, {
       headers: {
         "Content-Type": action === "plan" ? "text/event-stream" : "application/json",
-        "Cache-Control": "no-store",
+        "Cache-Control": "no-store, no-transform",
         "X-Content-Type-Options": "nosniff",
       },
     });
-  } catch {
-    return new Response(null, { status: 502 });
+  } catch (error) {
+    return error instanceof ProviderError
+      ? fail(error, error.code === "timeout" ? 504 : 400)
+      : fail(new ProviderError("network"), 502);
+  } finally {
+    // The browser enforces the quiet period while the body streams.
+    limit.stop();
   }
 }

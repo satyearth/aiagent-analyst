@@ -16,7 +16,13 @@ Analyst starts offline on a fresh profile. To use AI, choose a provider and a mo
 | Custom | HTTPS OpenAI-compatible API base including version path, browser vault only | Synthetic contract |
 | WebLLM | Automatic SmolLM2 selection, local JSON planning via WebGPU, initial model download | Schema test only |
 
-No live provider or WebGPU inference has been verified. Listing, stream formats, tool choice and supported token parameters vary by model. Browser access requires compatible CORS. The HTTP adapters retry rate limits and selected transient errors up to twice. If discovery fails, enter a known model ID. Disable native tools if the model rejects forced tool choice.
+No authenticated live completion or WebGPU inference has been verified. Listing, stream formats, tool choice and supported token parameters vary by model. Browser access requires compatible CORS. NVIDIA NIM did not return CORS headers when checked, so use the OS keyring for it. If discovery fails, enter a known model ID. Disable native tools if the model rejects forced tool choice.
+
+### Models and connection errors
+
+Refresh models reads the provider's `/models` endpoint. The Model ID field searches that list and accepts any ID you type. Models whose ID or metadata marks them as embedding, image, speech or safety models are omitted. A listed model can still lack a chat endpoint. NVIDIA NIM answers HTTP 404 in that case. NVIDIA NIM, OpenRouter and Hugging Face list models without a key, so a successful refresh does not validate the key. Use Test connection for that.
+
+The timeout is the longest wait without any response data, with a total limit of five minutes. Increase it for large reasoning models. The adapters retry rate limits, 502 and 503 up to twice. Errors separate rejected keys, missing permission, unavailable models, rate limits, exhausted quota, rejected requests, provider outages, network failures and timeouts. Provider response text is never shown or logged.
 
 ## Credentials
 

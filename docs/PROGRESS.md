@@ -1,5 +1,14 @@
 # Analyst — Progress Log
 
+## 24 December 2026 · Provider connection fixes
+
+- NVIDIA NIM returned HTTP 404 for listed models without a chat endpoint. Discovery now omits recognizable non-chat models and the error names the unavailable model.
+- The timeout now measures silence instead of total duration, 504 responses to plans are not retried, and plans allow 4,096 output tokens so reasoning models can finish. The timeout reported on Windows was not reproduced because no NVIDIA key was available.
+- The API bridge reports credential-store, missing-key and provider failures separately. Settings checks the OS store for a saved key even when the browser profile has no record of it.
+- OpenAI and Azure use `max_completion_tokens`. Together's array-shaped model list, Anthropic's page limit and Gemini's `models/` prefix are handled.
+- Mocked: 54 unit tests, the browser provider suite and `npm run test:connection` with the real Linux Secret Service across a server restart.
+- Live without a valid key: model listing for NVIDIA NIM, OpenRouter and Hugging Face, plus NVIDIA NIM's 401 and 404 responses. No authenticated completion has been tested.
+
 ## 24 December 2026 · Analyst implementation and verification
 
 The local branch `feature/analyst-ai-agent` starts at master `095f926`. Production build and browser verification used Ubuntu, Node 24.22.3, npm 10.8.3 and Chrome for Testing 156.0.8078.47. The sections below record implementation coverage and outstanding acceptance checks.
@@ -87,7 +96,7 @@ Fresh copy, `npm ci` (0 vulnerabilities), production build, TypeScript, ESLint, 
 
 ### Still open
 
-Windows runtime, live provider calls, WebGPU inference, physical devices and screen readers remain unverified in this environment. The CI workflow has not run. These require user-owned environments or credentials.
+Windows runtime, live provider calls, WebGPU inference, physical devices and screen readers remain unverified in this environment. These require user-owned environments or credentials.
 
 ## Historical AnalysisLab milestones (pre-2026-12-24, summarized)
 

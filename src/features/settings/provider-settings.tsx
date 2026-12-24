@@ -1,5 +1,15 @@
 import { useEffect, useState, useRef } from "react";
-import { configure, discover, profiles, choose, plan, selectedProvider, type Profile } from "@/lib/ai/client";
+import {
+  configure,
+  discover,
+  profiles,
+  choose,
+  plan,
+  selectedProvider,
+  storedKey,
+  type Profile,
+} from "@/lib/ai/client";
+import { ModelPicker } from "./model-picker";
 import { defaults, names, type Provider, type Settings } from "@/lib/ai/provider";
 
 export function ProviderSettings() {
@@ -9,11 +19,14 @@ export function ProviderSettings() {
   const [key, setKey] = useState("");
   const [password, setPassword] = useState("");
   const [status, setStatus] = useState("");
+  const [stored, setStored] = useState<{ provider: string; saved: boolean }>();
   const [busy, setBusy] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const { provider, vault } = config;
   const previous = saved.find((item) => item.provider === provider);
   const web = provider === "WebLLM";
+  const inStore = vault === "system" && stored?.provider === provider ? stored.saved : undefined;
+  const hasKey = inStore ?? previous?.hasKey;
 
   useEffect(() => {
     void profiles()
@@ -26,6 +39,15 @@ export function ProviderSettings() {
       .catch(() => setStatus("Storage unavailable"));
     return () => controller.current?.abort();
   }, []);
+
+  useEffect(() => {
+    if (vault !== "system" || provider === "Azure") return;
+    const cancel = new AbortController();
+    void storedKey(defaults(provider), cancel.signal)
+      .then((found) => setStored({ provider, saved: found }))
+      .catch(() => {});
+    return () => cancel.abort();
+  }, [provider, vault, saved]);
 
   function change(patch: Partial<Settings>) {
     setConfig({ ...config, ...patch });
@@ -46,20 +68,29 @@ export function ProviderSettings() {
       return;
     const cancel = new AbortController();
     controller.current = cancel;
-    const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(config.timeout * 1000)]);
+    const { signal } = cancel;
     setBusy(true);
     setStatus("Working…");
     try {
       if (action === "discover") {
         const list = await discover(config, key, signal);
         setModels(list);
-        setStatus(list.length + " models available");
+        setStatus(
+          list.length
+            ? list.length + " models available"
+            : "No chat models listed. Enter the model ID manually.",
+        );
       } else if (action === "test") {
         await plan(config, '{"question":"Show schema","fields":["example"]}', signal, () => {}, key);
         signal.throwIfAborted();
         setStatus("Connection and plan validation succeeded");
       } else {
-        await configure(action === "delete" ? previous! : config, key, password, action === "delete");
+        await configure(
+          action === "delete" ? (previous ?? config) : config,
+          key,
+          password,
+          action === "delete",
+        );
         setSaved(await profiles());
         setPassword("");
         setKey("");
@@ -68,7 +99,7 @@ export function ProviderSettings() {
     } catch (error) {
       setStatus(
         signal.aborted
-          ? "Stopped or timed out"
+          ? "Stopped"
           : error instanceof Error && !(error instanceof SyntaxError)
             ? error.message
             : "Provider request failed",
@@ -120,15 +151,7 @@ export function ProviderSettings() {
                 />
               </label>
             )}
-            <label>
-              Model ID
-              <input list="models" value={config.model} onChange={(e) => change({ model: e.target.value })} />
-            </label>
-            <datalist id="models">
-              {models.map((id) => (
-                <option key={id} value={id} />
-              ))}
-            </datalist>
+            <ModelPicker value={config.model} models={models} onChange={(model) => change({ model })} />
             <label>
               Credential storage
               <select
@@ -146,7 +169,7 @@ export function ProviderSettings() {
                 autoComplete="new-password"
                 type="password"
                 value={key}
-                placeholder={previous?.hasKey ? "Saved · type to replace" : "If required"}
+                placeholder={hasKey ? "Saved · type to replace" : "If required"}
                 onChange={(e) => setKey(e.target.value)}
               />
             </label>
@@ -210,7 +233,7 @@ export function ProviderSettings() {
         >
           Use offline
         </button>
-        {previous && (
+        {(previous || inStore) && (
           <button className="ws-tool" disabled={busy} onClick={() => act("delete")}>
             Delete configuration
           </button>

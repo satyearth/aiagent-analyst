@@ -96,4 +96,65 @@ export async function verifyProvider(page, base) {
   page.once("dialog", (dialog) => dialog.accept());
   await button("Delete configuration").click();
   await settings.getByText("Removed · Offline").waitFor();
+  await verifyNim(page, settings, button);
+}
+
+async function verifyNim(page, settings, button) {
+  await page.route("https://integrate.api.nvidia.com/v1/**", async (route) => {
+    const request = route.request();
+    if (request.url().endsWith("/models"))
+      return route.fulfill({
+        json: { data: ["org/alpha-chat", "org/beta-chat", "org/embed-1"].map((id) => ({ id })) },
+      });
+    const { model } = request.postDataJSON();
+    if (model === "org/hangs") return;
+    if (model === "org/unknown") return route.fulfill({ status: 404, body: "404 page not found" });
+    if (model === "org/offline") return route.abort("connectionrefused");
+    if (request.headers().authorization !== "Bearer good") return route.fulfill({ status: 401, json: {} });
+    if (model === "org/limited")
+      return route.fulfill({
+        status: 429,
+        json: {},
+        headers: { "Retry-After": "60", "Access-Control-Expose-Headers": "Retry-After" },
+      });
+    return route.fulfill({
+      contentType: "text/event-stream",
+      body: 'data: {"choices":[{"delta":{"content":"{\\"tool\\":\\"schema\\",\\"sql\\":\\"\\"}"}}]}\n\n',
+    });
+  });
+  await settings.locator("select").first().selectOption("NVIDIA NIM");
+  await settings.getByLabel("Credential storage").selectOption("browser");
+  await button("Refresh models").click();
+  await settings.getByText("2 models available").waitFor();
+  const model = settings.getByRole("combobox", { name: "Model ID" });
+  const options = settings.getByRole("listbox").getByRole("option");
+  await model.click();
+  assert.deepEqual(await options.allTextContents(), ["org/alpha-chat", "org/beta-chat"]);
+  await model.fill("BETA");
+  assert.deepEqual(await options.allTextContents(), ["org/beta-chat"]);
+  if (process.env.ANALYST_PREVIEW)
+    await page.screenshot({ path: process.env.ANALYST_PREVIEW + "/model-search.png" });
+  await model.press("ArrowDown");
+  await model.press("Enter");
+  assert.equal(await model.inputValue(), "org/beta-chat");
+  await model.click();
+  assert.equal(await options.count(), 2);
+  await options.first().click();
+  assert.equal(await model.inputValue(), "org/alpha-chat");
+
+  page.on("dialog", (dialog) => dialog.accept());
+  const expectStatus = async (id, key, pattern) => {
+    await model.fill(id);
+    await settings.getByLabel("API key").fill(key);
+    await button("Test connection").click();
+    await settings.getByRole("status").getByText(pattern).waitFor();
+  };
+  await expectStatus("org/alpha-chat", "", /No saved API key/);
+  await expectStatus("org/alpha-chat", "bad", /API key rejected \(HTTP 401\)/);
+  await expectStatus("org/unknown", "good", /"org\/unknown" is unavailable for chat \(HTTP 404\)/);
+  await expectStatus("org/limited", "good", /Rate limit exceeded \(HTTP 429\)/);
+  await expectStatus("org/offline", "good", /Could not reach the provider/);
+  await settings.getByLabel("Timeout in seconds").fill("5");
+  await expectStatus("org/hangs", "good", /Timed out after 5 seconds/);
+  await expectStatus("org/manual-entry", "good", /Connection and plan validation succeeded/);
 }

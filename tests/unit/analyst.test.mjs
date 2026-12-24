@@ -18,7 +18,7 @@ for (const provider of names) {
     config.model = "example";
     const key = crypto.randomUUID();
     const discovery = requestFor(config, key);
-    assert.ok(discovery.url.endsWith("/models"));
+    assert.equal(new URL(discovery.url).pathname.endsWith("/models"), true);
     const { url, init } = requestFor(config, key, "test");
     assert.ok(!url.includes(key) && !init.body.includes(key));
     const anthropic = provider === "Anthropic";
@@ -151,12 +151,22 @@ test("edge cases reject invalid or insufficient inputs", () => {
   assert.throws(() => compare([constant, constant], "ANOVA"), /within-group variation/);
   assert.throws(() => compare([], "One-sample t"), /1–100 groups/);
   assert.throws(
-    () => compare(Array.from({ length: 101 }, () => varied), "ANOVA"),
+    () =>
+      compare(
+        Array.from({ length: 101 }, () => varied),
+        "ANOVA",
+      ),
     /1–100 groups/,
   );
   assert.throws(() => compare([varied], "One-sample Z", 0, -1), /positive population/);
   assert.throws(
-    () => independence([["a", "x", "3"], ["a", "y", "3"], ["b", "x", "3"], ["b", "y", "3"]]),
+    () =>
+      independence([
+        ["a", "x", "3"],
+        ["a", "y", "3"],
+        ["b", "x", "3"],
+        ["b", "y", "3"],
+      ]),
     /below five/,
   );
   assert.throws(() => independence([["a", "x", "10"]]), /2 or more levels/);
@@ -211,5 +221,103 @@ test("streaming plans survive fragmentation and reject oversized single events",
   const parsed = await readPlan(new Response(stream), () => {});
   assert.equal(parsed.sql, "SELECT 1 AS one FROM dataset LIMIT 1");
   const huge = "data: " + JSON.stringify({ choices: [{ delta: { content: "x".repeat(70000) } }] });
-  await assert.rejects(readPlan(new Response(huge), () => {}), /too large|exceeds/);
+  await assert.rejects(
+    readPlan(new Response(huge), () => {}),
+    /too large|exceeds/,
+  );
+});
+
+import { classify, deadline, explain, modelIds, needsKey, ProviderError } from "../../src/lib/ai/provider.ts";
+test("NVIDIA NIM requests use the documented endpoints and bearer key", () => {
+  const config = { ...defaults("NVIDIA NIM"), model: "org/chat" };
+  const listing = requestFor(config, " key-value\n");
+  assert.equal(listing.url, "https://integrate.api.nvidia.com/v1/models");
+  assert.equal(listing.init.headers.get("authorization"), "Bearer key-value");
+  const chat = requestFor(config, "key-value", "test");
+  assert.equal(chat.url, "https://integrate.api.nvidia.com/v1/chat/completions");
+  const body = JSON.parse(chat.init.body);
+  assert.equal(body.model, "org/chat");
+  assert.equal(body.stream, true);
+  assert.equal(body.max_tokens, 4096);
+  assert.equal(needsKey("NVIDIA NIM", true), false);
+  assert.equal(needsKey("NVIDIA NIM", false), true);
+  const openai = JSON.parse(requestFor({ ...defaults("OpenAI"), model: "m" }, "k", "test").init.body);
+  assert.equal(openai.max_completion_tokens, 4096);
+  assert.equal("max_tokens" in openai, false);
+});
+
+test("provider failures are classified without exposing the response", () => {
+  // Bodies marked live were returned to unauthenticated or invalid-key requests on 24 December 2026.
+  for (const [status, body, expected] of [
+    [401, '{"status":401,"title":"Unauthorized"}', "auth"],
+    [404, "404 page not found", "model"], // live: NVIDIA NIM
+    [410, '{"title":"Gone","detail":"The model has reached its end of life"}', "model"], // live: NVIDIA NIM
+    [400, '{"error":"Incorrect API key provided."}', "auth"], // live: xAI
+    [400, '{"error":{"message":"Please pass a valid API key"}}', "auth"], // live: Gemini
+    [403, '{"detail":"Not authenticated"}', "auth"], // live: Cerebras
+    [403, "{}", "permission"],
+    [400, '{"error":{"message":"Model Not Exist"}}', "model"],
+    [400, '{"error":{"message":"max_tokens is not valid for this model"}}', "request"],
+    [422, "{}", "request"],
+    [402, "{}", "quota"],
+    [429, '{"error":{"code":"insufficient_quota"}}', "quota"],
+    [429, "{}", "rate"],
+    [503, "{}", "unavailable"],
+    [504, "{}", "timeout"],
+  ])
+    assert.equal(classify(status, body), expected, status + " " + body);
+  assert.equal(classify(404, "", true), "listing");
+  const config = { ...defaults("NVIDIA NIM"), model: "org/missing" };
+  assert.match(explain(config, new ProviderError("model", 404)), /org\/missing.*HTTP 404/);
+  assert.match(explain(config, new ProviderError("timeout")), /60 seconds/);
+});
+
+test("model lists accept each provider shape and omit non-chat models", () => {
+  assert.deepEqual(modelIds({ data: [{ id: "b" }, { id: "a" }, { id: "a" }, { id: "org/embed-1" }, {}] }), [
+    "a",
+    "b",
+  ]);
+  assert.deepEqual(
+    modelIds([
+      { id: "chat", type: "chat" },
+      { id: "picture", type: "image" },
+    ]),
+    ["chat"],
+  );
+  assert.deepEqual(modelIds({ data: [{ id: "models/gemini-example" }] }), ["gemini-example"]);
+  assert.deepEqual(modelIds({ data: [{ id: "ocr", capabilities: { completion_chat: false } }] }), []);
+  assert.throws(() => modelIds({ error: {} }), { code: "listing" });
+});
+
+test("plans tolerate reasoning text and report stream errors", async () => {
+  const sse = (...events) => new Response(events.map((e) => "data: " + JSON.stringify(e) + "\n\n").join(""));
+  const delta = (value) => ({ choices: [{ delta: value }] });
+  const plan = '{"tool":"schema","sql":""}';
+  const read = (...events) => readPlan(sse(...events), () => {});
+  const expected = { tool: "schema", sql: "" };
+  assert.deepEqual(await read(delta({ reasoning_content: "{" }), delta({ content: plan })), expected);
+  assert.deepEqual(await read(delta({ content: "<think>{x}</think>\n" + plan })), expected);
+  assert.deepEqual(
+    await read(delta({ content: "Checking" }), delta({ tool_calls: [{ function: { arguments: plan } }] })),
+    expected,
+  );
+  await assert.rejects(read({ error: { code: 429 } }), { code: "rate" });
+  await assert.rejects(read(delta({ content: "" })));
+});
+
+test("the timeout measures silence, and cancellation keeps its own reason", async () => {
+  const limit = deadline(0.2, new AbortController().signal);
+  for (let i = 0; i < 4; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    limit.touch();
+  }
+  assert.equal(limit.signal.aborted, false);
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  assert.equal(limit.signal.reason.code, "timeout");
+  limit.stop();
+  const cancel = new AbortController();
+  const other = deadline(5, cancel.signal);
+  cancel.abort();
+  assert.equal(other.signal.reason.name, "AbortError");
+  other.stop();
 });
