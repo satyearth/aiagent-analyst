@@ -31,10 +31,12 @@ function Intake({ tables, done }: { tables: UploadTable[]; done: (tables: Upload
           )}
         </section>
       ))}
-      <button onClick={() => done([])}>Cancel</button>
-      <button disabled={!selected.length} onClick={() => done(selected)}>
-        Attach selected
-      </button>
+      <div className="chat-row chat-review-actions">
+        <button type="button" className="ws-tool" onClick={() => done([])}>Cancel</button>
+        <button type="button" className="ws-primary" disabled={!selected.length} onClick={() => done(selected)}>
+          Attach selected
+        </button>
+      </div>
     </>
   );
 }

@@ -52,7 +52,7 @@ export function LocalIntelligenceControl({
 
         <div className="ai-box-actions">
           {ai.status === "ready" && (
-            <span className="ds-badge ds-badge-active">Local AI ready</span>
+            <span className="ws-badge ws-badge-ok">Local AI ready</span>
           )}
           {ai.status === "downloading" ? (
             <button type="button" className="ws-tool" onClick={cancelEnhancedLocalIntelligence}>
@@ -90,7 +90,7 @@ export function LocalIntelligenceControl({
             <li><strong>Device requirements:</strong> WebGPU and about 376–580 MB of graphics memory, plus browser overhead.</li>
             <li><strong>100% browser-local:</strong> Your workbook columns and numbers never leave this device; AI only assists with context and plain-language summaries while calculations remain deterministic.</li>
           </ul>
-          {hardwareNote && <p className="ai-device-note">{checking ? "Checking graphics support…" : hardwareNote}</p>}
+          {(checking || hardwareNote) && <p className="ai-device-note">{checking ? "Checking graphics support…" : hardwareNote}</p>}
           {ai.reason && <p role="status" className="ai-device-note">{ai.reason}</p>}
           {clearedMsg && <p role="status" className="ai-device-note">{clearedMsg}</p>}
           <div className="ai-consent-actions">

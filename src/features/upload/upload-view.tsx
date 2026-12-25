@@ -120,6 +120,7 @@ export function UploadView() {
 
   const input = useRef<HTMLInputElement>(null);
   const mounted = useRef(false);
+  const reviewIdBase = useId();
   const temporary = useRef(new Set<string>());
   const inspectorAbort = useRef<AbortController | null>(null);
   const draft = useRef<BeginnerUploadDraft>({ files: [], headers: {}, excluded: [], included: [], goal: "complete", stage: "upload" });
@@ -476,14 +477,15 @@ export function UploadView() {
       )}
       {error && <p role="alert" className="bn-message">{error}</p>}
 
-      {fileGroups.map(group => {
+      {fileGroups.map((group, groupIdx) => {
+        const headingId = `${reviewIdBase}-group-${groupIdx}`;
         const primary = group.items.filter(i => i.defaultSelected || i.tableRole === "primary" || i.tableRole === "secondary" || !i.tableRole || !i.data);
         const excludedRegions = group.items.filter(i => i.data && i.tableRole && ["exercise", "note", "summary", "reference"].includes(i.tableRole) && !i.defaultSelected);
         return (
-          <section key={group.fileName} className="bn-panel bn-stack" aria-labelledby="bn-upload-review">
+          <section key={group.fileName} className="bn-panel bn-stack" aria-labelledby={headingId}>
             <div className="bn-line">
               <div>
-                <h2 id="bn-upload-review">{group.fileName}</h2>
+                <h2 id={headingId}>{group.fileName}</h2>
                 <p className="bn-soft">
                   {anyAmbiguous
                     ? "Multiple blocks were detected on a worksheet. Confirm which tables belong in your analysis."

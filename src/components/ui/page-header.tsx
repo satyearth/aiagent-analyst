@@ -10,7 +10,6 @@ import { WorkbookTabs } from "./workbook-tabs";
 export function PageHeader({ title, description, data, children }: {
   title: string;
   description: string;
-  stage?: string;
   data?: Dataset;
   children?: ReactNode;
 }) {

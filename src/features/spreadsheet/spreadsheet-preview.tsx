@@ -111,6 +111,8 @@ export function WorkbookWorkspace({
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(520);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLElement>(null);
+  const skipBlurSaveRef = useRef(false);
 
   const advFilter = useMemo(() => {
     if (!filterCol) return undefined;
@@ -244,7 +246,7 @@ export function WorkbookWorkspace({
   const selMaxC = Math.max(anchorCell.c, selectedCell.c);
   const isRangeSelected = selMinR !== selMaxR || selMinC !== selMaxC;
 
-  async function saveCellValue(rowIdx: number, colIdx: number, nextText: string) {
+  async function saveCellValue(rowIdx: number, colIdx: number, nextText: string, restoreFocus = false) {
     if (busy) return;
     if (isReadOnlyOriginal) {
       setError("Switch to Cleaned Workbook to edit cells.");
@@ -260,6 +262,7 @@ export function WorkbookWorkspace({
     const normalizedNew = nextText === "" ? null : nextText;
     if ((oldVal ?? null) === normalizedNew) {
       setEditingCell(undefined);
+      if (restoreFocus) requestAnimationFrame(() => gridRef.current?.focus());
       return;
     }
     setBusy("Saving edit…");
@@ -277,6 +280,7 @@ export function WorkbookWorkspace({
       setReloadTick(t => t + 1);
       setNotice(`Saved change to ${col.name}.`);
       await select(committed.dataset.id);
+      if (restoreFocus) requestAnimationFrame(() => gridRef.current?.focus());
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -716,9 +720,11 @@ export function WorkbookWorkspace({
           onKeyDown={e => {
             if (e.key === "Enter" && editingCell) {
               e.preventDefault();
-              void saveCellValue(editingCell.r, editingCell.c, editingCell.draft);
+              void saveCellValue(editingCell.r, editingCell.c, editingCell.draft, true);
             } else if (e.key === "Escape") {
+              e.preventDefault();
               setEditingCell(undefined);
+              requestAnimationFrame(() => gridRef.current?.focus());
             }
           }}
         />
@@ -758,7 +764,7 @@ export function WorkbookWorkspace({
 
       <div className={sidePanel ? "wb-body wb-body-split" : "wb-body"}>
         <div className="wb-grid-pane">
-          <section className="wb-grid-shell" aria-label="Excel worksheet grid" tabIndex={0} onKeyDown={handleGridKeyDown}>
+          <section ref={gridRef} className="wb-grid-shell" aria-label="Excel worksheet grid" tabIndex={0} onKeyDown={handleGridKeyDown}>
             <div
               ref={scrollRef}
               className="wb-grid-scroll"
@@ -879,16 +885,29 @@ export function WorkbookWorkspace({
                                 <input
                                   type="text"
                                   className="ss-cell-input"
+                                  aria-label={`Edit ${col.name} row ${rowNum}`}
                                   autoFocus
                                   value={editingCell.draft}
                                   onChange={e => setEditingCell({ r: rIdx, c: cIdx, draft: e.target.value })}
-                                  onBlur={() => void saveCellValue(rIdx, cIdx, editingCell.draft)}
+                                  onBlur={() => {
+                                    if (skipBlurSaveRef.current) {
+                                      skipBlurSaveRef.current = false;
+                                      return;
+                                    }
+                                    void saveCellValue(rIdx, cIdx, editingCell.draft);
+                                  }}
                                   onKeyDown={e => {
                                     if (e.key === "Enter") {
                                       e.preventDefault();
-                                      void saveCellValue(rIdx, cIdx, editingCell.draft);
+                                      e.stopPropagation();
+                                      skipBlurSaveRef.current = true;
+                                      void saveCellValue(rIdx, cIdx, editingCell.draft, true);
                                     } else if (e.key === "Escape") {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      skipBlurSaveRef.current = true;
                                       setEditingCell(undefined);
+                                      requestAnimationFrame(() => gridRef.current?.focus());
                                     }
                                   }}
                                 />
@@ -970,8 +989,4 @@ export function WorkbookWorkspace({
       </div>
     </div>
   );
-}
-
-export function SpreadsheetPreview({ data }: { data: Dataset }) {
-  return <WorkbookWorkspace data={data} mode="cleaned" />;
 }

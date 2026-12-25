@@ -261,7 +261,14 @@ export function ReportView({ data }: { data: Dataset }) {
       {actionError && <p role="alert" className="bn-message">{actionError}</p>}
 
       {currentProof ? (
-        <iframe title="PDF pages" className="rp-proof" src={currentProof.url} />
+        <div className="rp-proof-wrap">
+          <div className="bn-actions rp-proof-bar">
+            <a className="ws-tool" href={currentProof.url} target="_blank" rel="noopener noreferrer">
+              Open PDF in new tab
+            </a>
+          </div>
+          <iframe title="PDF pages" className="rp-proof" src={currentProof.url} />
+        </div>
       ) : <div className="rp-pages" aria-label="Executive PDF preview">
         {pages.map((pg, pageIdx) => (
           <article key={pg.id} className="rp-sheet">

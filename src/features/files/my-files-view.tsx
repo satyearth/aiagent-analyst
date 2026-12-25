@@ -312,13 +312,14 @@ export function MyFilesView() {
             const primary = group.items[0].latest;
             const root = group.items[0].root;
             const isActiveGroup = group.project.id === project.id;
+            const displayTitle = group.project.name === group.title.replace(/\.[^.]+$/, "").trim() ? group.title : group.project.name;
             return (
               <li key={group.key} className="bn-panel bn-stack" style={{ gap: "var(--space-3)" }}>
                 <div className="bn-line">
                   <div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                       <Glyph name="spreadsheet" />
-                      <h2>{group.project.name === group.title.replace(/\.[^.]+$/, "").trim() ? group.title : group.project.name}</h2>
+                      <h2>{displayTitle}</h2>
                       {group.isSample && <span className="ws-badge">Sample data</span>}
                       {isActiveGroup && <span className="ws-badge ws-badge-ok">Active</span>}
                     </div>
@@ -330,12 +331,12 @@ export function MyFilesView() {
                   <div className="bn-actions">
                     <button type="button" className="ws-primary" aria-label={group.hasCleaned?"Resume Cleaned Workbook":"Resume Original Workbook"} disabled={Boolean(busy)} onClick={() => void openTarget(group.project.id,primary.id,group.hasCleaned?"/cleaned":"/preview")}>Resume</button>
                     <details className="ws-action-menu">
-                      <summary className="ws-tool">More</summary>
+                      <summary className="ws-tool" aria-label={`More actions for ${displayTitle}`}>More</summary>
                       <div className="ws-action-menu-list">
-                        <button className="ws-tool" onClick={()=>void openTarget(group.project.id,primary.id,"/clean")}>Clean</button>
-                        <button className="ws-tool" onClick={()=>void openTarget(group.project.id,primary.id,"/dashboard")}>Dashboard</button>
+                        <button type="button" className="ws-tool" onClick={()=>void openTarget(group.project.id,primary.id,"/clean")}>Clean</button>
+                        <button type="button" className="ws-tool" onClick={()=>void openTarget(group.project.id,primary.id,"/dashboard")}>Dashboard</button>
                         <button type="button" className="ws-tool" onClick={() => void downloadCleanedFile(group)}>{group.hasCleaned ? "Download cleaned Excel" : "Download Excel values"}</button>
-                        <button type="button" className="ws-tool" onClick={() => void downloadOriginalFile(root, group.title)}>Download Original</button>
+                        <button type="button" className="ws-tool" onClick={() => void downloadOriginalFile(root, group.title)}>Download original</button>
                         <button type="button" className="ws-tool" onClick={() => void renameFolder(group.project)}>Rename</button>
                         <button type="button" className="ws-tool" onClick={() => void duplicateFolder(group.project)}>Duplicate</button>
                         <button type="button" className="ws-tool" onClick={() => void exportBackup(group.project)}>Download backup (.zip)</button>

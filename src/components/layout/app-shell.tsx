@@ -57,7 +57,7 @@ function StageBar({ pathname, hasData }: { pathname: string; hasData: boolean })
                     <span>{stage.label}</span>{isPast && <span className="sr-only"> completed</span>}
                   </Link>
                 ) : (
-                  <span className="app-stage-link app-stage-disabled" aria-disabled="true" title="Open a workbook to use this step">
+                  <span className="app-stage-link app-stage-disabled" role="link" aria-disabled="true" title="Open a workbook to use this step">
                     <span className="app-stage-num">{idx + 1}</span>
                     <span>{stage.label}</span>
                   </span>
@@ -165,7 +165,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button
               type="button"
               className="app-theme-btn"
-              aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
+              aria-label="Dark theme"
               aria-pressed={dark}
               title={dark ? "Switch to light theme" : "Switch to dark theme"}
               onClick={() => saveTheme(dark ? "light" : "dark")}
@@ -192,7 +192,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         className={isFullWidth ? "app-main app-main-wide app-main-workbook" : "app-main"}
         tabIndex={-1}
       >
-        {error && <p role="alert" className="bn-message">{error}</p>}
+        {error && <p role="alert" className="bn-message app-shell-alert">{error}</p>}
         {project || pathname === "/sources" ? (
           <WorkspaceDialogs key={pathname === "/settings" ? pathname : `${project?.id}:${pathname}`}>
             {children}

@@ -41,7 +41,15 @@ export function WorkbookTabs({ data }: { data: Dataset }) {
         <Glyph name="database" />
         <span>{root.workbookName}</span>
       </span>
-      <div className="bn-wb-strip" role="tablist">
+      <div className="bn-wb-strip" role="tablist" onKeyDown={event => {
+        const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role=tab]'));
+        const index = tabs.indexOf(event.target as HTMLButtonElement);
+        const positions: Record<string, number> = { Home: 0, End: tabs.length - 1, ArrowRight: index + 1, ArrowLeft: index - 1 };
+        if (Object.hasOwn(positions, event.key)) {
+          event.preventDefault();
+          tabs[(positions[event.key] + tabs.length) % tabs.length]?.focus();
+        }
+      }}>
         {siblings.map(item => {
           const versions = datasets
             .filter(d => d.id === item.id || d.rootOriginalId === item.id || d.parentId === item.id)
@@ -203,6 +211,7 @@ export function WorkbookBottomTabs({
               key={item.id}
               type="button"
               role="tab"
+              tabIndex={isCurrent ? 0 : -1}
               aria-selected={isCurrent}
               className={isCurrent ? "wb-tab wb-tab-active" : "wb-tab"}
               title={item.workbookRange ? `${shortDatasetLabel(item)} (${item.workbookRange})` : shortDatasetLabel(item)}
