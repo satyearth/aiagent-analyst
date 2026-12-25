@@ -1,35 +1,46 @@
 # AI connections and recovery
 
-Analyst starts offline on a fresh profile. To use AI, choose a provider and a model in Settings. The connection test requests a synthetic plan, which can incur usage charges. Choose native tools only for models that support forced function calls. Otherwise the model must return the requested JSON object. Streamed planning progress counts received characters. Analyst validates the completed plan and calculates the result locally. Stop cancels pending work. A provider may still bill a submitted request.
+Analyst starts offline on a fresh profile. To use AI, choose a provider and a model in Settings. The connection test requests a synthetic plan, which can incur usage charges. Choose native tools only for models that support forced function calls; otherwise the model returns the requested JSON object. Streamed planning progress counts received characters. Analyst validates every completed plan and executes all calculations locally. Stop cancels pending work, though a provider may still bill a submitted request.
 
-## Capabilities and verification
+## Capabilities and verification (2026-12-25)
 
-| Preset | Discovery and planning | Verification |
+| Preset | Endpoint / Auth | Verification status |
 | --- | --- | --- |
-| OpenAI | Models and streamed chat completions | Synthetic contract and browser mock |
-| Anthropic Claude | Models and streamed Messages with Anthropic headers and tool blocks | Synthetic contract |
-| Google Gemini | OpenAI-compatible v1beta endpoint | Synthetic contract |
-| NVIDIA NIM, DeepSeek, xAI, Groq, Mistral, OpenRouter, Together, Cerebras, Hugging Face | OpenAI-compatible models and streamed chat completions | Synthetic contract per preset |
-| Azure OpenAI | Enter the resource HTTPS URL and deployment name. Uses openai/v1 with api-key. Enter the deployment manually if listing fails. | Synthetic contract |
-| Ollama | Loopback port 11434, v1 | Synthetic contract and Linux launcher mock |
-| LM Studio | Loopback port 1234, v1 | Synthetic contract |
-| Custom | HTTPS OpenAI-compatible API base including version path, browser vault only | Synthetic contract |
-| WebLLM | Automatic SmolLM2 selection, local JSON planning via WebGPU, initial model download | Schema test only |
+| OpenAI | `https://api.openai.com/v1` · Bearer · `max_completion_tokens` | Contract tested, browser mock tested (unverified live) |
+| Anthropic Claude | `https://api.anthropic.com/v1` · `x-api-key` + `anthropic-version` | Contract tested (unverified live) |
+| Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` · Bearer | Contract tested (unverified live) |
+| NVIDIA NIM | `https://integrate.api.nvidia.com/v1` · Bearer · OS keyring required (no CORS) | **Live tested on Windows** (`models` 200 / 17 filtered chat models in 126 ms; `nvidia/nemotron-3.5-lightning-30b-a3b` streamed plan 200 in 14.4 s & analytical SQL 200 in 27.9 s), contract tested, mock tested |
+| DeepSeek, Groq, Mistral, Cerebras | OpenAI-compatible `/v1` (`Groq`/`Cerebras` use `max_completion_tokens`) | Contract tested (unverified live) |
+| xAI | `https://api.x.ai/v1` · Bearer · `max_completion_tokens` | Contract tested (unverified live) |
+| OpenRouter | `https://openrouter.ai/api/v1` · Bearer | Public catalog live tested (200 / 489 models, CORS `*`), contract tested (unverified live completion) |
+| Together AI | `https://api.together.ai/v1` (legacy `.xyz` preserved) · Bearer | Contract tested (unverified live) |
+| Hugging Face | `https://router.huggingface.co/v1` · Bearer | Public catalog live tested (200 / 107 models, CORS `*`), contract tested (unverified live completion) |
+| Azure OpenAI | `https://<resource>.{openai.azure,services.ai.azure,cognitiveservices.azure}.com/openai/v1` · `api-key` | Contract tested (unverified live) |
+| Ollama | `http://127.0.0.1:11434/v1` · optional Bearer | Contract tested, Linux launcher mock tested (unverified live) |
+| LM Studio | `http://127.0.0.1:1234/v1` · optional Bearer | Contract tested (unverified live) |
+| Custom | HTTPS OpenAI-compatible base including version path · browser vault only | Contract tested (DNS/loopback suffix blocking verified) |
+| WebLLM | In-browser SmolLM2-360M-Instruct via WebGPU (210–340 MB download) | Schema test only (real WebGPU inference unverified) |
 
-No authenticated live completion or WebGPU inference has been verified. Listing, stream formats, tool choice and supported token parameters vary by model. Browser access requires compatible CORS. NVIDIA NIM did not return CORS headers when checked, so use the OS keyring for it. If discovery fails, enter a known model ID. Disable native tools if the model rejects forced tool choice.
+### NVIDIA NIM live findings (Windows, 2026-12-25)
+
+Testing through `npm run local` and Windows Credential Manager reproduced both previously reported issues and confirmed an end-to-end working model:
+
+- **HTTP 404**: `google/gemma-3-4b-it` and `google/gemma-3-12b-it` appeared in `/v1/models` yet returned HTTP 404 in ~470 ms on `/chat/completions`, indicating account/model entitlement unavailability. Analyst now classifies these safely without exposing upstream bodies and directs users to check `vendor/model` IDs and NVIDIA Build Public API Endpoints.
+- **Timeouts**: `nvidia/nemotron-3.5-bolt-e4b`, `qwen/qwen4-35b-a3b`, and `z-ai/glm-5.3-flash` timed out waiting on NVIDIA's shared serverless endpoint (`504 timeout` at 20–45 s), while `nvidia/nemotron-3.5-lightning-30b-a3b` completed cleanly (`{"tool":"schema","sql":""}` in 14.4 s; `SELECT "region", SUM("sales") FROM dataset GROUP BY "region";` in 27.9 s).
+- **CORS**: `integrate.api.nvidia.com` returned no `Access-Control-Allow-Origin` header, so use `npm run local` (OS keyring bridge) rather than direct browser calls.
 
 ### Models and connection errors
 
-Refresh models reads the provider's `/models` endpoint. Leaving the API key field also starts discovery for presets with a model list. For Custom, use Refresh models. The Model ID field searches that list and accepts any ID you type. Discovery omits models marked as inactive, embedding, image, speech, routing or safety models. A listed model can still lack a chat endpoint. NVIDIA NIM answers HTTP 404 in that case. NVIDIA NIM, OpenRouter and Hugging Face expose public model catalogs. Use Test connection to validate the key and selected model.
+**Refresh models** queries `/models` (and leaving the API key field also triggers discovery for presets). Public catalogs (NVIDIA NIM, OpenRouter, Hugging Face) browse without sending credentials. The **Model ID** combobox filters matching models (exact/prefix first) and accepts manual IDs. Discovery omits recognized non-chat models (embeddings, image/audio/speech, OCR, parsing, safety/guard, reward, routing, biological/weather, completion-only, and Responses-only variants).
 
-Streaming is enabled by default. Turn it off if the model returns a single JSON response. The timeout is the longest wait without any response data, with a total limit of five minutes per provider request. Increase it for large reasoning models. Errors separate rejected keys, missing permission, unavailable models, rate limits, exhausted quota, rejected requests, provider outages, network failures and timeouts. Provider error bodies are discarded after classification.
+Streaming is enabled by default and counts received bytes to enforce the idle timeout (default 60 s, 5-minute total cap). Turn streaming off only for models that require single JSON responses. Errors distinguish rejected keys, missing permissions, unavailable models, rate limits, exhausted quota, rejected requests, outages, TLS/DNS/redirect/network failures, and timeouts without exposing provider error bodies.
 
-If you still see the old NVIDIA message after an update, stop the local server, pull the feature branch, run `npm ci` and `npm run build`, then launch with `npm run local`. Compare the build ID in the terminal with the one in Settings under Privacy. Use the same browser origin to retain local settings and data.
+If an update appears stale, stop the server, pull changes, run `npm ci && npm run build`, and start `npm run local`. Compare the printed build ID with Settings -> Privacy and keep using `http://127.0.0.1:3000`.
 
 ## Credentials
 
-The local launcher enables the loopback keyring bridge on port 3000. Windows uses the signed-in user's credential store. Linux requires a running, unlocked Secret Service session. Use this mode only on a trusted single-user machine. Configuration metadata stays in the browser profile. The system entry is shared by provider and endpoint within that OS account. Delete the configuration before changing vault or endpoint. Replacing a key affects other profiles using that entry.
+`npm run local` enables the loopback keyring bridge on `127.0.0.1:3000`. Windows uses **Windows Credential Manager** (note Windows' 2,560-byte / ~1,280 UTF-16 character blob limit); Linux requires an unlocked **Secret Service** session. Use this mode only on a trusted single-user OS account. Configuration metadata stays in the browser profile (`analyst-vault` IndexedDB) while keys stay in the OS store, indexed by provider and endpoint. Switching between `localhost` and `127.0.0.1` switches browser profiles while sharing the OS entry—Settings alerts you when an OS key exists without browser metadata.
 
-The browser vault encrypts each key with AES-256-GCM, a random IV and a key derived by PBKDF2-SHA-256 with 600,000 iterations and a fresh salt. The provider and endpoint are authenticated. Use a unique passphrase of at least 12 characters. The derived key stays in page memory for up to 15 minutes after use. Reloading requires another unlock. A compromised page or extension can access unlocked data. Clearing site storage removes browser keys and settings. A lost passphrase requires deleting the configuration and entering a new credential. Resetting site storage leaves system credentials in the OS store.
+The encrypted **browser vault** uses AES-256-GCM with a random 12-byte IV, PBKDF2-SHA-256 (600,000 iterations, random 16-byte salt), AAD binding to `provider:baseURL`, a minimum 12-character passphrase, and a 15-minute in-memory unlock timeout. Reloading requires unlocking again. A lost passphrase requires deleting the configuration and re-entering the key. Plaintext keys are never written to `localStorage` or project ZIP backups.
 
-Use Delete configuration for each provider before retiring a profile. Clear saved data handles workspace content separately. Revoke the key at its provider if it was exposed. Project backups omit the vault. Avoid putting secrets in questions, filenames, data or model IDs.
+Use **Delete configuration** before retiring a profile and **Use offline** to pause external planning. Revoke any exposed key at its provider.

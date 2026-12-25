@@ -24,14 +24,14 @@ computeWorkbookAnalysis shares one promise between dashboard and report. The key
 ## Runtime Data Flow
 
 1. **Upload & Worksheet Detection (`src/features/upload/`, `src/lib/parsing/`)**
-   - `.xlsx` files are read via `read-excel-file/browser` with whitespace intact (`{ trim: false }`).
-   - `.csv` files are decoded (`UTF-8`, `UTF-16LE/BE`, `Windows-1252`) and split via quote-aware record parsing (`splitDelimitedRecords`).
+   - `.xlsx` files are read via `read-excel-file/browser` with whitespace intact (`{ trim: false }`), with an iterative fallback reader bounded to OOXML limits.
+   - `.csv`/`.tsv`/`.txt` files are decoded (`UTF-8`, `UTF-16LE/BE`, `Windows-1252`) with BOM stripping and split via quote-aware record parsing (`splitDelimitedRecords`). Head-slice previews never apply footer or column clipping from truncated samples.
    - `workbook-structure.ts` segments 2D worksheets into distinct regions, detects offset or multi-row headers, strips summary/total footers and blank spacer rows cleanly, and distinguishes primary analytical tables from helper/reference/note areas.
    - Each uploaded file/workbook is saved inside an isolated project via `saveUploadBatch()` (`src/lib/storage/catalog.ts`), separating uploaded data from explicit sample projects (`sample-project.ts`).
 
 2. **DuckDB-Wasm Engine & Storage (`src/lib/database/`, `src/lib/storage/`)**
-   - `scripts/prepare-assets.mjs` stages self-hosted DuckDB WASM binaries and SHA-256-verified `json` and `parquet` extensions under `public/duckdb/`, served from same origin with `allow_community_extensions = false`.
-   - Dataset payloads are converted to local Parquet snapshots stored in OPFS (`cleanlytics-originals`) with IndexedDB (`cleanlytics-data` v4) fallback for metadata, upload drafts (`beginnerUploads`), and binary blobs.
+   - `scripts/prepare-assets.mjs` stages self-hosted DuckDB WASM binaries and SHA-256-verified `json` and `parquet` extensions under `public/duckdb/`, served from same origin with `allow_community_extensions = false`, `autoinstall_known_extensions = false`, and `lock_configuration = true`.
+   - Metadata (`datasets`, `projects`, `preferences`, `garbage`) and upload drafts (`beginnerUploads`) live in IndexedDB (`cleanlytics-data` v4). Binary blobs (`originals`) use OPFS (`cleanlytics-originals`) with IndexedDB fallback.
 
 3. **Data Quality & Transformations (`src/features/cleaning/`, `src/lib/cleaning/`)**
    - `profiling.ts`, `data-analysis.ts`, and `workbook-analytics.ts` detect lossless whitespace/formatting issues (preselected) separately from user-confirmed changes (duplicates, missing values, category merges, outlier handling, cross-sheet relationships).
@@ -43,4 +43,14 @@ computeWorkbookAnalysis shares one promise between dashboard and report. The key
 5. **Analytics, Charts & Exports (`src/features/dashboard/`, `src/lib/analytics/`, `src/lib/charts/`, `src/lib/exports/`)**
    - `activeProjectTables()` scopes analytics strictly to the active workbook (`workbookName::fingerprint`) or active root CSV table.
    - `workbook-analytics.ts` computes KPIs, period-aware business metrics, multi-chart datasets, and insights rendered via Apache ECharts (`src/components/ui/chart.tsx`).
-   - Exports generate formula-safe CSV, multi-sheet XLSX (`fflate`), PNG charts, and multi-section PDF reports (`jspdf`) purely client-side.
+   - Exports generate formula-safe CSV/TSV (headers and string-bearing types neutralized), multi-sheet XLSX (`fflate`, OPC `.rels`, case-insensitive sheet dedupe), PNG charts, and multi-section PDF reports (`jspdf`) purely client-side.
+
+## Manual Excel Workflow
+
+**Upload -> Preview -> Clean -> Dashboard -> Report** (`/sources`, `/upload`, `/preview`, `/clean`, `/cleaned`, `/dashboard`, `/report`)
+
+1. Choose an `.xlsx` workbook (use Attach in chat for CSV, TSV, delimited text, JSON, JSON Lines, or Parquet) and review uncertain table selections.
+2. **Clean workbook** checks related sheets together and presents recommended changes, row counts, financial impact when available, and proposed sheet joins. **Approve & Clean** creates derived working versions; missing descriptions and outliers remain intact by default.
+3. **Generate Dashboard** analyzes the active workbook regardless of the last worksheet viewed. Saved filters carry into **Report**.
+4. **Prepare PDF Report** previews paginated output in-browser and saves the same PDF. Download the original workbook to preserve formulas and formatting; regenerated Excel exports contain values.
+5. Optional browser-local WebLLM uses SmolLM2-360M-Instruct ([Apache-2.0 model card](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct)). WebLLM lists roughly 376 MB GPU memory (q4f16) or 580 MB (q4f32), with 210–340 MB estimated downloads. No model is required.

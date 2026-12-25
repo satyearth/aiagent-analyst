@@ -24,21 +24,24 @@ After a production build, run `node tests/run.mjs --layout` to check the workspa
 
 | Command | Scope | Runner |
 |---|---|---|
-| `npm run test:connection` | Local API bridge with a mocked NVIDIA NIM and the real OS credential store: missing key, save, server restart, error types, deletion and log check. Uses a temporary credential name. Needs a build and free port 3000. | `tests/integration/connection.mjs` |
-| `npm run test:unit` | Pure logic tests (parsing, worksheet detection, cleaning, inference, forecasts, provider retry/stream contracts) | `node --test` (`tests/unit/*.test.mjs`) |
+| `npm run test:connection` | Local API bridge with a mocked NVIDIA NIM and the real OS credential store: missing key, save, server restart, error types, deletion, and log check. Uses a temporary credential name. Requires a build and free port `3000`. Not included in `test:all`. | `tests/integration/connection.mjs` |
+| `npm run test:unit` | Pure logic tests: parsing, worksheet detection, semantic/table classification, findings, inference, forecasts, provider contracts/retries/SSE, `compileSelect` SQL security, `resultCsv` formula neutralization, XLSX OPC structure, and backup manifest guards | `node --test` (`tests/unit/*.test.mjs`) |
 | `npm run test:isolation` | Browser E2E: workbook isolation, multi-file sequential uploads, corrupt error handling, reloads, and My Files switching | `tests/e2e/dataset-isolation.mjs` |
 | `npm run test:workbook` | Browser E2E: `tests/fixtures/AnalysisLab_Real_World_Test.xlsx` vs. `AnalysisLab_Test_Answer_Key.txt`, live filter recalculation, inline edits, exports, Light/Dark screenshots | `tests/e2e/real-workbook.mjs` |
-| `node tests/run.mjs --messy` | 500-row Excel cleaning, relationships, exports, overrides and undo | `tests/e2e/real-workbook.mjs` |
+| `node tests/run.mjs --messy` | 500-row Excel cleaning, relationships, exports, overrides, and undo | `tests/e2e/real-workbook.mjs` |
 | `npm run test:e2e` | Runs E2E suites (`unchanged-retail`, `seven`, `isolation`, `workbook`, `messy-500`) sequentially against production build | `tests/run.mjs --e2e` |
-| `npm run test:bench` | 10K and 100K rows by default. Set BENCH_MILLION=1 for the separate 1M run. Measures upload, cleaning preview, spreadsheet preview, and dashboard timings | `tests/benchmarks/excel-benchmark.mjs` |
+| `npm run test:bench` | 10K and 100K rows by default (`BENCH_MILLION=1` for 1M). Measures upload, cleaning preview, grid render, and dashboard timings. Not included in `test:all`. | `tests/benchmarks/excel-benchmark.mjs` |
 | `node tests/run.mjs --edges` | Browser E2E: study edge cases vs scipy references — missing values, constant columns, invalid inputs, insufficient observations | `tests/e2e/study-edges.mjs` |
-| `npm run test:all` | Runs unit, integration (DuckDB cleaning, ZIP backup/security, intelligent workbook), and E2E suites | `tests/run.mjs --all` |
+| `npm run test:all` | Runs `test:unit` plus all 15 browser suites (`provider`, `edges`, `chat-isolation`, `transform`, `analyst`, `refinement`, `layout`, `unchanged-retail`, `seven`, `isolation`, `workbook`, `messy-500`, `sales`, `security-and-backup`, `intelligent-workbook`) | `tests/run.mjs --all` |
 
+## Responsive coverage
+
+`tests/e2e/workspace-layout.mjs` and `tests/e2e/chat-isolation.mjs` verify all 7 target widths: `320`, `390`, `768`, `1024`, `1280`, `1440`, and `1920` CSS pixels (with `320×568` covered in `workspace-layout.mjs`).
 
 ## Targeted checks
 
-Run `node tests/run.mjs --refinement` for empty, ambiguous and large files, selective fixes and filtered reports. Run `node tests/run.mjs --integration` for calculations, security, backup and multi-sheet checks. For route timings run `node tests/benchmarks/routes.mjs 3131` against a production instance listening on that port.
+Run `node tests/run.mjs --refinement` for empty, ambiguous, and large files, selective fixes, and filtered reports. Run `node tests/run.mjs --integration` for calculations, security, backup, and multi-sheet checks. For route timings run `node tests/benchmarks/routes.mjs 3131` against a production instance listening on that port.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs install, TypeScript, ESLint, production build, unit tests and browser regression on Linux, and install, build, unit tests, a Windows Credential Manager credential round trip and a browser layout check on Windows.
+`.github/workflows/ci.yml` runs install, TypeScript, ESLint, production build, unit tests, `test:connection`, and browser checks (`--provider --layout --isolation`) on Linux, and install, `scripts/local.mjs` syntax check, TypeScript, ESLint, build, unit tests, `scripts/keyring-smoke.mjs`, `test:connection`, and browser checks (`--provider --layout`) on Windows.

@@ -50,7 +50,7 @@ export async function verifyChatIsolation(page, base) {
   await page.getByRole("navigation").getByText("total amount").nth(1).click();
   await page.getByRole("cell", { name: "17", exact: true }).waitFor();
   assert.equal(await page.getByRole("cell", { name: "42", exact: true }).count(), 0);
-  for (const width of [320, 390, 768, 1024, 1440, 1920]) {
+  for (const width of [320, 390, 768, 1024, 1280, 1440, 1920]) {
     await page.setViewportSize({ width, height: 800 });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
     assert.equal(overflow, false, "Root overflow at width " + width);

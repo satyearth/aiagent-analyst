@@ -1,41 +1,85 @@
-# Analyst — Your Personal AI Data Analyst
+# Analyst
 
-Open a conversation, attach files or choose saved data. Try `Show schema`, `Check quality`, `total sales by region` or `SELECT count(*) FROM dataset`. Use Data tools to choose statistical methods or preview transformations before creating a child version. Ask for `dashboard` or `report` to save a pinned snapshot. Refresh creates another snapshot. The manual Excel workflow is available from the workspace.
+Your Personal AI Data Analyst. Analyst is a local-first conversational workspace for analyzing spreadsheets and structured datasets, cleaning messy tables, running validated SQL queries, exploring statistics, building interactive visualizations, and exporting reports directly in the browser.
 
-## Run locally on Windows or Linux
+Source repository: [github.com/satyearth/aiagent-analyst](https://github.com/satyearth/aiagent-analyst)
 
-Install Node.js 24 with npm. Open PowerShell or a Linux terminal in the repository root and run
+## Features
+
+- **Conversational data analysis**: Ask natural-language questions offline or through an optional AI planner, inspect evidence and generated SQL, pin snapshots, and keep independent history and datasets per chat.
+- **Local ingestion and versioning**: Import XLSX, CSV, TSV, delimited text, JSON arrays, JSON Lines, and Parquet with multi-table selection, formula-cache awareness, lossless original retention, and derived child versions with undo/recovery.
+- **Cleaning and transformations**: Standardize text, dates, and types; deduplicate; handle missing values and outliers; filter, sort, group, pivot, join, rank, normalize, compute cumulative sums and percentage changes with before/after review.
+- **SQL, statistics, and business analytics**: Execute read-only SELECT queries in DuckDB-Wasm (capped at 500 output rows in chat), run 26 statistical and business studies (descriptive stats, inference, regression, A/B testing, Pareto, churn, seasonality, rolling forecasts), and use the guided Excel workflow (`Upload -> Preview -> Clean -> Dashboard -> Report`).
+- **Visualizations and exports**: Render interactive Apache ECharts visuals (including offline coordinate maps using bundled Natural Earth land polygons), filter dashboards and reports consistently, and export formula-safe CSV/TSV, XLSX, JSON, Parquet, PNG, PDF, and project ZIP backups.
+
+## Screenshots
+
+![Analyst chat workspace](docs/screenshots/workspace.png)
+
+![Query result and table in Analyst](docs/screenshots/analysis.png)
+
+![AI provider and storage settings](docs/screenshots/settings.png)
+
+## Installation
+
+Prerequisites: Node.js 24 with npm, and a current Chromium-based browser (Chrome or Edge). On Windows PowerShell, use `npm.cmd` if execution policy blocks `npm.ps1`.
 
 ```sh
+git clone https://github.com/satyearth/aiagent-analyst.git
+cd aiagent-analyst
+git checkout feature/analyst-ai-agent
 npm ci
 npm run build
+```
+
+## Usage
+
+Start the local server with OS credential-store support:
+
+```sh
 npm run local
 ```
 
-On Windows, use `npm.cmd` if PowerShell blocks npm.ps1. The launcher binds to 127.0.0.1 on port 3000. Open [localhost:3000](http://localhost:3000) in a current Chrome or Edge profile. Keep the same browser profile, scheme, host and port when upgrading. Switching between localhost and 127.0.0.1 switches storage. Stop with Ctrl+C. Run `npm run local` again to reopen. Setup requires the package registry and build assets. Once built, offline analyses need only the local server and browser. No Devin service is required.
+Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Keep the same browser profile, scheme, host (`127.0.0.1`), and port (`3000`) across upgrades—switching between `localhost` and `127.0.0.1` switches browser storage. Stop the server with `Ctrl+C`.
 
-When updating, stop the running process before pulling and rebuilding. The launcher rejects stale builds and prints the build ID, which also appears under Privacy in Settings. Use `npm start` for the ordinary loopback production server without keyring access or `npm run dev` during development.
+- **Without OS keyring access**: run `npm start` (production loopback server on `127.0.0.1:3000`).
+- **Development**: run `npm run dev` (binds `127.0.0.1:3000`).
+- **Updating**: stop the running server before pulling changes, run `npm ci && npm run build`, then start `npm run local`. The launcher verifies the build matches the checked-out source and prints the build ID shown under Settings -> Privacy.
+- **Excel workflow**: open **Open Excel workspace** from the home screen (or `/sources`) to follow `Upload -> Preview -> Clean -> Dashboard -> Report`. Download the original workbook to preserve formatting and formulas; regenerated Excel exports contain values.
+- **Chat prompts**: attach a file and try `Show schema`, `Check quality`, `Summarize`, `total revenue by region`, `dashboard`, `report`, or a read-only `SELECT ... FROM dataset` query.
 
-## Files, privacy and recovery
-
-- Attach XLSX, CSV, TSV, delimited text, JSON arrays, JSON Lines or Parquet. Review multi-table selections. Quote precision-sensitive JSON identifiers and decimals. Nested objects become JSON text. Each JSON file is limited to 32 MiB, 1,000 fields and two million cells. Upload batches are capped at 512 MiB. Available memory can impose lower limits.
-- Deterministic analysis works offline without an account. Workbooks, SQL execution and calculations stay in the browser. Optional planning sends the question and a bounded field list after confirmation. Review the payload for sensitive content, including text you typed. Model discovery and connection testing contact the selected provider. Requests can incur provider charges.
-- Settings exports a project ZIP. Select the conversation checkbox to include chats and pinned snapshots whose sources all belong to current versions in that folder. Mixed-project and stale conversations are excluded. Keep archives private. They contain readable data. Provider credentials and session drafts are separate.
-- Back up each project and keep original files before moving profiles or rolling back. Restore creates a separate project with fresh identifiers. Analyst reads AnalysisLab and Cleanlytics v1 backups. Older releases may reject Analyst archives. To roll back, use the previous build with a pre-upgrade backup in a separate browser profile.
-- Download original workbooks to preserve formulas and formatting. Regenerated workbooks contain values. Excel formulas use cached results. Dashboard filters carry into Report.
-
-## Optional AI
-
-Choose a provider in Settings. Refresh models or enter a model ID, test the connection, then save. Use Offline to stop planning through a provider. See the [provider and credential guide](docs/PROVIDERS.md) for OS requirements, limits and reset instructions.
-
-## Verify
-
-After building, set BROWSER_EXECUTABLE to a local Chromium binary if Edge is unavailable.
+### Verification commands
 
 ```sh
-npm run lint
 npx tsc --noEmit
+npm run lint
+npm run build
+npm run test:unit
+npm run test:connection
 npm run test:all
 ```
 
-[Workbook guide](docs/EXCEL-FIRST.md) · [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md) · [Progress](docs/PROGRESS.md)
+`npm run test:connection` requires a completed production build, a free port `3000`, and an unlocked OS credential store. Set `BROWSER_EXECUTABLE` if Edge is unavailable.
+
+## AI Providers
+
+Analyst works completely offline by default. Optional AI planning supports 17 presets in Settings:
+
+- **Cloud APIs**: OpenAI, Anthropic, Google Gemini, NVIDIA NIM, DeepSeek, xAI, Groq, Mistral, OpenRouter, Together AI, Cerebras, Hugging Face, and Azure OpenAI.
+- **Local and custom**: Ollama, LM Studio, WebLLM (in-browser SmolLM2-360M-Instruct via WebGPU), and Custom HTTPS OpenAI-compatible endpoints.
+
+Configure a provider in **Settings**: choose a provider, enter your API key (when required), click **Refresh models** or type a model ID, click **Test connection**, then click **Save and use**. Click **Use offline** at any time to disable external planning. See [docs/PROVIDERS.md](docs/PROVIDERS.md) for per-provider verification status, CORS notes, OS keyring limits, and recovery steps.
+
+## Technology Stack
+
+Next.js 16 (App Router), React 19, TypeScript (`strict`), Tailwind CSS v4, DuckDB-Wasm, Apache ECharts, `read-excel-file`, `fflate`, `idb`, `jspdf`, `jstat`, `simple-statistics`, `zod`, `@napi-rs/keyring`, and `@mlc-ai/web-llm`.
+
+## Privacy and Security
+
+- **Local execution**: File parsing, DuckDB-Wasm SQL, cleaning, statistics, charting, and exports run inside your browser. Once built, offline analysis requires only the local server and browser.
+- **Explicit consent**: External AI planning sends only your question and bounded, redacted column metadata after you approve the in-app consent dialog. Raw files, filenames, and rows are never uploaded automatically. AI output selects or proposes operations; calculations run locally in DuckDB-Wasm.
+- **Credential storage**: Under `npm run local`, API keys are stored in Windows Credential Manager or Linux Secret Service (never in `localStorage` or project backups). Encrypted browser-vault fallback uses AES-256-GCM with PBKDF2-SHA-256 (600,000 iterations, minimum 12-character passphrase, 15-minute in-memory unlock).
+- **Backups and compatibility**: Settings exports a project ZIP (optionally including conversations whose sources belong to current versions in that folder). Keep ZIP backups private—they contain readable data and omit API credentials. Restore creates a separate project with fresh IDs and reads legacy Analyst, AnalysisLab, and Cleanlytics v1 archives.
+- **Known limits**: Each JSON file is capped at 32 MiB, 1,000 fields, and 2 million cells; upload batches and backup archives are capped at 512 MiB; browser-vault passphrases cannot be recovered if lost; Excel formulas use cached values rather than re-evaluating expressions.
+
+[Architecture](docs/ARCHITECTURE.md) · [Providers](docs/PROVIDERS.md) · [Testing](docs/TESTING.md) · [Progress](docs/PROGRESS.md)
