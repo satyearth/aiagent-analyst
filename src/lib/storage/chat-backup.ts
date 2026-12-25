@@ -4,65 +4,86 @@ import type { Dataset } from "./catalog";
 import { methods, type Method } from "../analytics/research";
 
 const reference = z.object({
-  id: z.string(),
-  name: z.string(),
-  projectId: z.string(),
-  storageKey: z.string(),
+  id: z.string().min(1).max(256),
+  name: z.string().max(512),
+  projectId: z.string().min(1).max(256),
+  storageKey: z.string().min(1).max(256),
 });
 const result = z
   .object({
-    columns: z.array(z.string()).max(16384),
-    rows: z.array(z.array(z.string().nullable())).max(5000),
+    columns: z.array(z.string().max(512)).max(500),
+    rows: z.array(z.array(z.string().max(65536).nullable())).max(5000),
   })
-  .refine((value) => value.rows.every((row) => row.length === value.columns.length));
+  .refine(
+    (value) =>
+      value.rows.every((row) => row.length === value.columns.length) &&
+      value.columns.length * value.rows.length <= 200000,
+  );
 
-export const chatArchive = z.array(
-  z.object({
-    title: z.string(),
-    active: z.string().optional(),
-    attachments: z.array(reference).min(1),
-    turns: z.array(
+export const chatArchiveItem = z.object({
+  title: z.string().max(200),
+  active: z.string().max(256).optional(),
+  attachments: z.array(reference).min(1).max(200),
+  turns: z
+    .array(
       z.object({
-        question: z.string(),
+        question: z.string().max(8192),
         source: reference,
         pinned: z.boolean().optional(),
         answer: z.object({
-          text: z.string(),
-          scope: z.string().optional(),
-          versions: z.array(reference).optional(),
+          text: z.string().max(65536),
+          scope: z.string().max(4096).optional(),
+          versions: z.array(reference).max(200).optional(),
           route: z.enum(["report", "dashboard", "preview", "clean"]).optional(),
-          sql: z.string().optional(),
-          chart: z.string().optional(),
+          sql: z.string().max(8192).optional(),
+          chart: z.string().max(64).optional(),
           result: result.optional(),
           figures: z
-            .array(z.object({ title: z.string(), kind: z.string(), result, note: z.string() }))
+            .array(
+              z.object({
+                title: z.string().max(500),
+                kind: z.string().max(64),
+                result,
+                note: z.string().max(4096),
+              }),
+            )
             .max(6)
             .optional(),
         }),
         evidence: z
-          .object({ at: z.number(), engine: z.string(), sourceRows: z.number().int().nonnegative() })
+          .object({
+            at: z.number().finite(),
+            engine: z.string().max(256),
+            sourceRows: z.number().int().nonnegative(),
+          })
           .optional(),
         study: z
           .object({
             method: z.enum(Object.keys(methods) as Method[]),
-            fields: z.array(z.string()),
-            reference: z.number().optional(),
-            sigma: z.number().optional(),
+            fields: z.array(z.string().max(512)).max(16),
+            reference: z.number().finite().optional(),
+            sigma: z.number().finite().optional(),
           })
           .optional(),
       }),
-    ),
-  }),
-);
+    )
+    .max(500),
+});
 
-type Archived = z.infer<typeof chatArchive>[number];
+export const chatArchive = z.array(chatArchiveItem);
+
+type Archived = z.infer<typeof chatArchiveItem>;
 
 export function belongsToProject(
   chat: Pick<Chat, "attachments" | "turns" | "active"> | Archived,
   projectId: string,
   datasets: Dataset[],
 ) {
-  const sources = new Map(datasets.map((data) => [data.id, data.storageKey ?? data.id]));
+  const sources = new Map(
+    datasets
+      .filter((data) => (data.projectId ?? "local-workspace") === projectId)
+      .map((data) => [data.id, data.storageKey ?? data.id]),
+  );
   const valid = (ref: Attachment) =>
     ref.projectId === projectId && sources.has(ref.id) && sources.get(ref.id) === ref.storageKey;
   const attached = new Set(chat.attachments.map((ref) => ref.id));
@@ -103,7 +124,9 @@ export function restoreChats(
       evidence: turn.evidence && {
         ...turn.evidence,
         id: crypto.randomUUID(),
-        engine: "Imported · " + turn.evidence.engine,
+        engine: turn.evidence.engine.startsWith("Imported · ")
+          ? turn.evidence.engine
+          : "Imported · " + turn.evidence.engine,
       },
     })),
   }));

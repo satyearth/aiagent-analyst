@@ -28,12 +28,17 @@ export function readTheme(): "light" | "dark" {
 }
 
 function subscribeTheme(callback: () => void) {
-  window.addEventListener("storage", callback);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== themeKey && event.key !== null) return;
+    if (event.newValue === null) temporaryTheme = "light";
+    callback();
+  };
+  window.addEventListener("storage", onStorage);
   window.addEventListener(themeKey, callback);
   const mq = typeof window !== "undefined" ? window.matchMedia?.("(prefers-color-scheme: dark)") : undefined;
   mq?.addEventListener?.("change", callback);
   return () => {
-    window.removeEventListener("storage", callback);
+    window.removeEventListener("storage", onStorage);
     window.removeEventListener(themeKey, callback);
     mq?.removeEventListener?.("change", callback);
   };
@@ -52,7 +57,7 @@ export function saveTheme(theme: ThemeChoice) {
 export function useWorkspaceTheme() {
   const dark = useSyncExternalStore(subscribeTheme, readTheme, () => "light") === "dark";
   useEffect(() => {
-    if (dark || readTheme() === "light") delete document.documentElement.dataset.initialDark;
+    if (dark === (readTheme() === "dark")) delete document.documentElement.dataset.initialDark;
   }, [dark]);
   return dark;
 }

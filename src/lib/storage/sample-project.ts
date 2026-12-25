@@ -2,7 +2,7 @@ import { strToU8, zipSync } from "fflate";
 import { splitDelimitedRecords } from "@/lib/parsing/import-parsers";
 import { inspectUploads } from "@/lib/parsing/file-import";
 import { discard } from "@/lib/database/engine";
-import { loadCatalog, saveUploadBatch, selectDataset, type Dataset } from "@/lib/storage/catalog";
+import { changeProject, listAllCatalogWorkbooks, loadCatalog, saveUploadBatch, type Dataset } from "@/lib/storage/catalog";
 
 function xmlEscape(v: string) {
   return v
@@ -71,12 +71,16 @@ function parseCsvForSheet(text: string): (string | number | null)[][] {
 }
 
 export async function launchGuidedSampleProject(): Promise<Dataset> {
-  const catalog = await loadCatalog();
-  const existingDemo = catalog.projects.find(p => p.name === "Retail Sales Demo");
+  const { projects, allDatasets } = await listAllCatalogWorkbooks();
+  const existingDemo = projects.find(
+    (p) =>
+      p.retailDemo === true ||
+      allDatasets.some((d) => (d.projectId ?? "local-workspace") === p.id && d.retailDemo === true) ||
+      p.name === "Retail Sales Demo",
+  );
   if (existingDemo) {
-    const { changeProject, loadCatalog: reload } = await import("@/lib/storage/catalog");
     await changeProject("open", existingDemo.id);
-    const reopened = await reload();
+    const reopened = await loadCatalog();
     if (reopened.active) return reopened.active;
   }
 
@@ -84,34 +88,60 @@ export async function launchGuidedSampleProject(): Promise<Dataset> {
     fetch("/samples/retail-sales.csv"),
     fetch("/samples/retail-messy-demo.csv"),
   ]);
-  if (!salesRes.ok) throw new Error("Example workbook unavailable.");
+  if (!salesRes.ok || !messyRes.ok) throw new Error("Example workbook unavailable.");
 
   const salesRows = parseCsvForSheet(await salesRes.text());
-  const messyRows = messyRes.ok ? parseCsvForSheet(await messyRes.text()) : undefined;
+  const messyRows = parseCsvForSheet(await messyRes.text());
+
+  const header = salesRows[0] ?? [];
+  const colIndex = (predicate: (h: string) => boolean) =>
+    header.findIndex((h) => predicate(String(h).trim().toLowerCase()));
+  const productCol = colIndex((h) => h === "product");
+  const priceCol = colIndex((h) => h.includes("price"));
+  const unitsCol = colIndex((h) => h === "units");
+  const revenueCol = colIndex((h) => h === "revenue");
 
   const productSet = new Set<string>();
-  const productCol = salesRows[0]?.findIndex(h => String(h).toLowerCase() === "product") ?? -1;
-  const priceCol = salesRows[0]?.findIndex(h => String(h).toLowerCase().includes("price")) ?? -1;
-  const productsTable: (string | number | null)[][] = [["Product", "Category", "Unit Price"]];
+  const productEntries: { name: string; price: number | null }[] = [];
   if (productCol >= 0) {
     for (const r of salesRows.slice(1)) {
       const name = String(r[productCol] ?? "").trim();
       if (!name || productSet.has(name)) continue;
       productSet.add(name);
-      const price = priceCol >= 0 && typeof r[priceCol] === "number" ? r[priceCol] : 25;
-      productsTable.push([name, "Office Supplies", price]);
+      let price: number | null = null;
+      if (priceCol >= 0 && typeof r[priceCol] === "number" && Number.isFinite(r[priceCol])) {
+        price = r[priceCol];
+      } else if (unitsCol >= 0 && revenueCol >= 0) {
+        const units = r[unitsCol];
+        const revenue = r[revenueCol];
+        if (typeof units === "number" && typeof revenue === "number" && Number.isFinite(units) && Number.isFinite(revenue) && units > 0) {
+          price = Math.round((revenue / units) * 100) / 100;
+        }
+      }
+      productEntries.push({ name, price });
     }
   }
 
+  const hasUnitPrice = productEntries.some((entry) => entry.price !== null);
+  const productsTable: (string | number | null)[][] = hasUnitPrice
+    ? [["Product", "Unit Price"], ...productEntries.map((entry) => [entry.name, entry.price])]
+    : [["Product"], ...productEntries.map((entry) => [entry.name])];
+
   const exampleXlsx = buildExampleXlsx([
-    { name: "Sales", rows: messyRows ?? salesRows },
+    { name: "Sales", rows: messyRows },
     ...(productsTable.length > 1 ? [{ name: "Products", rows: productsTable }] : []),
     { name: "Clean Reference", rows: salesRows },
   ]);
 
   const inspectedTables = await inspectUploads([exampleXlsx], { excelOnly: true });
-  const valid = inspectedTables.filter(t => Boolean(t.data) && t.defaultSelected);
-  if (!valid.length) throw new Error("Could not prepare the example workbook.");
+  const valid = inspectedTables.filter((t) => Boolean(t.data) && t.defaultSelected);
+  const unused = inspectedTables.filter((t) => Boolean(t.data) && !t.defaultSelected);
+  if (!valid.length) {
+    for (const item of inspectedTables) {
+      if (item.data) await discard(item.data.id).catch(() => {});
+    }
+    throw new Error("Could not prepare the example workbook.");
+  }
 
   try {
     const saved = await saveUploadBatch(
@@ -126,9 +156,10 @@ export async function launchGuidedSampleProject(): Promise<Dataset> {
         file: exampleXlsx,
       })),
     );
-    const active = saved.datasets.find(d => d.id === saved.project.active) ?? saved.datasets[0];
-    await selectDataset(saved.project.id, active.id);
-    return active;
+    for (const item of unused) {
+      if (item.data) await discard(item.data.id).catch(() => {});
+    }
+    return saved.datasets.find((d) => d.id === saved.project.active) ?? saved.datasets[0];
   } catch (err) {
     for (const item of inspectedTables) {
       if (item.data) await discard(item.data.id).catch(() => {});
