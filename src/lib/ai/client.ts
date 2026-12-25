@@ -37,7 +37,12 @@ export async function profiles(): Promise<Profile[]> {
   const db = await vault();
   try {
     const records = await db.getAll("providers");
-    return records.map((record) => ({ ...settingsSchema.parse(record.settings), hasKey: !!record.hasKey }));
+    const valid: Profile[] = [];
+    for (const record of records) {
+      const parsed = settingsSchema.safeParse(record?.settings);
+      if (parsed.success) valid.push({ ...parsed.data, hasKey: !!record.hasKey });
+    }
+    return valid;
   } finally {
     db.close();
   }
@@ -88,22 +93,33 @@ function unlockPassword(provider: string, signal: AbortSignal) {
   return new Promise<string>((resolve, reject) => {
     const dialog = document.createElement("dialog");
     const form = document.createElement("form");
+    const heading = document.createElement("h2");
+    const label = document.createElement("label");
     const input = document.createElement("input");
+    const hint = document.createElement("p");
+    const actions = document.createElement("div");
     const submit = document.createElement("button");
     const cancel = document.createElement("button");
-    const label = document.createElement("label");
+    heading.textContent = "Unlock browser vault";
     label.textContent = "Unlock " + provider + " browser vault";
     input.type = "password";
     input.autocomplete = "current-password";
     input.required = true;
     label.append(input);
+    hint.textContent = "Minimum 12 characters";
+    hint.className = "ws-card-sub";
+    submit.type = "submit";
+    submit.className = "ws-primary";
     submit.textContent = "Unlock";
     cancel.type = "button";
+    cancel.className = "ws-tool";
     cancel.textContent = "Cancel";
     cancel.onclick = () => dialog.close();
+    actions.className = "ws-bar-group";
+    actions.append(submit, cancel);
     form.method = "dialog";
     form.onsubmit = () => resolve(input.value);
-    form.append(label, submit, cancel);
+    form.append(heading, label, hint, actions);
     dialog.className = "vault-unlock";
     dialog.append(form);
     document.body.append(dialog);
@@ -171,8 +187,33 @@ async function request(
     : await upstream(config, key, signal, prompt);
   if (response.status === 200) return response;
   if (!system) throw await failure(response, action === "models");
-  const code = (response.headers.get("X-Analyst-Failure") ?? "local") as Failure;
-  throw new ProviderError(code, Number(response.headers.get("X-Analyst-Status")) || undefined);
+  const failureHeader = response.headers.get("X-Analyst-Failure") as Failure | null;
+  const statusHeader = Number(response.headers.get("X-Analyst-Status")) || undefined;
+  let detail: string | undefined;
+  if (response.headers.get("content-type")?.includes("application/json")) {
+    const payload = await response.json().catch(() => null);
+    if (payload && typeof payload.error === "string" && payload.error.length <= 300) {
+      detail = payload.error;
+    }
+  }
+  if (failureHeader) throw new ProviderError(failureHeader, statusHeader, detail);
+  if (response.status === 413)
+    throw new ProviderError("request", 413, detail ?? "Request is too large for the local bridge.");
+  if (response.status === 404)
+    throw new ProviderError(
+      "local",
+      404,
+      detail ?? "Local API bridge route not found. Rebuild and restart with npm run local.",
+    );
+  if (response.status === 400)
+    throw new ProviderError("request", 400, detail ?? "Invalid request sent to the local bridge.");
+  if (response.status >= 500)
+    throw new ProviderError(
+      "unavailable",
+      response.status,
+      detail ?? "Local bridge returned a server error (HTTP " + response.status + ").",
+    );
+  throw new ProviderError("local", response.status, detail);
 }
 
 export async function storedKey(config: Settings, signal: AbortSignal): Promise<boolean> {
@@ -236,7 +277,13 @@ export async function configure(config: Settings, key: string, password: string,
     else {
       const hasKey = !!key || (settings.vault === "system"
         ? await storedKey(settings, AbortSignal.timeout(15000)).catch((error) => {
-            if (!needsKey(settings.provider, false)) return false;
+            if (
+              !needsKey(settings.provider, false) &&
+              (error instanceof TypeError ||
+                (error instanceof ProviderError && (error.code === "local" || error.status === 404)))
+            ) {
+              return false;
+            }
             throw error instanceof ProviderError ? new Error(explain(settings, error)) : error;
           })
         : !!secret);
@@ -294,21 +341,43 @@ export async function plan(
   key?: string,
 ) {
   if (config.provider === "WebLLM") {
-    const signal = AbortSignal.any([cancel, AbortSignal.timeout(config.timeout * 1000)]);
     const local = await import("@/lib/intelligence/local-ai");
-    signal.throwIfAborted();
-    signal.addEventListener("abort", local.cancelEnhancedLocalIntelligence, { once: true });
+    cancel.throwIfAborted();
+    let initSignal: AbortSignal | undefined;
+    let inferSignal: AbortSignal | undefined;
     try {
-      await local.enableEnhancedLocalIntelligence();
-      signal.throwIfAborted();
-      const reply = await local.localPlan(prompt);
-      signal.throwIfAborted();
-      return planSchema.parse(JSON.parse(reply));
-    } catch {
+      if (local.getLocalAiSnapshot().status !== "ready") {
+        // Initial model downloads (210-340 MB) need a separate budget from per-query inference.
+        initSignal = AbortSignal.any([cancel, AbortSignal.timeout(Math.max(config.timeout, 600) * 1000)]);
+        const onInitAbort = () => local.cancelEnhancedLocalIntelligence();
+        initSignal.addEventListener("abort", onInitAbort, { once: true });
+        try {
+          await local.enableEnhancedLocalIntelligence();
+        } finally {
+          initSignal.removeEventListener("abort", onInitAbort);
+        }
+        cancel.throwIfAborted();
+        if (initSignal.aborted) throw new Error("WebLLM model download timed out.");
+        const afterInit = local.getLocalAiSnapshot();
+        if (afterInit.status !== "ready") {
+          throw new Error(afterInit.reason || "Local model failed to initialize.");
+        }
+      }
+      inferSignal = AbortSignal.any([cancel, AbortSignal.timeout(config.timeout * 1000)]);
+      const reply = await local.localPlan(prompt, inferSignal);
       cancel.throwIfAborted();
-      throw new Error(signal.aborted ? "WebLLM timed out." : "WebLLM could not produce a plan. Check WebGPU or use Offline.");
-    } finally {
-      signal.removeEventListener("abort", local.cancelEnhancedLocalIntelligence);
+      if (inferSignal.aborted) throw new Error(`WebLLM timed out after ${config.timeout} seconds.`);
+      return planSchema.parse(JSON.parse(reply));
+    } catch (error) {
+      cancel.throwIfAborted();
+      if (inferSignal?.aborted) {
+        throw new Error(`WebLLM timed out after ${config.timeout} seconds.`);
+      }
+      if (initSignal?.aborted) {
+        throw new Error("WebLLM model download timed out.");
+      }
+      const reason = error instanceof Error && error.message ? error.message : "Check WebGPU or use Offline.";
+      throw new Error(reason.startsWith("WebLLM") ? reason : "WebLLM · " + reason);
     }
   }
   return exchange(config, "plan", cancel, key, prompt, (response, touch) =>

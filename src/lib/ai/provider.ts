@@ -60,10 +60,12 @@ export type Failure =
 export class ProviderError extends Error {
   code: Failure;
   status?: number;
-  constructor(code: Failure, status?: number) {
-    super(code);
+  detail?: string;
+  constructor(code: Failure, status?: number, detail?: string) {
+    super(detail || code);
     this.code = code;
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -88,21 +90,36 @@ export function classify(status: number, body: string, listing = false): Failure
 
 export async function failure(response: Response, listing = false) {
   let body = "";
+  let timedOut = false;
   const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader();
+  const timer = setTimeout(() => {
+    timedOut = true;
+    void reader?.cancel().catch(() => {});
+  }, 5000);
   try {
-    while (reader && body.length < 16384) {
+    while (reader && body.length < 16384 && !timedOut) {
       const chunk = await reader.read();
       if (chunk.done) break;
       body += chunk.value;
     }
+  } catch {
+    // Preserve HTTP status classification if the error body stalls or aborts.
   } finally {
+    clearTimeout(timer);
     await reader?.cancel().catch(() => {});
   }
-  return new ProviderError(classify(response.status, body, listing), response.status);
+  const detail =
+    !listing &&
+    response.status === 404 &&
+    /not found for account|function\s+[^:\n]{1,120}:\s*not found/i.test(body)
+      ? "Model unavailable for this account (HTTP 404). Check the model ID (vendor/model) and your API endpoint entitlement (for NVIDIA NIM, verify NVIDIA Build Public API Endpoints)."
+      : undefined;
+  return new ProviderError(classify(response.status, body, listing), response.status, detail);
 }
 
 export function explain(config: Settings, error: ProviderError) {
   const { provider, model, timeout, tools, vault } = config;
+  if (error.detail) return provider + " · " + error.detail;
   const code = error.status ? " (HTTP " + error.status + ")" : "";
   const messages: Record<Failure, string> = {
     auth: "API key rejected" + code + ". Check that it is current and belongs to this provider.",
@@ -161,7 +178,7 @@ export function needsKey(provider: Provider, listing: boolean) {
 }
 
 const notChat =
-  /embed|rerank|retriever|nvclip|whisper|transcribe|(^|[-/])tts([-/]|$)|dall-e|gpt-image|imagen|(^|[-/])veo|sora|moderation|guard|gliner|detector|translate|realtime|(^|[-/])(decider|decision)([-/]|$)|\/starcoder\d*-\d+b$/i;
+  /embed|rerank|retriever|nvclip|whisper|transcribe|(^|[-/])tts([-/]|$)|dall-e|gpt-image|imagen|(^|[-/])veo|sora|moderation|guard|gliner|detector|translate|realtime|(^|[-/])(decider|decision)([-/]|$)|\/starcoder\d*-\d+b$|(^|[-/_])ocr([-/_\d]|$)|nemotron-parse|(^|[-/_])reward([-/_\d]|$)|content-safety|(^|[-/_])shield|(^|[-/_])(asr|stt)([-/_\d]|$)|parakeet|canary|voxtral|(^|[-/])(bge-|e5-|mxbai)|esmfold|diffdock|rfdiffusion|corrdiff|fourcastnet|grok-.*image|grok-imagine|gpt-audio|gpt-4o.*audio|native-audio|computer-use|deep-research|babbage-002|davinci-002|(^|[-/])(o1|o3)-pro([-/]|$)|(^|[-/])codex([-/]|$)|all-minilm|(^|[-/])(xtts|kokoro|bark|aqa)([-/_\d]|$)/i;
 export function modelIds(body: unknown, provider?: Provider): string[] {
   const list = Array.isArray(body) ? body : (body as { data?: unknown } | null)?.data;
   if (!Array.isArray(list)) throw new ProviderError("listing");
@@ -193,14 +210,21 @@ export function baseURL(config: Settings) {
     throw new Error("Use a plain HTTPS endpoint without credentials or query parameters.");
   }
   if (provider === "Azure") {
-    if (!/^[a-z0-9-]+\.(openai\.azure|services\.ai\.azure)\.com$/.test(url.hostname))
+    if (!/^[a-z0-9-]+\.(openai\.azure|services\.ai\.azure|cognitiveservices\.azure)\.com$/.test(url.hostname))
       throw new Error("Enter your Azure OpenAI resource URL.");
     return url.origin + "/openai/v1";
   }
-  if (
-    !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(url.hostname) ||
-    /\.(local|internal|localhost|home|lan)$/.test(url.hostname)
-  ) {
+  const host = url.hostname;
+  const labels = host.split(".");
+  const validHost =
+    /^[a-z0-9.-]+\.[a-z]{2,}$/.test(host) &&
+    !host.includes("..") &&
+    labels.every((label) => label.length > 0 && !label.startsWith("-") && !label.endsWith("-"));
+  const blockedSuffix =
+    /(^|\.)(local|internal|localhost|home|lan|localdomain|nip\.io|sslip\.io|xip\.io|localtest\.me|lvh\.me|vcap\.me)$/.test(
+      host,
+    );
+  if (!validHost || blockedSuffix) {
     throw new Error("Use a public provider domain.");
   }
   return url.href.replace(/\/+$/, "").replace(/\/(chat\/completions|models)$/, "");
@@ -234,11 +258,14 @@ export function requestFor(config: Settings, key: string, prompt?: string) {
   const anthropic = config.provider === "Anthropic";
   key = key.trim();
   if (/[^\x21-\x7e]/.test(key)) throw new ProviderError("auth");
-  const headers = new Headers({ "Content-Type": "application/json" });
+  const headers = new Headers();
+  if (prompt !== undefined) headers.set("Content-Type", "application/json");
   if (anthropic) {
     headers.set("x-api-key", key);
     headers.set("anthropic-version", "2023-06-01");
-    headers.set("anthropic-dangerous-direct-browser-access", "true");
+    if (typeof window !== "undefined") {
+      headers.set("anthropic-dangerous-direct-browser-access", "true");
+    }
   } else if (config.provider === "Azure") headers.set("api-key", key);
   else if (key) headers.set("Authorization", "Bearer " + key);
   const base = baseURL(config);
@@ -253,7 +280,7 @@ export function requestFor(config: Settings, key: string, prompt?: string) {
     model: config.model.trim(),
     stream,
     // Reasoning models spend part of this allowance before the plan.
-    [["OpenAI", "Azure", "Groq", "Cerebras"].includes(config.provider) ? "max_completion_tokens" : "max_tokens"]: 4096,
+    [["OpenAI", "Azure", "Groq", "Cerebras", "xAI"].includes(config.provider) ? "max_completion_tokens" : "max_tokens"]: 4096,
     ...(anthropic
       ? { system: instruction, messages }
       : { messages: [{ role: "system", content: instruction }, ...messages] }),
@@ -309,6 +336,68 @@ export async function upstream(config: Settings, key: string, signal: AbortSigna
   }
 }
 
+function stripThinking(raw: string): string {
+  let cleaned = raw;
+  while (true) {
+    const start = cleaned.indexOf("<think>");
+    if (start === -1) break;
+    const end = cleaned.indexOf("</think>", start + 7);
+    if (end === -1) return cleaned.slice(0, start);
+    cleaned = cleaned.slice(0, start) + cleaned.slice(end + 8);
+  }
+  const strayEnd = cleaned.lastIndexOf("</think>");
+  return strayEnd === -1 ? cleaned : cleaned.slice(strayEnd + 8);
+}
+
+function extractJsonObject(output: string): unknown {
+  for (let i = output.indexOf("{"); i !== -1; i = output.indexOf("{", i + 1)) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let j = i; j < output.length; j++) {
+      const ch = output[j];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') inString = true;
+      else if (ch === "{") depth++;
+      else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          try {
+            return JSON.parse(output.slice(i, j + 1));
+          } catch {
+            break;
+          }
+        }
+      }
+    }
+  }
+  throw new SyntaxError("No valid JSON object found.");
+}
+
+function classifyStreamError(err: { status?: unknown; code?: unknown; type?: unknown }): ProviderError {
+  const numeric = Number(err.status ?? err.code);
+  const serialized = JSON.stringify(err);
+  if (Number.isFinite(numeric) && numeric >= 400) {
+    return new ProviderError(classify(numeric, serialized));
+  }
+  const kind = String(err.type ?? err.code ?? "").toLowerCase();
+  if (/authentication_error|invalid_api_key|unauthorized/i.test(kind)) return new ProviderError("auth");
+  if (/permission_error|forbidden/i.test(kind)) return new ProviderError("permission");
+  if (/insufficient_quota|billing/i.test(kind) || /insufficient_quota|billing/i.test(serialized)) {
+    return new ProviderError("quota");
+  }
+  if (/rate_limit|too_many_requests/i.test(kind)) return new ProviderError("rate");
+  if (/not_found_error|model_not_found/i.test(kind)) return new ProviderError("model");
+  if (/invalid_request_error|bad_request/i.test(kind)) return new ProviderError("request");
+  if (/overloaded|server_error|api_error/i.test(kind)) return new ProviderError("unavailable");
+  return new ProviderError(classify(500, serialized));
+}
+
 export async function readPlan(
   response: Response,
   progress: (count: number) => void,
@@ -320,6 +409,9 @@ export async function readPlan(
   let pending = "",
     text = "",
     args = "";
+  let toolBlockIndex: number | undefined;
+  let truncated = false;
+  let refused = false;
   try {
     let json = false;
     read: while (true) {
@@ -339,11 +431,26 @@ export async function readPlan(
         if (!data) continue;
         const event = JSON.parse(data);
         if (event.type === "message_stop") break read;
-        if (event.error) {
-          const status = Number(event.error.status ?? event.error.code);
-          throw new ProviderError(classify(status >= 400 ? status : 500, JSON.stringify(event.error)));
-        }
+        if (event.error) throw classifyStreamError(event.error);
         const choice = event.choices?.[0];
+        const finishReason = choice?.finish_reason ?? event.delta?.stop_reason ?? event.stop_reason;
+        if (finishReason === "length" || finishReason === "max_tokens") truncated = true;
+        if (finishReason === "content_filter") refused = true;
+        if (choice?.message?.refusal || choice?.delta?.refusal) refused = true;
+        if (event.type === "content_block_start" && event.content_block?.type === "tool_use") {
+          const idx = typeof event.index === "number" ? event.index : 0;
+          if (toolBlockIndex !== undefined && idx !== toolBlockIndex) {
+            throw new Error("Expected one analysis tool.");
+          }
+          toolBlockIndex = idx;
+          if (event.content_block.name && event.content_block.name !== "analyze") {
+            throw new Error("Unsupported tool request.");
+          }
+          const blockInput = event.content_block.input;
+          if (blockInput && typeof blockInput === "object" && Object.keys(blockInput).length > 0) {
+            args += JSON.stringify(blockInput);
+          }
+        }
         const delta = choice?.delta ?? choice?.message ?? event.delta ?? event;
         const blocks = Array.isArray(delta.content) ? delta.content : [];
         const tools = blocks.filter((part: {type?: string}) => part?.type === "tool_use");
@@ -355,6 +462,14 @@ export async function readPlan(
         const call = delta?.tool_calls?.[0];
         const name = call?.function?.name ?? event.content_block?.name;
         if ((name && name !== "analyze") || call?.index > 0) throw new Error("Unsupported tool request.");
+        if (
+          delta?.partial_json !== undefined &&
+          toolBlockIndex !== undefined &&
+          typeof event.index === "number" &&
+          event.index !== toolBlockIndex
+        ) {
+          throw new Error("Unsupported tool request.");
+        }
         const input = call?.function?.arguments ?? delta?.partial_json ?? "";
         args += typeof input === "string" ? input : JSON.stringify(input);
         const content = delta?.text ?? delta?.content;
@@ -366,8 +481,26 @@ export async function readPlan(
       if (chunk.done) break;
       if (pending.length > 65536) throw new Error("Provider event is too large.");
     }
-    const output = args || text.replace(/^[\s\S]*<\/think>/, "");
-    const plan = JSON.parse(output.slice(output.indexOf("{"), output.lastIndexOf("}") + 1));
+    let parsed: unknown;
+    try {
+      parsed = args ? JSON.parse(args) : extractJsonObject(stripThinking(text));
+    } catch (error) {
+      if (refused) {
+        throw new ProviderError("plan", undefined, "The model refused to return an analysis plan.");
+      }
+      if (truncated) {
+        throw new ProviderError(
+          "plan",
+          undefined,
+          "The model response was truncated before completing the plan. Choose another model or raise the token limit.",
+        );
+      }
+      throw error;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("Invalid analysis plan.");
+    }
+    const plan = parsed as Record<string, unknown>;
     return planSchema.parse({
       tool: plan.tool,
       sql: plan.sql ?? "",
