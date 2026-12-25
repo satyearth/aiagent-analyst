@@ -2,6 +2,8 @@ import type { Dataset } from "@/lib/storage/catalog";
 import { identifier,literal,table } from "@/lib/database/engine";
 
 const functions = new Set("count sum avg min max median stddev_samp quantile_cont corr abs round lower upper length date_trunc coalesce if nullif date_diff year month day concat substr trim floor ceil sqrt rank dense_rank row_number lag lead".split(" "));
+const distinctFunctions = new Set("count sum avg min max median stddev_samp quantile_cont".split(" "));
+const windowFunctions = new Set("rank dense_rank row_number lag lead count sum avg min max".split(" "));
 const tokenPattern = /\s+|'(?:''|[^'])*'|"(?:""|[^"])*"|[A-Za-z_][A-Za-z_0-9]*|\d+(?:\.\d+)?|<=|>=|<>|!=|[=<>+*/(),;%-]/gy;
 export function compileSelect(data:Dataset,source:string,relation=table(data.id),expressionOnly=false, generated=false) {
   if(source.length>8192)throw new Error("Use at most 8192 SQL characters.");
@@ -12,7 +14,7 @@ export function compileSelect(data:Dataset,source:string,relation=table(data.id)
     if(token.trim())tokens.push(token);
   }
   if(tokens.length>512)throw new Error("Simplify the query to at most 512 tokens.");
-  let i=0;const aliases:string[]=[];
+  let i=0,concatCalls=0;const aliases:string[]=[];
   const peek=()=>tokens[i]?.toLowerCase();
   function take(word:string){if(peek()!==word)return false;i++;return true;}
   function need(word:string){if(!take(word))throw new Error("Expected "+word.toUpperCase()+" near "+(tokens[i]??"end of query")+".");}
@@ -40,11 +42,16 @@ export function compileSelect(data:Dataset,source:string,relation=table(data.id)
     }
     else if(take("null"))left="NULL";
     else if(t && functions.has(peek()) && tokens[i+1]==="("){
+      const fn=t.toLowerCase();
+      if(fn==="concat" && ++concatCalls>4)throw new Error("Use at most 4 CONCAT calls per query.");
       i+=2;
       const distinct=take("distinct");
-      const args=t.toLowerCase()==="count" && take("*")?"*":peek()===")"?"":list(()=>expr(0,depth+1));
-      need(")");left=t.toLowerCase()+"("+(distinct?"DISTINCT ":"")+args+")";
+      if(distinct && !distinctFunctions.has(fn))throw new Error("DISTINCT is only supported with aggregate functions.");
+      const args=fn==="count" && take("*")?"*":peek()===")"?"":list(()=>expr(0,depth+1));
+      if(distinct && args==="*")throw new Error("COUNT(DISTINCT *) is not supported. Specify a column.");
+      need(")");left=fn+"("+(distinct?"DISTINCT ":"")+args+")";
       if (take("over")) {
+        if(!windowFunctions.has(fn))throw new Error(fn.toUpperCase()+" cannot be used with OVER (...).");
         need("(");
         let frame = "";
         if (take("partition")) { need("by"); frame = "PARTITION BY " + list(() => expr(0,depth+1)); }
@@ -81,7 +88,7 @@ export function compileSelect(data:Dataset,source:string,relation=table(data.id)
     if(generated && tokens.slice(start,i).some(token=>/^['0-9]/.test(token))) {
       throw new Error("Generated projections must use source fields and aggregates. Enter formulas manually.");
     }
-    if(take("as")){const n=name();aliases.push(n);e+=" AS "+identifier(n);}
+    if(take("as")){const n=name();if(!n.trim())throw new Error("Alias cannot be empty.");aliases.push(n);e+=" AS "+identifier(n);}
     return e;
   });
   if(columns>32)throw new Error("Select at most 32 columns explicitly.");

@@ -7,7 +7,6 @@ import {
   dedupeHeaders,
   detectDelimitedMeta,
   rowsToCsvBytes,
-  splitDelimitedLine,
   splitDelimitedRecords,
   validateFileHeader,
   type EncodingOption,
@@ -46,8 +45,11 @@ export interface InspectResult {
 const workerFailure = () => new Error("The local data worker stopped. Run the operation again to restart it.");
 
 class LocalDuckDB extends AsyncDuckDB {
-  constructor(worker: Worker, private readonly invalidate: () => void) {
+  private readonly invalidate: () => void;
+
+  constructor(worker: Worker, invalidate: () => void) {
     super(new VoidLogger(), worker);
+    this.invalidate = invalidate;
   }
 
   protected override onError(event: ErrorEvent) {
@@ -87,6 +89,9 @@ async function start(invalidate: () => void) {
       await conn.query("SET memory_limit = '1GiB'");
       await conn.query("SET custom_extension_repository = " + literal(location.origin + "/duckdb"));
       await conn.query("SET allow_community_extensions = false");
+      await conn.query("SET autoinstall_known_extensions = false");
+      // Note: enable_external_access = false breaks read_csv/COPY TO in pinned DuckDB-Wasm v1.5.4.
+      await conn.query("SET lock_configuration = true");
     } finally { await conn.close(); }
     return db;
   } catch (error) { worker.terminate(); throw error; }
@@ -108,9 +113,28 @@ export const identifier = (s: string) => '"' + s.replaceAll('"', '""') + '"';
 export const literal = (s: string) => "'" + s.replaceAll("'", "''") + "'";
 export const table = (id: string) => identifier("data_" + id);
 
+const SCALAR_TYPE_RE = /^(?:BOOLEAN|BOOL|TINYINT|SMALLINT|INTEGER|INT|INT4|BIGINT|INT8|HUGEINT|UTINYINT|USMALLINT|UINTEGER|UBIGINT|UHUGEINT|FLOAT|REAL|FLOAT4|DOUBLE|FLOAT8|VARCHAR|TEXT|STRING|CHAR|DATE|TIME|TIMESTAMP|TIMESTAMPTZ|TIMESTAMP WITH TIME ZONE|TIMESTAMP_S|TIMESTAMP_MS|TIMESTAMP_NS|INTERVAL|BLOB|BYTEA|UUID|JSON)$/;
+const DECIMAL_TYPE_RE = /^(DECIMAL|NUMERIC)\(\s*(\d{1,2})\s*(?:,\s*(\d{1,2})\s*)?\)$/;
+export function safeType(type: string): string {
+  const normalized = type.trim().toUpperCase().replace(/\s+/g, " ");
+  if (SCALAR_TYPE_RE.test(normalized)) return normalized;
+  const dec = DECIMAL_TYPE_RE.exec(normalized);
+  if (dec) {
+    const p = Number(dec[2]);
+    const s = dec[3] !== undefined ? Number(dec[3]) : 0;
+    if (p >= 1 && p <= 38 && s >= 0 && s <= p) {
+      return dec[3] !== undefined ? `${dec[1]}(${p}, ${s})` : `${dec[1]}(${p})`;
+    }
+  }
+  throw new Error(`Unsupported or unsafe data type: ${type}`);
+}
+
 // Sibling worksheets share one immutable stored blob. Keep only the most
 // recent decode briefly so sequential sheet switches also benefit.
 let recent: { key: string; sheets: Promise<WorkbookSheet[]> } | undefined;
+export function resetRestoredSheetCache() {
+  recent = undefined;
+}
 function restoredSheets(data: Dataset) {
   const key = data.storageKey ?? data.id;
   if (recent?.key === key) return recent.sheets;
@@ -130,7 +154,7 @@ function sliceSheetRows(rows: WorkbookSheet["data"], options?: ImportOptions) {
   const clip = (row: WorkbookSheet["data"][number]) => row.slice(colFrom, colTo);
 
   const rawHeader = headerIdx >= 0 ? clip(rows[headerIdx] ?? []) : [];
-  const endIdx = options?.maxRows ? Math.min(rows.length, startIdx + options.maxRows) : rows.length;
+  const endIdx = options?.maxRows !== undefined ? Math.min(rows.length, startIdx + Math.max(0, options.maxRows)) : rows.length;
   const dataRows: WorkbookSheet["data"] = [];
   for (let r = startIdx; r < endIdx; r++) {
     if (excluded?.has(r + 1)) continue;
@@ -163,11 +187,12 @@ function normalizeDelimited(rawBytes: Uint8Array, ext: string, options?: ImportO
       : meta.delimiter;
 
   // Fast-path clean UTF-8 CSV without custom overrides, duplicate/missing headers, or padded header spaces
-  const firstParsed = text.slice(0, 8192).split(/\r?\n/, 1)[0] ?? "";
-  const untrimmedHeader = firstParsed ? splitDelimitedLine(firstParsed, delim).some(c => c !== c.trim()) : false;
-  const defaultCsv = ext === "csv" && decoded.encoding === "utf-8" && delim === "," && !meta.duplicateHeaders && !untrimmedHeader &&
+  const firstParsed = splitDelimitedRecords(text.slice(0, 8192), delim, 1)[0] ?? [];
+  const untrimmedHeader = firstParsed.some(c => c !== c.trim());
+  const hasUtf8Bom = rawBytes.length >= 3 && rawBytes[0] === 0xef && rawBytes[1] === 0xbb && rawBytes[2] === 0xbf;
+  const defaultCsv = ext === "csv" && decoded.encoding === "utf-8" && delim === "," && !hasUtf8Bom && !meta.duplicateHeaders && !untrimmedHeader &&
     (options?.headerRow === 1 || meta.hasHeader) &&
-    (options?.headerRow === undefined || options.headerRow === 1) && !options?.startRow && !options?.maxRows
+    (options?.headerRow === undefined || options.headerRow === 1) && !options?.startRow && options?.maxRows === undefined
     && !options?.colStart && !options?.colEnd && !options?.excludeRows?.length && !options?.headerOverride?.length;
   if (defaultCsv) {
     return { bytes: rawBytes, format: "csv" as const, detected: { encoding: decoded.encoding, delimiter: ",", hasHeader: true } };
@@ -239,10 +264,17 @@ async function materialize(data: Pick<Dataset, "id" | "format" | "sheet">, file:
   return detected;
 }
 
-const loadedVersion = new Map<string,string>();
+const loadedVersion = new Map<string, string>();
 const loaded = new Map<string, Promise<void>>();
+const generations = new Map<string, number>();
 export async function discard(id: string) {
-  loaded.delete(id); loadedVersion.delete(id);
+  const gen = (generations.get(id) ?? 0) + 1;
+  generations.set(id, gen);
+  const pending = loaded.get(id);
+  loaded.delete(id);
+  loadedVersion.delete(id);
+  if (pending) await pending.catch(() => {});
+  if (generations.get(id) !== gen) return;
   const conn = await (await database()).connect();
   try { await conn.query("DROP TABLE IF EXISTS " + table(id)); } finally { await conn.close(); }
 }
@@ -270,7 +302,7 @@ export async function inspectWithMeta(file: File, sheet?: WorkbookSheet, options
       dataset: { id, format, name: file.name, sheet: sheet?.sheet, fingerprint, workbookName: ["xlsx", "ods"].includes(format) ? file.name : undefined, columns, rowCount },
       detected,
     };
-  } catch (error) { await discard(id); throw error; } finally { await conn.close(); }
+  } catch (error) { await discard(id).catch(() => {}); throw error; } finally { await conn.close(); }
 }
 
 export async function inspect(file: File, sheet?: WorkbookSheet, options?: ImportOptions): Promise<Dataset> {
@@ -296,7 +328,8 @@ export async function materializeConfigured(draft: Dataset, configs: ColumnConfi
     const dst = identifier(c.name.trim());
     const orig = draft.columns.find(col => col.name === c.source)?.type;
     if (c.type && c.type !== orig) {
-      return `CAST(${src} AS ${c.type}) AS ${dst}`;
+      const targetType = safeType(c.type);
+      return `CAST(${src} AS ${targetType}) AS ${dst}`;
     }
     return src === dst ? src : `${src} AS ${dst}`;
   }).join(", ");
@@ -304,9 +337,10 @@ export async function materializeConfigured(draft: Dataset, configs: ColumnConfi
     for (const c of selected) {
       const orig = draft.columns.find(col => col.name === c.source)?.type;
       if (c.type && c.type !== orig) {
-        const bad = await conn.query(`SELECT count(*) FROM ${table(draft.id)} WHERE ${identifier(c.source)} IS NOT NULL AND try_cast(${identifier(c.source)} AS ${c.type}) IS NULL`);
+        const targetType = safeType(c.type);
+        const bad = await conn.query(`SELECT count(*) FROM ${table(draft.id)} WHERE ${identifier(c.source)} IS NOT NULL AND try_cast(${identifier(c.source)} AS ${targetType}) IS NULL`);
         const count = Number(bad.getChildAt(0)!.get(0));
-        if (count) throw new Error(`${count} values in "${c.source}" cannot convert to ${c.type}.`);
+        if (count) throw new Error(`${count} values in "${c.source}" cannot convert to ${targetType}.`);
       }
     }
     await conn.query(`COPY (SELECT ${projection} FROM ${table(draft.id)}) TO ${literal(path)} (FORMAT PARQUET)`);
@@ -347,6 +381,8 @@ export async function ensureTable(data: Dataset) {
     await prior;
     return;
   }
+  const gen = (generations.get(data.id) ?? 0) + 1;
+  generations.set(data.id, gen);
   const job=(async()=>{
     if(prior){
       await prior.catch(()=>{});
@@ -363,7 +399,12 @@ export async function ensureTable(data: Dataset) {
     );
   })();
   loaded.set(data.id,job);loadedVersion.set(data.id,key);
-  try{await job;}catch(e){if(loaded.get(data.id)===job){loaded.delete(data.id);loadedVersion.delete(data.id);}throw e;}
+  try { await job; } catch (e) { if (loaded.get(data.id) === job) { loaded.delete(data.id); loadedVersion.delete(data.id); } throw e; }
+  if ((generations.get(data.id) ?? 0) !== gen) {
+    loaded.delete(data.id);
+    loadedVersion.delete(data.id);
+    return;
+  }
 }
 function isNumericType(t?: string) {
   return Boolean(t && /INT|DOUBLE|FLOAT|DECIMAL|REAL/i.test(t));
@@ -397,9 +438,17 @@ function advancedRuleSql(data: Dataset, rule: AdvancedFilterRule): string | unde
     case "starts_with": return `starts_with(lower(${str}), lower(${literal(val)}))`;
     case "equals":
       if (isNumericType(col.type) && val.trim() !== "" && Number.isFinite(Number(val))) return `try_cast(${colExpr} AS DOUBLE) = ${Number(val)}`;
+      if (isDateType(col.type) && val.trim() !== "") {
+        if (!/^\d{4}-\d{2}-\d{2}/.test(val.trim())) return "1=0";
+        return `try_cast(${colExpr} AS DATE) = try_cast(${literal(val.trim())} AS DATE)`;
+      }
       return `lower(${str}) = lower(${literal(val)})`;
     case "not_equals":
       if (isNumericType(col.type) && val.trim() !== "" && Number.isFinite(Number(val))) return `(${colExpr} IS NULL OR try_cast(${colExpr} AS DOUBLE) <> ${Number(val)})`;
+      if (isDateType(col.type) && val.trim() !== "") {
+        if (!/^\d{4}-\d{2}-\d{2}/.test(val.trim())) return "1=0";
+        return `CASE WHEN try_cast(${literal(val.trim())} AS DATE) IS NULL THEN false ELSE (${colExpr} IS NULL OR try_cast(${colExpr} AS DATE) <> try_cast(${literal(val.trim())} AS DATE)) END`;
+      }
       return `(${colExpr} IS NULL OR lower(${str}) <> lower(${literal(val)}))`;
     case "gt": return compareExpr(colExpr, col.type, ">", val);
     case "gte": return compareExpr(colExpr, col.type, ">=", val);
@@ -410,7 +459,13 @@ function advancedRuleSql(data: Dataset, rule: AdvancedFilterRule): string | unde
 }
 export function previewSource(data: Dataset, options: PageOptions) {
   const fields = data.columns.map(c => "src." + identifier(c.name));
-  const field = (id: string) => fields[Number(id)];
+  const field = (id: string) => {
+    const idx = Number(id);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= fields.length) {
+      throw new Error(`Invalid column index: ${id}`);
+    }
+    return fields[idx];
+  };
   const contains = (column: string, term: string) =>
     `contains(lower(CAST(${column} AS VARCHAR)), lower(${literal(term)}))`;
   const predicates = options.filters.map(f => contains(field(f.id), String(f.value)));
@@ -437,6 +492,9 @@ export function previewSource(data: Dataset, options: PageOptions) {
   return { fields, predicates, from, ordered: from + order };
 }
 export async function page(data: Dataset, options: PageOptions) {
+  if (!Number.isSafeInteger(options.limit) || options.limit < 0 || !Number.isSafeInteger(options.offset) || options.offset < 0) {
+    throw new Error("Pagination limit and offset must be non-negative integers.");
+  }
   await ensureTable(data);
   const { fields, predicates, from, ordered } = previewSource(data, options);
   const hasRowIdCol = data.columns.some(c => c.name.toLowerCase() === "rowid");

@@ -10,7 +10,15 @@ export type EncodingOption = "auto" | "utf-8" | "utf-16le" | "utf-16be" | "windo
 
 export function decodeBytes(bytes: Uint8Array, preferred: EncodingOption = "auto"): { text: string; encoding: string } {
   if (preferred !== "auto") {
-    return { text: new TextDecoder(preferred, { fatal: false }).decode(bytes), encoding: preferred };
+    let view = bytes;
+    if (preferred === "utf-8" && bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+      view = bytes.subarray(3);
+    } else if (preferred === "utf-16le" && bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+      view = bytes.subarray(2);
+    } else if (preferred === "utf-16be" && bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+      view = bytes.subarray(2);
+    }
+    return { text: new TextDecoder(preferred, { fatal: false }).decode(view), encoding: preferred };
   }
   if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
     return { text: new TextDecoder("utf-8").decode(bytes.subarray(3)), encoding: "utf-8" };
@@ -95,13 +103,15 @@ export function splitDelimitedLine(line: string, delim: string): string[] {
 }
 
 export function detectDelimitedMeta(text: string): { delimiter: "," | "\t" | ";" | "|"; hasHeader: boolean; duplicateHeaders: boolean } {
-  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean).slice(0, 20);
+  const sample = text.slice(0, 65536);
   const candidates: ("," | "\t" | ";" | "|")[] = [",", "\t", ";", "|"];
   let bestDelim: "," | "\t" | ";" | "|" = ",";
   let bestScore = -1;
+  let bestRecords: string[][] = [];
 
   for (const delim of candidates) {
-    const widths = lines.map(l => splitDelimitedLine(l, delim).length);
+    const records = splitDelimitedRecords(sample, delim, 20);
+    const widths = records.map(r => r.length);
     const freq = new Map<number, number>();
     for (const w of widths) if (w > 1) freq.set(w, (freq.get(w) ?? 0) + 1);
     const topFreq = Math.max(0, ...freq.values());
@@ -109,15 +119,17 @@ export function detectDelimitedMeta(text: string): { delimiter: "," | "\t" | ";"
     if (topFreq > 0 && score > bestScore) {
       bestScore = score;
       bestDelim = delim;
+      bestRecords = records;
     }
   }
 
-  const first = lines[0] ? splitDelimitedLine(lines[0], bestDelim).map(c => c.trim()) : [];
-  const second = lines[1] ? splitDelimitedLine(lines[1], bestDelim).map(c => c.trim()) : [];
+  if (!bestRecords.length) bestRecords = splitDelimitedRecords(sample, bestDelim, 20);
+  const first = (bestRecords[0] ?? []).map(c => c.trim());
+  const second = (bestRecords[1] ?? []).map(c => c.trim());
   const numericLike = (s: string) => /^-?\d+(?:\.\d+)?$/.test(s);
   const firstAllNumeric = first.length > 0 && first.every(numericLike);
   const secondHasNumbers = second.some(numericLike);
-  const hasHeader = lines.length <= 1 ? !firstAllNumeric : !(firstAllNumeric && secondHasNumbers);
+  const hasHeader = bestRecords.length <= 1 ? !firstAllNumeric : !(firstAllNumeric && secondHasNumbers);
   const seen = new Set<string>();
   let duplicateHeaders = false;
   for (const h of first) {

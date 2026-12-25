@@ -18,6 +18,11 @@ export function suggestRelationships(tables: Dataset[]) {
   return result;
 }
 
+function keyExpr(alias: string, col: { name: string; type: string }) {
+  const ref = alias ? `${alias}.${id(col.name)}` : id(col.name);
+  return /VARCHAR|TEXT|STRING|CHAR/i.test(col.type) ? `nullif(trim(${ref}), '')` : ref;
+}
+
 function keyCondition(left: Dataset, right: Dataset, a: string[], b: string[], la: string, ra: string) {
   if (!a.length || a.length !== b.length || new Set(a).size !== a.length || new Set(b).size !== b.length) {
     throw new Error("Choose matching composite keys in order.");
@@ -26,7 +31,7 @@ function keyCondition(left: Dataset, right: Dataset, a: string[], b: string[], l
     const l = left.columns.find(c => c.name === name);
     const r = right.columns.find(c => c.name === b[i]);
     if (!l || !r || l.type !== r.type) throw new Error("Key names or data types are incompatible.");
-    return la + "." + id(name) + " = " + ra + "." + id(b[i]);
+    return keyExpr(la, l) + " = " + keyExpr(ra, r);
   }).join(" AND ");
 }
 
@@ -37,8 +42,10 @@ export async function inspectRelationship(left: Dataset, right: Dataset, a: stri
   const conn = await (await database()).connect();
   try {
     async function side(d: Dataset, other: Dataset, keys: string[], alias: string, otherAlias: string) {
-      const grouped = await conn.query(`SELECT coalesce(sum(n-1),0) FROM (SELECT count(*) n FROM ${table(d.id)} WHERE ${keys.map(c => id(c) + " IS NOT NULL").join(" AND ")} GROUP BY ${keys.map(id).join(", ")})`);
-      const present = keys.map(c => alias + "." + id(c) + " IS NOT NULL").join(" AND ");
+      const exprs = keys.map(c => keyExpr("", d.columns.find(col => col.name === c)!));
+      const qualifiedExprs = keys.map(c => keyExpr(alias, d.columns.find(col => col.name === c)!));
+      const grouped = await conn.query(`SELECT coalesce(sum(n-1),0) FROM (SELECT count(*) n FROM ${table(d.id)} WHERE ${exprs.map(e => e + " IS NOT NULL").join(" AND ")} GROUP BY ${exprs.join(", ")})`);
+      const present = qualifiedExprs.map(e => e + " IS NOT NULL").join(" AND ");
       const res = await conn.query(`SELECT count(*) FILTER (WHERE NOT (${present})), count(*) FILTER (WHERE ${present} AND NOT EXISTS (SELECT 1 FROM ${table(other.id)} ${otherAlias} WHERE ${on})) FROM ${table(d.id)} ${alias}`);
       return {
         duplicates: Number(grouped.getChildAt(0)!.get(0)),
@@ -84,6 +91,12 @@ export function validateModel(model: DataModel, datasets: Dataset[]) {
 }
 
 export async function dateTable(start: string, end: string) {
+  const isIsoDate = (s: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    const d = new Date(s + "T00:00:00Z");
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+  };
+  if (!isIsoDate(start) || !isIsoDate(end)) throw new Error("Use valid YYYY-MM-DD calendar dates.");
   const span = (Date.parse(end) - Date.parse(start)) / 86400000;
   if (!Number.isFinite(span) || span < 0 || span > 36600) throw new Error("Choose a valid range of up to 100 years.");
   const db = await database();

@@ -41,6 +41,7 @@ const ticks = new Intl.NumberFormat("en-US", { maximumFractionDigits: 9, notatio
 const compactTicks = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2, notation: "compact" });
 
 export function chartNumber(value: number) {
+  if (!Number.isFinite(value)) return "—";
   if (Math.abs(value) >= 10000) return compactTicks.format(value);
   if (value && Math.abs(value) < 1e-8) return value.toExponential(2);
   return ticks.format(value);

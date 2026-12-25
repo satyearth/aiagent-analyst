@@ -39,6 +39,7 @@ function parseSelectedPages(rangeSpec: string | undefined, total: number): Set<n
 
 async function renderChartPng(result: Result, kind: string, dpr: number, color?: string, labels?: boolean): Promise<string> {
   const ec = await import("@/lib/charts/runtime");
+  if (kind === "map") await import("@/lib/charts/geography");
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;left:-10000px;top:0;width:720px;height:340px;pointer-events:none;background:#fff;";
   document.body.appendChild(host);
@@ -87,7 +88,7 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
   doc.setFont(fontFamily, "bold");
   doc.setFontSize(8.5);
   doc.setTextColor(...accentRgb);
-  doc.text(report.headerText?.trim() || report.theme?.brandTitle?.trim() || "ANALYST · LOCAL REPORT", m.left, y);
+  doc.text(printable(report.headerText?.trim() || report.theme?.brandTitle?.trim() || "ANALYST · LOCAL REPORT"), m.left, y);
   doc.setFont(fontFamily, "normal");
   doc.setTextColor(93, 86, 78);
   doc.text(new Date().toLocaleDateString(), pageW - m.right, y, { align: "right" });
@@ -125,7 +126,7 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
       doc.setFont(fontFamily, "bold");
       doc.setFontSize(10);
       doc.setTextColor(...accentRgb);
-      doc.text(rPage.name, m.left, y);
+      doc.text(printable(rPage.name), m.left, y);
       y += 6;
     }
 
@@ -193,9 +194,12 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
         doc.setFontSize(9.5);
         doc.setTextColor(61, 56, 51);
         for (const item of allTitles) {
-          ensureSpace(5);
-          doc.text(item, m.left + 2, y);
-          y += 4.8;
+          const wrapped = doc.splitTextToSize(printable(item), width - 4) as string[];
+          for (const line of wrapped) {
+            ensureSpace(5);
+            doc.text(line, m.left + 2, y);
+            y += 4.8;
+          }
         }
         y += 3;
         continue;
@@ -214,26 +218,47 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
       }
 
       if (section.imageDataUrl) {
-        ensureSpace(64);
-        const imgType = section.imageDataUrl.includes("image/jpeg") ? "JPEG" : "PNG";
-        doc.addImage(section.imageDataUrl, imgType, m.left, y, Math.min(width, 120), 60);
-        y += 64;
+        const MAX_IMAGE_DATA_URL_LEN = Math.ceil((5 * 1024 * 1024 * 4) / 3) + 64;
+        const imgMatch = section.imageDataUrl.length <= MAX_IMAGE_DATA_URL_LEN
+          ? /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.exec(section.imageDataUrl)
+          : null;
+        if (imgMatch) {
+          try {
+            const props = doc.getImageProperties(section.imageDataUrl);
+            if (props.width > 0 && props.height > 0) {
+              const imgW = Math.min(width, 120);
+              const imgH = Math.min(bottom - m.top - 8, Math.max(12, imgW * (props.height / props.width)));
+              ensureSpace(imgH + 4);
+              doc.addImage(section.imageDataUrl, imgMatch[1] === "jpeg" ? "JPEG" : "PNG", m.left, y, imgW, imgH);
+              y += imgH + 4;
+            }
+          } catch {
+            // Skip invalid/corrupt embedded image data URLs safely.
+          }
+        }
       }
 
       if (section.result && section.kind === "kpi") {
-        ensureSpace(22);
+        doc.setFont(fontFamily, "normal");
+        doc.setFontSize(8.5);
+        const labelLines = doc.splitTextToSize(printable(section.result.columns[0] ?? "Value"), width - 10) as string[];
+        doc.setFont(fontFamily, "bold");
+        doc.setFontSize(15);
+        const valueLines = doc.splitTextToSize(printable(String(section.result.rows[0]?.[0] ?? "—")), width - 10) as string[];
+        const boxH = Math.max(18, 6 + labelLines.length * 4 + valueLines.length * 6.5);
+        ensureSpace(boxH + 5);
         doc.setFillColor(246, 247, 250);
         doc.setDrawColor(221, 225, 235);
-        doc.roundedRect(m.left, y, width, 18, 2, 2, "FD");
+        doc.roundedRect(m.left, y, width, boxH, 2, 2, "FD");
         doc.setFont(fontFamily, "normal");
         doc.setFontSize(8.5);
         doc.setTextColor(93, 86, 78);
-        doc.text(section.result.columns[0] ?? "Value", m.left + 5, y + 6);
+        doc.text(labelLines, m.left + 5, y + 6);
         doc.setFont(fontFamily, "bold");
         doc.setFontSize(15);
         doc.setTextColor(...accentRgb);
-        doc.text(String(section.result.rows[0]?.[0] ?? "—"), m.left + 5, y + 14);
-        y += 23;
+        doc.text(valueLines, m.left + 5, y + 7 + labelLines.length * 4 + 3);
+        y += boxH + 5;
       } else if (section.result && isTable) {
         const drawHeader = () => {
           ensureSpace(headerHeight);
@@ -316,7 +341,7 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
     doc.setFont(fontFamily, "normal");
     doc.setFontSize(8);
     doc.setTextColor(92, 86, 80);
-    const note = report.freshnessNote?.trim() || report.assumptions?.trim() || "";
+    const note = printable([report.freshnessNote?.trim(), report.assumptions?.trim()].filter(Boolean).join(" — "));
     const lines = (doc.splitTextToSize(note, width) as string[]).slice(0, 4);
     doc.text(lines, m.left, y);
   }
@@ -332,11 +357,11 @@ export async function exportReportPdf(data: Dataset, report: Report, opts: PdfEx
     doc.line(m.left, pageH - 13, pageW - m.right, pageH - 13);
     if (p > 1) {
       doc.setFont(fontFamily, "bold");
-      doc.text(report.headerText?.trim() || "ANALYST", m.left, 9);
+      doc.text(printable(report.headerText?.trim() || "ANALYST"), m.left, 9);
       doc.setFont(fontFamily, "normal");
       doc.line(m.left, 12, pageW - m.right, 12);
     }
-    doc.text(report.footerText?.trim() || "Analyst · Processed 100% locally in your browser", m.left, pageH - 8);
+    doc.text(printable(report.footerText?.trim() || "Analyst · Processed 100% locally in your browser"), m.left, pageH - 8);
     if (report.showPageNumbers !== false) {
       doc.text(`Page ${p} of ${total}`, pageW - m.right, pageH - 8, { align: "right" });
     }

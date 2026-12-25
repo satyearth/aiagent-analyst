@@ -64,13 +64,17 @@ function fuzzyParts(data: Dataset) {
   }
   const context = data.columns.filter(c => !fields.includes(c));
   if (!context.length) return { sample: "SELECT '' AS k WHERE false", keys: "SELECT '' AS k WHERE false", where: "false" };
-  const signature = "row(" + context.map(c => identifier(c.name)).join(", ") + ")";
+  const ctxCols = context.map((c, idx) => `${identifier(c.name)} AS ctx_${idx}`).join(", ");
   const present = context.map(c => identifier(c.name) + " IS NOT NULL").join(" OR ");
   const key = fields.map(c => `lower(trim(coalesce(${identifier(c.name)}, '')))`).join(" || '|' || ");
-  const sample = `SELECT ${key} AS k, ${signature} AS ctx FROM ${table(data.id)} WHERE (${present}) AND length(${key}) > 3 LIMIT 400`;
-  const matches = "a.ctx IS NOT DISTINCT FROM b.ctx AND a.k <> b.k AND abs(length(a.k)-length(b.k)) <= 3 AND regexp_replace(a.k, '[0-9]+', '', 'g') <> regexp_replace(b.k, '[0-9]+', '', 'g') AND jaro_winkler_similarity(a.k,b.k) >= 0.92";
-  const keys = `WITH s AS (${sample}) SELECT row(a.k, a.ctx) FROM s a WHERE EXISTS (SELECT 1 FROM s b WHERE ${matches})`;
-  return { sample, keys, where: `row(${key}, ${signature}) IN (${keys})` };
+  const srcKey = fields.map(c => `lower(trim(coalesce(src.${identifier(c.name)}, '')))`).join(" || '|' || ");
+  const orderCols = data.columns.map(c => identifier(c.name)).join(", ");
+  const sample = `SELECT ${key} AS k, ${ctxCols} FROM ${table(data.id)} WHERE (${present}) AND length(${key}) > 3 ORDER BY ${orderCols} LIMIT 400`;
+  const ctxMatch = context.map((_, idx) => `a.ctx_${idx} IS NOT DISTINCT FROM b.ctx_${idx}`).join(" AND ");
+  const matches = `${ctxMatch} AND a.k <> b.k AND abs(length(a.k)-length(b.k)) <= 3 AND regexp_replace(a.k, '[0-9]+', '', 'g') <> regexp_replace(b.k, '[0-9]+', '', 'g') AND jaro_winkler_similarity(a.k,b.k) >= 0.92`;
+  const keys = `WITH s AS (${sample}) SELECT a.k, ${context.map((_, idx) => `a.ctx_${idx}`).join(", ")} FROM s a WHERE EXISTS (SELECT 1 FROM s b WHERE ${matches})`;
+  const srcMatch = context.map((c, idx) => `src.${identifier(c.name)} IS NOT DISTINCT FROM fz.ctx_${idx}`).join(" AND ");
+  return { sample, keys, where: `EXISTS (SELECT 1 FROM (${keys}) fz WHERE fz.k IS NOT DISTINCT FROM (${srcKey}) AND ${srcMatch})` };
 }
 
 export async function computeDeepProfile(data: Dataset): Promise<ProfileSnapshot> {
@@ -107,15 +111,16 @@ export async function computeDeepProfile(data: Dataset): Promise<ProfileSnapshot
       const formats = ["DOUBLE", "DATE", "BOOLEAN"];
       const matches = formats.map(t => (isText ? count(`${present} AND try_cast(${col} AS ${t}) IS NOT NULL`) : "0"));
       const qualified = "src." + col;
+      const finiteCol = `CASE WHEN isfinite(${col}::DOUBLE) THEN ${col}::DOUBLE END`;
       const bounds = isNum
-        ? ` CROSS JOIN (SELECT quantile_cont(${col}::DOUBLE, 0.25) q1, quantile_cont(${col}::DOUBLE, 0.75) q3 FROM ${source}) bounds`
+        ? ` CROSS JOIN (SELECT quantile_cont(${finiteCol}, 0.25) q1, quantile_cont(${finiteCol}, 0.75) q3 FROM ${source}) bounds`
         : "";
 
       const baseRes = await conn.query(
         `SELECT ${count(missingCond(qualified, type))}, count(DISTINCT ${qualified}),
           ${isText ? count(`${qualified} <> ${trimmed(qualified)}`) : "0"},
           ${matches.join(", ")},
-          ${isNum ? count(`${qualified}::DOUBLE < bounds.q1 - 1.5 * (bounds.q3 - bounds.q1) OR ${qualified}::DOUBLE > bounds.q3 + 1.5 * (bounds.q3 - bounds.q1)`) : "0"}
+          ${isNum ? count(`isfinite(${qualified}::DOUBLE) AND (${qualified}::DOUBLE < bounds.q1 - 1.5 * (bounds.q3 - bounds.q1) OR ${qualified}::DOUBLE > bounds.q3 + 1.5 * (bounds.q3 - bounds.q1))`) : "0"}
          FROM ${source} src${bounds}`,
       );
       const [absent, unique, whitespace, nums, dates, bools, outliers] = Array.from({ length: 7 }, (_, i) =>
@@ -162,9 +167,9 @@ export async function computeDeepProfile(data: Dataset): Promise<ProfileSnapshot
 
       if (isNum && populated > 0) {
         const sRes = await conn.query(
-          `SELECT min(${col}::DOUBLE), max(${col}::DOUBLE), avg(${col}::DOUBLE), median(${col}::DOUBLE),
-                  stddev_samp(${col}::DOUBLE), var_samp(${col}::DOUBLE),
-                  quantile_cont(${col}::DOUBLE, 0.25), quantile_cont(${col}::DOUBLE, 0.75)
+          `SELECT min(${finiteCol}), max(${finiteCol}), avg(${finiteCol}), median(${finiteCol}),
+                  stddev_samp(${finiteCol}), var_samp(${finiteCol}),
+                  quantile_cont(${finiteCol}, 0.25), quantile_cont(${finiteCol}, 0.75)
            FROM ${source} WHERE ${present}`,
         );
         min = fmtNum(sRes.getChildAt(0)!.get(0));
@@ -173,8 +178,10 @@ export async function computeDeepProfile(data: Dataset): Promise<ProfileSnapshot
         median = fmtNum(sRes.getChildAt(3)!.get(0));
         stddev = fmtNum(sRes.getChildAt(4)!.get(0));
         variance = fmtNum(sRes.getChildAt(5)!.get(0));
-        q1 = String(sRes.getChildAt(6)!.get(0));
-        q3 = String(sRes.getChildAt(7)!.get(0));
+        const rawQ1 = sRes.getChildAt(6)!.get(0);
+        const rawQ3 = sRes.getChildAt(7)!.get(0);
+        q1 = rawQ1 == null ? null : String(rawQ1);
+        q3 = rawQ3 == null ? null : String(rawQ3);
 
         const minVal = Number(sRes.getChildAt(0)!.get(0));
         const maxVal = Number(sRes.getChildAt(1)!.get(0));
@@ -183,7 +190,7 @@ export async function computeDeepProfile(data: Dataset): Promise<ProfileSnapshot
           const step = (maxVal - minVal) / buckets;
           const hRes = await conn.query(
             `SELECT LEAST(${buckets - 1}, GREATEST(0, floor((${col}::DOUBLE - ${minVal}) / ${step})))::INTEGER AS b, count(*) AS cnt
-             FROM ${source} WHERE ${present} GROUP BY 1 ORDER BY 1`,
+             FROM ${source} WHERE ${present} AND isfinite(${col}::DOUBLE) GROUP BY 1 ORDER BY 1`,
           );
           const countMap = new Map<number, number>();
           for (let r = 0; r < hRes.numRows; r++) {
@@ -536,7 +543,7 @@ export async function evaluateQualityRule(data: Dataset, rule: QualityRule): Pro
         checks.push(`try_cast(${cid} AS DOUBLE) > ${mx}`);
       }
       if (!checks.length) return { ruleId: rule.id, passed: false, failedCount: 0, failedPct: 0, whereSql: "false", error: "Specify min and/or max." };
-      failPred = `NOT (${missingCond(cid, colMeta.type)}) AND (try_cast(${cid} AS DOUBLE) IS NULL OR ${checks.join(" OR ")})`;
+      failPred = `NOT (${missingCond(cid, colMeta.type)}) AND (try_cast(${cid} AS DOUBLE) IS NULL OR NOT isfinite(try_cast(${cid} AS DOUBLE)) OR ${checks.join(" OR ")})`;
       break;
     }
     case "categories": {

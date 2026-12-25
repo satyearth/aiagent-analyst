@@ -1,7 +1,10 @@
 import jstat from "jstat";
 
 export type Group = { name: string; n: number; mean: number; variance: number };
+const ALLOWED_TESTS = new Set(["One-sample t", "One-sample Z", "Welch A/B", "ANOVA"]);
+const clampP = (p: number) => Math.max(0, Math.min(1, p));
 export function compare(groups: Group[], test: string, reference = 0, sigma = 0) {
+  if (!ALLOWED_TESTS.has(test)) throw new Error("Unsupported statistical test.");
   if (
     !groups.length ||
     groups.length > 100 ||
@@ -27,7 +30,7 @@ export function compare(groups: Group[], test: string, reference = 0, sigma = 0)
       df1,
       df2,
       F,
-      p: 1 - jstat.centralF.cdf(F, df1, df2),
+      p: clampP(1 - jstat.centralF.cdf(F, df1, df2)),
       etaSquared: between / (between + within),
     };
   }
@@ -40,12 +43,21 @@ export function compare(groups: Group[], test: string, reference = 0, sigma = 0)
   const b = second ? second.variance / second.n : 0;
   const se = Math.sqrt(a + b);
   if (!se) throw new Error("The standard error must be positive.");
-  const df = second ? (a + b) ** 2 / ((a * a) / (first.n - 1) + (b * b) / (second.n - 1)) : first.n - 1;
+  let df: number;
+  if (second) {
+    const scale = Math.max(a, b);
+    const sa = a / scale;
+    const sb = b / scale;
+    df = (sa + sb) ** 2 / ((sa * sa) / (first.n - 1) + (sb * sb) / (second.n - 1));
+  } else {
+    df = first.n - 1;
+  }
   const estimate = first.mean - (second?.mean ?? 0);
   const statistic = (estimate - reference) / se;
   const critical = z ? 1.959963984540054 : jstat.studentt.inv(0.975, df);
-  const p =
-    2 * (z ? jstat.normal.cdf(-Math.abs(statistic), 0, 1) : jstat.studentt.cdf(-Math.abs(statistic), df));
+  const p = clampP(
+    2 * (z ? jstat.normal.cdf(-Math.abs(statistic), 0, 1) : jstat.studentt.cdf(-Math.abs(statistic), df)),
+  );
   return {
     n,
     estimate,
@@ -88,7 +100,7 @@ export function independence(rows: string[][]) {
     n,
     chiSquared,
     df,
-    p: 1 - jstat.chisquare.cdf(chiSquared, df),
+    p: clampP(1 - jstat.chisquare.cdf(chiSquared, df)),
     cramersV: Math.sqrt(chiSquared / (n * Math.min(left.size - 1, right.size - 1))),
   };
 }

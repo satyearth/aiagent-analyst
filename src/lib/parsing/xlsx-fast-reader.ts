@@ -1,6 +1,9 @@
 import { strFromU8, unzipSync } from "fflate";
 import type { WorkbookSheet } from "./import-parsers";
 
+const safeFromCodePoint = (cp: number) =>
+  Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "\uFFFD";
+
 function decodeXmlEntities(text: string): string {
   if (!text.includes("&")) return text;
   return text
@@ -8,9 +11,38 @@ function decodeXmlEntities(text: string): string {
     .replaceAll("&gt;", ">")
     .replaceAll("&quot;", '"')
     .replaceAll("&apos;", "'")
-    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, code) => safeFromCodePoint(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => safeFromCodePoint(parseInt(hex, 16)))
     .replaceAll("&amp;", "&");
+}
+
+function isTagBoundary(ch: string | undefined): boolean {
+  return ch === ">" || ch === " " || ch === "\t" || ch === "\r" || ch === "\n" || ch === "/";
+}
+
+function extractTextRuns(xmlBlock: string): string {
+  const cleaned = xmlBlock.replace(/<rPh\b[\s\S]*?<\/rPh>/gi, "");
+  let out = "";
+  let tCursor = 0;
+  while (tCursor < cleaned.length) {
+    const tStart = cleaned.indexOf("<t", tCursor);
+    if (tStart === -1) break;
+    if (!isTagBoundary(cleaned[tStart + 2])) {
+      tCursor = tStart + 2;
+      continue;
+    }
+    const gt = cleaned.indexOf(">", tStart);
+    if (gt === -1) break;
+    if (cleaned[gt - 1] === "/") {
+      tCursor = gt + 1;
+      continue;
+    }
+    const tEnd = cleaned.indexOf("</t>", gt);
+    if (tEnd === -1) break;
+    out += decodeXmlEntities(cleaned.slice(gt + 1, tEnd));
+    tCursor = tEnd + 4;
+  }
+  return out;
 }
 
 function colIndexFromRef(ref: string): number {
@@ -30,26 +62,21 @@ function parseSharedStrings(xml: string): string[] {
   while (cursor < xml.length) {
     const siStart = xml.indexOf("<si", cursor);
     if (siStart === -1) break;
+    if (!isTagBoundary(xml[siStart + 3])) {
+      cursor = siStart + 3;
+      continue;
+    }
     const siEnd = xml.indexOf("</si>", siStart);
     if (siEnd === -1) break;
-    const block = xml.slice(siStart, siEnd);
-    let out = "";
-    let tCursor = 0;
-    while (tCursor < block.length) {
-      const tStart = block.indexOf("<t", tCursor);
-      if (tStart === -1) break;
-      const gt = block.indexOf(">", tStart);
-      if (gt === -1) break;
-      const tEnd = block.indexOf("</t>", gt);
-      if (tEnd === -1) break;
-      out += decodeXmlEntities(block.slice(gt + 1, tEnd));
-      tCursor = tEnd + 4;
-    }
-    strings.push(out);
+    strings.push(extractTextRuns(xml.slice(siStart, siEnd)));
     cursor = siEnd + 5;
   }
   return strings;
 }
+
+const MAX_XLSX_ROWS = 1_048_576;
+const MAX_XLSX_COLS = 16_384;
+const MAX_XLSX_PADDED_CELLS = 5_000_000;
 
 function parseSheetXmlIterative(xml: string, sharedStrings: string[]): (string | number | boolean | null)[][] {
   const rows: (string | number | boolean | null)[][] = [];
@@ -59,6 +86,10 @@ function parseSheetXmlIterative(xml: string, sharedStrings: string[]): (string |
   while (cursor < xml.length) {
     const rowStart = xml.indexOf("<row", cursor);
     if (rowStart === -1) break;
+    if (!isTagBoundary(xml[rowStart + 4])) {
+      cursor = rowStart + 4;
+      continue;
+    }
     const rowTagEnd = xml.indexOf(">", rowStart);
     if (rowTagEnd === -1) break;
     const selfClosingRow = xml[rowTagEnd - 1] === "/";
@@ -66,6 +97,9 @@ function parseSheetXmlIterative(xml: string, sharedStrings: string[]): (string |
     if (rowEnd === -1) break;
 
     if (selfClosingRow) {
+      if (rows.length >= MAX_XLSX_ROWS || (rows.length + 1) * Math.max(1, maxCols) > MAX_XLSX_PADDED_CELLS) {
+        throw new Error("Worksheet exceeds browser row or cell safety limits.");
+      }
       rows.push([]);
       cursor = rowEnd;
       continue;
@@ -74,6 +108,12 @@ function parseSheetXmlIterative(xml: string, sharedStrings: string[]): (string |
     const rowTag = xml.slice(rowStart, rowTagEnd);
     const rAttrMatch = rowTag.match(/\br="(\d+)"/i);
     const targetRowIdx = rAttrMatch ? Math.max(0, Number(rAttrMatch[1]) - 1) : rows.length;
+    if (!Number.isSafeInteger(targetRowIdx) || targetRowIdx >= MAX_XLSX_ROWS) {
+      throw new Error("Worksheet exceeds Excel's 1,048,576-row limit.");
+    }
+    if ((targetRowIdx + 1) * Math.max(1, maxCols) > MAX_XLSX_PADDED_CELLS) {
+      throw new Error("Worksheet exceeds the 5,000,000-cell browser safety limit.");
+    }
     while (rows.length < targetRowIdx) rows.push([]);
 
     const rowData: (string | number | boolean | null)[] = [];
@@ -83,6 +123,10 @@ function parseSheetXmlIterative(xml: string, sharedStrings: string[]): (string |
     while (cCursor < rowEnd) {
       const cStart = xml.indexOf("<c", cCursor);
       if (cStart === -1 || cStart >= rowEnd) break;
+      if (!isTagBoundary(xml[cStart + 2])) {
+        cCursor = cStart + 2;
+        continue;
+      }
       const cTagEnd = xml.indexOf(">", cStart);
       if (cTagEnd === -1 || cTagEnd >= rowEnd) break;
       const selfClosingCell = xml[cTagEnd - 1] === "/";
@@ -92,6 +136,9 @@ function parseSheetXmlIterative(xml: string, sharedStrings: string[]): (string |
       const cTag = xml.slice(cStart, cTagEnd);
       const refMatch = cTag.match(/\br="([A-Z]+\d+)"/i);
       const colIdx = refMatch ? colIndexFromRef(refMatch[1]) : implicitCol;
+      if (!Number.isSafeInteger(colIdx) || colIdx >= MAX_XLSX_COLS) {
+        throw new Error("Worksheet exceeds Excel's 16,384-column limit.");
+      }
       implicitCol = colIdx + 1;
 
       if (!selfClosingCell) {
@@ -101,19 +148,15 @@ function parseSheetXmlIterative(xml: string, sharedStrings: string[]): (string |
         let value: string | number | boolean | null = null;
 
         if (cellType === "inlineStr") {
-          const tStart = inner.indexOf("<t");
-          if (tStart !== -1) {
-            const gt = inner.indexOf(">", tStart);
-            const tEnd = gt !== -1 ? inner.indexOf("</t>", gt) : -1;
-            if (gt !== -1 && tEnd !== -1) {
-              value = decodeXmlEntities(inner.slice(gt + 1, tEnd));
-            }
-          }
+          value = extractTextRuns(inner);
         } else {
-          const vStart = inner.indexOf("<v");
+          let vStart = inner.indexOf("<v");
+          while (vStart !== -1 && !isTagBoundary(inner[vStart + 2])) {
+            vStart = inner.indexOf("<v", vStart + 2);
+          }
           if (vStart !== -1) {
             const gt = inner.indexOf(">", vStart);
-            const vEnd = gt !== -1 ? inner.indexOf("</v>", gt) : -1;
+            const vEnd = gt !== -1 && inner[gt - 1] !== "/" ? inner.indexOf("</v>", gt) : -1;
             if (gt !== -1 && vEnd !== -1) {
               const rawText = decodeXmlEntities(inner.slice(gt + 1, vEnd));
               if (cellType === "s") {
@@ -131,9 +174,13 @@ function parseSheetXmlIterative(xml: string, sharedStrings: string[]): (string |
         }
 
         if (value !== null) {
+          const nextMaxCols = Math.max(maxCols, colIdx + 1);
+          if ((rows.length + 1) * nextMaxCols > MAX_XLSX_PADDED_CELLS) {
+            throw new Error("Worksheet exceeds the 5,000,000-cell browser safety limit.");
+          }
           while (rowData.length < colIdx) rowData.push(null);
           rowData[colIdx] = value;
-          if (rowData.length > maxCols) maxCols = rowData.length;
+          maxCols = nextMaxCols;
         }
       }
 
@@ -144,6 +191,9 @@ function parseSheetXmlIterative(xml: string, sharedStrings: string[]): (string |
     cursor = rowEnd + 6;
   }
 
+  if (rows.length * maxCols > MAX_XLSX_PADDED_CELLS) {
+    throw new Error("Worksheet exceeds the 5,000,000-cell browser safety limit.");
+  }
   for (const row of rows) {
     while (row.length < maxCols) row.push(null);
   }
@@ -175,10 +225,14 @@ export async function readXlsxIterativeFallback(file: Blob, simpleOnly = false):
   if (!workbookXml) throw new Error("Missing xl/workbook.xml inside .xlsx archive.");
 
   const relTargets = new Map<string, string>();
-  for (const m of relsXml.matchAll(/<Relationship\b[^>]*\bId="([^"]+)"[^>]*\bTarget="([^"]+)"/gi)) {
-    let target = m[2].replace(/^\/+/, "");
+  for (const m of relsXml.matchAll(/<Relationship\b([^>]+)\/?>/gi)) {
+    const attrs = m[1];
+    const idMatch = attrs.match(/\bId="([^"]+)"/i);
+    const targetMatch = attrs.match(/\bTarget="([^"]+)"/i);
+    if (!idMatch || !targetMatch) continue;
+    let target = decodeXmlEntities(targetMatch[1]).replace(/^\/+/, "");
     if (!target.startsWith("xl/")) target = "xl/" + target.replace(/^\.?\//, "");
-    relTargets.set(m[1], target);
+    relTargets.set(idMatch[1], target);
   }
 
   const sharedStrings = entries["xl/sharedStrings.xml"]

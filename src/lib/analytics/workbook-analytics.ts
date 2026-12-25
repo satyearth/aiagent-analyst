@@ -737,7 +737,7 @@ async function analyzeWorkbook(
   if (discount && !discountCol) limitations.push("Discount units are unclear. No discount was deducted from quantity × price.");
   if (dimensions.some(f => /customer|client/i.test(f.name))) limitations.push("Customer names group records by spelling. Different people may share a name.");
   let amountLabel = recorded ? "Recorded sales" : discountCol ? "Net sales" : "Gross sales";
-  const num = (name:string, prefix="") => `CAST(${prefix}${identifier(name)} AS DOUBLE)`;
+  const num = (name:string, prefix="") => `CASE WHEN isfinite(CAST(${prefix}${identifier(name)} AS DOUBLE)) THEN CAST(${prefix}${identifier(name)} AS DOUBLE) END`;
   const qExpr = num(qtyCol.name);
   const pExpr = num(priceCol.name);
   const derived = (prefix="") => `(${num(qtyCol.name,prefix)} * ${num(priceCol.name,prefix)}${discountCol ? " - " + num(discountCol.name,prefix) : ""})`;
@@ -1042,7 +1042,9 @@ async function analyzeWorkbook(
         });
       }
     } else {
-      limitations.push(`Product unit cost currency (${costCurrency}) does not match sales currency (${currency}), so gross profit was skipped.`);
+      limitations.push(costCurrency
+        ? `Product unit cost currency (${costCurrency}) does not match sales currency (${currency}), so gross profit was skipped.`
+        : "Product unit cost currency is missing or does not match sales currency, so gross profit was skipped.");
     }
   } else if (productEntry && productRel) {
     limitations.push("Gross profit omitted because transaction amounts or discount units could not be reconciled.");
@@ -1144,7 +1146,7 @@ async function analyzeWorkbook(
       const unmRes = await query(sales, `
         SELECT count(*) FILTER (WHERE c.${identifier(ccCol)} IS NULL)
         FROM ${salesSource} s
-        LEFT JOIN ${table(cust.id)} c ON ${lookupPredicate(customerRel,sales.id,'c')}${salesJoinWhere}
+        LEFT JOIN ${relation(cust.id)} c ON ${lookupPredicate(customerRel,sales.id,'c')}${salesJoinWhere}
       `);
       const unmatched = Number(unmRes.rows[0]?.[0] ?? 0);
       if (unmatched > 0) {
@@ -1154,7 +1156,7 @@ async function analyzeWorkbook(
       const customerId = `trim(CAST(s.${identifier(custKeyCol.name)} AS VARCHAR))`;
       const label = customerName ? `coalesce(trim(CAST(c.${identifier(customerName.name)} AS VARCHAR)),'Unmatched') || ' · ' || ${customerId}` : customerId;
       const ranking = await query(sales, `SELECT ${label},round(sum(${joinedSales}),2)
-        FROM ${salesSource} s LEFT JOIN ${table(cust.id)} c ON ${lookupPredicate(customerRel,sales.id,'c')}${salesJoinWhere}
+        FROM ${salesSource} s LEFT JOIN ${relation(cust.id)} c ON ${lookupPredicate(customerRel,sales.id,'c')}${salesJoinWhere}
         GROUP BY 1 ORDER BY 2 DESC,1 LIMIT 10`);
       charts.push({
         title:"Top customers by net sales", note:"Grouped by customer ID",
@@ -1167,7 +1169,7 @@ async function analyzeWorkbook(
           SELECT COALESCE(trim(CAST(c.${identifier(segCol.name)} AS VARCHAR)), 'Unmatched') AS grp,
                  ROUND(sum(${joinedSales}), 2) AS net_sales
           FROM ${salesSource} s
-          LEFT JOIN ${table(cust.id)} c ON ${lookupPredicate(customerRel,sales.id,'c')}${salesJoinWhere}
+          LEFT JOIN ${relation(cust.id)} c ON ${lookupPredicate(customerRel,sales.id,'c')}${salesJoinWhere}
           GROUP BY 1 ORDER BY 2 DESC
         `);
         charts.push({
@@ -1229,7 +1231,16 @@ async function analyzeWorkbook(
       const eStart = epRes.rows[0]?.[0] ?? "";
       const eEnd = epRes.rows[0]?.[1] ?? "";
       expRange = eStart && eEnd ? `${eStart} to ${eEnd}` : "";
-      expPeriodOk = Boolean(salesStart && salesEnd && eStart && eEnd && eStart.slice(0,7) === salesStart.slice(0,7) && eEnd.slice(0,7) === salesEnd.slice(0,7));
+      if (dateCol && salesStart && salesEnd && eStart && eEnd && eStart.slice(0,7) === salesStart.slice(0,7) && eEnd.slice(0,7) === salesEnd.slice(0,7)) {
+        const sdSql = safeDateSql(identifier(dateCol.name), dateCol.type);
+        const [sMonths, eMonths] = await Promise.all([
+          query(sales, `SELECT DISTINCT strftime(${sdSql}, '%Y-%m') AS m FROM ${salesSource}${salesPreds.length ? `${salesWhere} AND ${sdSql} IS NOT NULL` : ` WHERE ${sdSql} IS NOT NULL`} ORDER BY 1`),
+          query(exp, `SELECT DISTINCT strftime(${edSql}, '%Y-%m') AS m FROM ${relation(exp.id)}${expPreds.length ? `${expWhere} AND ${edSql} IS NOT NULL` : ` WHERE ${edSql} IS NOT NULL`} ORDER BY 1`),
+        ]);
+        const sList = sMonths.rows.map(r => r[0]).filter(Boolean);
+        const eList = eMonths.rows.map(r => r[0]).filter(Boolean);
+        expPeriodOk = sList.length > 0 && sList.length === eList.length && sList.every((m, i) => m === eList[i]);
+      }
     }
 
     const currencyOk = Boolean(currency && expCurr && currency === expCurr);
@@ -1334,7 +1345,16 @@ async function analyzeWorkbook(
     }
   }
 
-  if (orders && valid===records && /order/i.test(order!.name)) kpis.push(metric("Average order value",netSales/orders,money(netSales/orders),"Per distinct order",amountLabel+" divided by distinct orders"));
+  if (orders && valid===records && /(order|invoice)/i.test(order!.name)) {
+    const isInvoice = /invoice/i.test(order!.name);
+    kpis.push(metric(
+      isInvoice ? "Average invoice value" : "Average order value",
+      netSales/orders,
+      money(netSales/orders),
+      isInvoice ? "Per distinct invoice" : "Per distinct order",
+      amountLabel + (isInvoice ? " divided by distinct invoices" : " divided by distinct orders"),
+    ));
+  }
   if (grossProfit!==undefined && netSales>0) {
     const margin = 100*grossProfit/netSales;
     kpis.push(metric("Gross margin",margin,fmtPercent(margin),"After product costs","Gross profit / net sales"));

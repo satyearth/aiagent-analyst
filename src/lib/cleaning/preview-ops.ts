@@ -1,6 +1,6 @@
 import { query } from "@/lib/analytics/analytics";
 import { type Dataset } from "@/lib/storage/catalog";
-import { database, ensureTable, identifier, inspect, literal, table } from "@/lib/database/engine";
+import { database, ensureTable, identifier, inspect, literal, safeType, table } from "@/lib/database/engine";
 
 export interface ColumnMiniProfile {
   name: string;
@@ -138,11 +138,13 @@ function replaceExpr(colExpr: string, colType: string, spec: FindReplaceSpec): s
   } else {
     // Case-insensitive literal replacement using DuckDB regexp_replace with escaped regex pattern.
     const escaped = spec.find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    replacedStr = `regexp_replace(${asStr}, ${literal("(?i)" + escaped)}, ${literal(spec.replace)}, 'g')`;
+    const escapedReplace = spec.replace.replaceAll("\\", "\\\\");
+    replacedStr = `regexp_replace(${asStr}, ${literal("(?i)" + escaped)}, ${literal(escapedReplace)}, 'g')`;
   }
-  const castTarget = /VARCHAR|TEXT|STRING/i.test(colType)
+  const target = safeType(colType);
+  const castTarget = /VARCHAR|TEXT|STRING|CHAR/i.test(target)
     ? replacedStr
-    : `try_cast(${replacedStr} AS ${colType})`;
+    : `try_cast(${replacedStr} AS ${target})`;
   return `CASE WHEN ${pred} THEN ${castTarget} ELSE ${colExpr} END`;
 }
 
@@ -173,7 +175,7 @@ export async function previewFindReplace(data: Dataset, spec: FindReplaceSpec): 
       const cnt = Number((await conn.query(`SELECT count(*) FROM ${table(data.id)} WHERE ${pred}`)).getChildAt(0)!.get(0) ?? 0);
       affectedCells += cnt;
       if (samples.length < 10 && cnt > 0) {
-        const ridSel = hasRowIdCol ? "0 AS __rid" : "rowid AS __rid";
+        const ridSel = hasRowIdCol ? "NULL::INTEGER AS __rid" : "rowid AS __rid";
         const sampRes = await conn.query(
           `SELECT ${ridSel}, CAST(${cid} AS VARCHAR) AS b, CAST(${replaceExpr(cid, c.type, spec)} AS VARCHAR) AS a FROM ${table(data.id)} WHERE ${pred} LIMIT ${10 - samples.length}`,
         );
@@ -181,8 +183,9 @@ export async function previewFindReplace(data: Dataset, spec: FindReplaceSpec): 
         const bVec = sampRes.getChildAt(1)!;
         const aVec = sampRes.getChildAt(2)!;
         for (let i = 0; i < sampRes.numRows; i++) {
+          const ridVal = rVec.get(i);
           samples.push({
-            rowId: Number(rVec.get(i) ?? 0),
+            rowId: ridVal == null ? -1 : Number(ridVal),
             column: c.name,
             before: bVec.get(i) as string | null,
             after: aVec.get(i) as string | null,
@@ -221,12 +224,16 @@ export async function commitDataEdits(
 
     // Validate typed cell edits upfront so we fail cleanly before exporting.
     for (const edit of edits) {
+      if (!Number.isSafeInteger(edit.rowId) || edit.rowId < 0) {
+        throw new Error(`Invalid row index: ${edit.rowId}`);
+      }
       const col = data.columns.find(c => c.name === edit.column);
       if (!col) throw new Error(`Unknown column: ${edit.column}`);
-      if (edit.newValue !== null && edit.newValue !== "" && !/VARCHAR|TEXT|STRING/i.test(col.type)) {
-        const chk = await conn.query(`SELECT try_cast(${literal(edit.newValue)} AS ${col.type}) IS NOT NULL`);
+      const target = safeType(col.type);
+      if (edit.newValue !== null && edit.newValue !== "" && !/VARCHAR|TEXT|STRING|CHAR/i.test(target)) {
+        const chk = await conn.query(`SELECT try_cast(${literal(edit.newValue)} AS ${target}) IS NOT NULL`);
         if (!chk.getChildAt(0)!.get(0)) {
-          throw new Error(`Value "${edit.newValue}" cannot convert to ${col.type} in column "${col.name}".`);
+          throw new Error(`Value "${edit.newValue}" cannot convert to ${target} in column "${col.name}".`);
         }
       }
     }
@@ -240,6 +247,7 @@ export async function commitDataEdits(
 
     const projection = data.columns.map(col => {
       const cid = identifier(col.name);
+      const target = safeType(col.type);
       let expr = cid;
       if (opts.findReplace && (opts.findReplace.column === "__all__" || opts.findReplace.column === col.name)) {
         expr = replaceExpr(expr, col.type, opts.findReplace);
@@ -247,12 +255,12 @@ export async function commitDataEdits(
       const colEdits = byCol.get(col.name);
       if (colEdits?.length) {
         const branches = colEdits.map(ce => {
-          const valSql = ce.newValue === null
-            ? `CAST(NULL AS ${col.type})`
-            : /VARCHAR|TEXT|STRING/i.test(col.type)
+          const valSql = ce.newValue === null || (ce.newValue === "" && !/VARCHAR|TEXT|STRING|CHAR/i.test(target))
+            ? `CAST(NULL AS ${target})`
+            : /VARCHAR|TEXT|STRING|CHAR/i.test(target)
               ? literal(ce.newValue)
-              : `try_cast(${literal(ce.newValue)} AS ${col.type})`;
-          return `WHEN rowid = ${Math.trunc(ce.rowId)} THEN ${valSql}`;
+              : `CAST(${literal(ce.newValue)} AS ${target})`;
+          return `WHEN rowid = ${ce.rowId} THEN ${valSql}`;
         }).join(" ");
         expr = `CASE ${branches} ELSE ${expr} END`;
       }

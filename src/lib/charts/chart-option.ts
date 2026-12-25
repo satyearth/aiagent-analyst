@@ -17,6 +17,23 @@ export interface ChartVisualOptions {
   legend?: boolean;
 }
 
+function finiteNumber(raw: string | null | undefined): number | null {
+  if (raw == null || raw === "") return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+function finiteExtent(values: number[]): [number, number] {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const v of values) {
+    if (!Number.isFinite(v)) continue;
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  return min <= max ? [min, max] : [0, 0];
+}
+
 export function buildChartOption(
   result: Result,
   kind: string,
@@ -53,10 +70,17 @@ export function buildChartOption(
     return Number.isNaN(date.getTime()) ? label : date.toLocaleDateString("en-US", {month:"short",year:"2-digit",timeZone:"UTC"});
   };
   const cats = rows.map(r => r[0] ?? "NULL");
-  const values = rows.map(r => (r[1] === null ? null : Number(r[1])));
+  const values = rows.map(r => finiteNumber(r[1]));
   if (kind === "map") {
     const longitude = result.columns.findIndex(name => /^(lon|lng|longitude)$/i.test(name));
     const latitude = result.columns.findIndex(name => /^(lat|latitude)$/i.test(name));
+    const coords = longitude >= 0 && latitude >= 0
+      ? rows.flatMap(row => {
+          const lon = finiteNumber(row[longitude]);
+          const lat = finiteNumber(row[latitude]);
+          return lon !== null && lat !== null ? [[lon, lat]] : [];
+        })
+      : [];
     return {
       ...chartChrome(theme),
       tooltip: chartTooltip(theme),
@@ -64,7 +88,7 @@ export function buildChartOption(
       series: [{
         type: "scatter", coordinateSystem: "geo", symbolSize: 8,
         dimensions: ["Longitude", "Latitude"], itemStyle: {color: baseColor},
-        data: rows.map(row => [Number(row[longitude]), Number(row[latitude])]),
+        data: coords,
       }],
     } as EChartsOption;
   }
@@ -74,11 +98,17 @@ export function buildChartOption(
     }]} as EChartsOption;
   }
   if(kind==="bubble"){
-    const max=Math.max(...rows.map(row=>Number(row[2])));
+    const bubbleData = rows.flatMap(row => {
+      const x = finiteNumber(row[0]);
+      const y = finiteNumber(row[1]);
+      const s = finiteNumber(row[2]);
+      return x !== null && y !== null && s !== null && s >= 0 ? [[x, y, s]] : [];
+    });
+    const [, max] = finiteExtent(bubbleData.map(d => d[2]));
     return {...chartChrome(theme),tooltip,color:palette,
       xAxis:{...chartAxis(theme),type:"value"},yAxis:{...chartAxis(theme),type:"value"},
-      series:[{type:"scatter",dimensions:result.columns,data:rows.filter(row=>row.every(value=>value!=null)).map(row=>row.map(Number)),
-        symbolSize:(values:number[])=>Math.max(3,44*Math.sqrt(values[2]/max))}]
+      series:[{type:"scatter",dimensions:result.columns,data:bubbleData,
+        symbolSize:(values:number[])=>max>0?Math.max(3,44*Math.sqrt(Math.max(0,values[2])/max)):6}]
     } as EChartsOption;
   }
   if (["paired-line","grouped","stacked"].includes(kind)) {
@@ -130,6 +160,13 @@ export function buildChartOption(
   const ys = Array.from(new Set(rows.map(r => r[1] ?? "NULL")));
   const xs = Array.from(new Set(cats));
   const mixed = kind === "heatmap";
+  const heatmapData = mixed
+    ? rows.flatMap(r => {
+        const v = finiteNumber(r[2]);
+        return v !== null ? [[xs.indexOf(r[0] ?? "NULL"), ys.indexOf(r[1] ?? "NULL"), v] as [number, number, number]] : [];
+      })
+    : [];
+  const [heatMin, heatMax] = mixed ? finiteExtent(heatmapData.map(d => d[2])) : [0, 0];
   const horizontal = kind === "bar" && rows.length <= 12 && (rows.length >= 4 || cats.some(c=>c.length>12));
   const line = ["line", "area"].includes(kind);
 
@@ -139,7 +176,10 @@ export function buildChartOption(
         roam: false,
         breadcrumb: { show: false },
         itemStyle: { borderColor: theme.surface, borderWidth: 2, borderRadius: 6 },
-        data: rows.map((_, i) => ({ name: cats[i], value: Math.max(0, values[i] ?? 0) })),
+        data: rows.flatMap((_, i) => {
+          const v = values[i];
+          return v !== null && Number.isFinite(v) ? [{ name: cats[i], value: Math.max(0, v) }] : [];
+        }),
       }
     : pie
       ? {
@@ -153,12 +193,20 @@ export function buildChartOption(
         ? {
             type: "heatmap",
             itemStyle: { borderRadius: 3 },
-            data: rows.filter(r => r[2] !== null).map(r => [xs.indexOf(r[0] ?? "NULL"), ys.indexOf(r[1] ?? "NULL"), Number(r[2])]),
+            data: heatmapData,
           }
         : kind === "scatter"
-          ? { type: "scatter", symbolSize: 9, data: rows.map(r => r.map(Number)) }
+          ? {
+              type: "scatter",
+              symbolSize: 9,
+              data: rows.flatMap(r => {
+                const x = finiteNumber(r[0]);
+                const y = finiteNumber(r[1]);
+                return x !== null && y !== null ? [[x, y]] : [];
+              }),
+            }
           : kind === "box"
-            ? { type: "boxplot", data: rows.map(r => r.slice(1).map(v => (v === null ? null : Number(v)))) }
+            ? { type: "boxplot", data: rows.map(r => r.slice(1).map(v => finiteNumber(v))) }
             : {
                 name: result.columns[1] ?? "Value",
                 type: line ? "line" : "bar",
@@ -208,8 +256,8 @@ export function buildChartOption(
     visualMap: mixed
       ? {
           show: false,
-          min: Math.min(...rows.map(r => Number(r[2]))),
-          max: Math.max(...rows.map(r => Number(r[2]))),
+          min: heatMin,
+          max: heatMax,
           inRange: { color: [theme.tint, baseColor] },
         }
       : undefined,
