@@ -20,6 +20,8 @@ let state: LocalAiSnapshot = {
 };
 
 let worker: Worker | undefined;
+let initPromise: Promise<void> | undefined;
+let initGeneration = 0;
 const listeners = new Set<() => void>();
 const pending = new Map<string, { resolve: (val: unknown) => void; reject: (err: Error) => void }>();
 
@@ -82,13 +84,35 @@ function ensureWorker(): Worker {
   return instance;
 }
 
-function sendWorker<T>(type: "plan" | "init" | "analyze" | "narrative" | "unload", payload?: string): Promise<T> {
+function sendWorker<T>(
+  type: "plan" | "init" | "analyze" | "narrative" | "unload",
+  payload?: string,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error("Local AI request cancelled."));
+  }
   const id = crypto.randomUUID();
   const w = ensureWorker();
   return new Promise<T>((resolve, reject) => {
+    const cleanup = () => {
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      pending.delete(id);
+      cleanup();
+      reject(signal?.reason instanceof Error ? signal.reason : new Error("Local AI request cancelled."));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
     pending.set(id, {
-      resolve: val => resolve(val as T),
-      reject,
+      resolve: val => {
+        cleanup();
+        resolve(val as T);
+      },
+      reject: err => {
+        cleanup();
+        reject(err);
+      },
     });
     w.postMessage({ type, requestId: id, payload });
   });
@@ -123,32 +147,43 @@ export async function detectLocalAiHardware(): Promise<{ supported: boolean; det
   }
 }
 
-export async function enableEnhancedLocalIntelligence(): Promise<void> {
-  if (state.status === "ready" || state.status === "downloading") return;
+export function enableEnhancedLocalIntelligence(): Promise<void> {
+  if (state.status === "ready") return Promise.resolve();
+  if (initPromise) return initPromise;
+  const current = ++initGeneration;
   emit({ status: "downloading", progressText: "Checking WebGPU hardware…", progressRatio: 0, reason: undefined });
-  try {
-    const res = await sendWorker<{ modelId: string }>("init");
-    emit({
-      status: "ready",
-      modelId: res.modelId,
-      progressText: "Local model ready",
-      progressRatio: 1,
-      supported: true,
-      reason: undefined,
+  initPromise = sendWorker<{ modelId: string }>("init")
+    .then(res => {
+      if (current !== initGeneration) return;
+      emit({
+        status: "ready",
+        modelId: res.modelId,
+        progressText: "Local model ready",
+        progressRatio: 1,
+        supported: true,
+        reason: undefined,
+      });
+    })
+    .catch(err => {
+      if (current !== initGeneration) return;
+      const message = err instanceof Error ? err.message : String(err);
+      const unsupported = /WebGPU|memory|adapter/i.test(message);
+      emit({
+        status: unsupported ? "unsupported" : "error",
+        reason: message,
+        progressText: "",
+        progressRatio: 0,
+      });
+    })
+    .finally(() => {
+      if (current === initGeneration) initPromise = undefined;
     });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    const unsupported = /WebGPU|memory|adapter/i.test(message);
-    emit({
-      status: unsupported ? "unsupported" : "error",
-      reason: message,
-      progressText: "",
-      progressRatio: 0,
-    });
-  }
+  return initPromise;
 }
 
 export function cancelEnhancedLocalIntelligence() {
+  initGeneration++;
+  initPromise = undefined;
   if (worker) {
     worker.terminate();
     worker = undefined;
@@ -253,7 +288,7 @@ export async function requestGroundedReportSummary(facts: string[], fallbackSumm
   }
 }
 
-export async function localPlan(payload: string) {
-  const reply = await sendWorker<{content:string}>("plan",payload);
+export async function localPlan(payload: string, signal?: AbortSignal) {
+  const reply = await sendWorker<{ content: string }>("plan", payload, signal);
   return reply.content;
 }

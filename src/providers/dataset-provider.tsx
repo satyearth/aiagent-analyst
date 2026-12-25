@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useCallback, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   changeProject,
   collectGarbage,
@@ -36,41 +36,65 @@ const Context = createContext<{
 export function DatasetProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<Awaited<ReturnType<typeof loadCatalog>>>();
   const [error, setError] = useState("");
-  const generation=useRef(0);
-  const advanceGeneration=useCallback(()=>++generation.current,[]);
-  const refresh=useCallback(async()=>{
-    const current=advanceGeneration();
-    const snapshot=await loadCatalog();
-    if(current===generation.current)setState(snapshot);
-  },[advanceGeneration]);
+  const generation = useRef(0);
+  const channelRef = useRef<BroadcastChannel | null>(null);
+  const advanceGeneration = useCallback(() => ++generation.current, []);
+
+  const refresh = useCallback(async () => {
+    const current = advanceGeneration();
+    try {
+      const snapshot = await loadCatalog();
+      if (current === generation.current) {
+        setState(snapshot);
+        setError("");
+      }
+    } catch (e) {
+      if (current === generation.current) setError(String(e));
+      throw e;
+    }
+  }, [advanceGeneration]);
 
   useEffect(() => {
-    void refresh().catch(e => setError(String(e)));
+    void refresh().catch(() => {});
     void collectGarbage().catch(() => {});
-    const channel = new BroadcastChannel("cleanlytics-catalog");
-    channel.onmessage = () => { void refresh().catch(e => setError(String(e))); };
-    return () => { advanceGeneration(); channel.close(); };
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        channel = new BroadcastChannel("cleanlytics-catalog");
+        channel.onmessage = () => { void refresh().catch(() => {}); };
+        channelRef.current = channel;
+      } catch {
+        channel = null;
+      }
+    }
+    return () => {
+      advanceGeneration();
+      if (channelRef.current === channel) channelRef.current = null;
+      channel?.close();
+    };
   }, [advanceGeneration, refresh]);
 
-  async function changed() {
+  const changed = useCallback(async () => {
     await refresh();
-    const channel = new BroadcastChannel("cleanlytics-catalog");
-    channel.postMessage("refresh");
-    channel.close();
-  }
-
-  async function select(id: string) {
     try {
-      const projectId = state?.project.id ?? (await loadCatalog()).project.id;
+      channelRef.current?.postMessage("refresh");
+    } catch {
+      /* Channel may be closed or unsupported. */
+    }
+  }, [refresh]);
+
+  const select = useCallback(async (id: string) => {
+    try {
+      const projectId = (await loadCatalog()).project.id;
       await selectDataset(projectId, id);
       await changed();
-      setError("");
-    } catch (e) { setError(String(e)); }
-  }
+    } catch (e) {
+      setError(String(e));
+    }
+  }, [changed]);
 
-  async function save(data: Dataset, file: File) {
-    const current = await loadCatalog();
-    const projectId = data.projectId ?? current.project.id;
+  const save = useCallback(async (data: Dataset, file: File) => {
+    const projectId = data.projectId ?? (await loadCatalog()).project.id;
     await saveDataset(projectId, data, file);
     if (!data.parentId) {
       const entry: ImportHistoryEntry = {
@@ -86,45 +110,44 @@ export function DatasetProvider({ children }: { children: ReactNode }) {
         fingerprint: data.fingerprint,
         importedAt: Date.now(),
       };
-      await editProject(projectId, p => ({ importHistory: [entry, ...(p.importHistory ?? [])].slice(0, 25) }));
+      await editProject(projectId, (p) => ({ importHistory: [entry, ...(p.importHistory ?? [])].slice(0, 25) }));
     }
     await changed();
-  }
+  }, [changed]);
 
-  async function saveUpload(projectName: string, items: { dataset: Dataset; file: File }[]) {
-    const saved = await saveUploadBatch(projectName, items, state?.project.id);
+  const saveUpload = useCallback(async (projectName: string, items: { dataset: Dataset; file: File }[]) => {
+    const current = await loadCatalog();
+    const saved = await saveUploadBatch(projectName, items, current.project.id);
     await changed();
-    setError("");
     return saved;
-  }
+  }, [changed]);
 
-  async function openProjectDataset(projectId: string, datasetId: string) {
+  const openProjectDataset = useCallback(async (projectId: string, datasetId: string) => {
     await changeProject("open", projectId);
     await selectDataset(projectId, datasetId);
     await changed();
-    setError("");
-  }
+  }, [changed]);
 
-  async function manage(action: ProjectAction, id: string, name?: string) {
+  const manage = useCallback(async (action: ProjectAction, id: string, name?: string) => {
     await changeProject(action, id, name);
     await changed();
-  }
+  }, [changed]);
 
-  async function updateProject(change: (p: Project) => Partial<Project>) {
+  const updateProject = useCallback(async (change: (p: Project) => Partial<Project>) => {
     const current = await loadCatalog();
     const updated = await editProject(current.project.id, change);
     await changed();
     return updated;
-  }
+  }, [changed]);
 
-  async function restore(file: File) {
+  const restore = useCallback(async (file: File) => {
     const { importProjectBackup } = await import("@/lib/storage/backup");
     const restored = await importProjectBackup(file);
     await changed();
     return restored;
-  }
+  }, [changed]);
 
-  return <Context.Provider value={{
+  const value = useMemo(() => ({
     datasets: state?.datasets ?? [],
     projects: state?.projects ?? [],
     projectStats: state?.projectStats ?? {},
@@ -140,7 +163,9 @@ export function DatasetProvider({ children }: { children: ReactNode }) {
     updateProject,
     restore,
     refreshAll: changed,
-  }}>
+  }), [state, error, select, save, saveUpload, openProjectDataset, manage, updateProject, restore, changed]);
+
+  return <Context.Provider value={value}>
     {children}
   </Context.Provider>;
 }

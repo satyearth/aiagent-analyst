@@ -1,7 +1,11 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
+
+const require = createRequire(import.meta.url);
+const nextBin = require.resolve("next/dist/bin/next");
 
 const flags = new Set(process.argv.slice(2));
 const port = process.env.TEST_PORT || "3175";
@@ -15,6 +19,15 @@ const launchOpts = {
   ...(channel ? { channel } : {}),
   headless: true,
 };
+
+function stopServer(proc) {
+  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
+  if (process.platform === "win32" && proc.pid) {
+    spawnSync("taskkill", ["/T", "/F", "/PID", String(proc.pid)], { stdio: "ignore", windowsHide: true });
+  } else {
+    proc.kill("SIGTERM");
+  }
+}
 
 async function runBrowserSuite(label, fn) {
   const browser = await chromium.launch(launchOpts);
@@ -43,15 +56,33 @@ async function runBrowserSuite(label, fn) {
 
 const server = process.env.TEST_URL
   ? undefined
-  : spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", port], {
+  : spawn(process.execPath, [nextBin, "start", "-H", "127.0.0.1", "-p", port], {
       stdio: "inherit",
       windowsHide: true,
     });
-process.on("exit", () => server?.kill());
-
-for (let i = 0; i < 60; i++) {
-  if (await fetch(base).then(r => r.ok).catch(() => false)) break;
-  await delay(250);
+if (server) {
+  process.on("exit", () => stopServer(server));
+  for (const sig of ["SIGINT", "SIGTERM"]) {
+    process.once(sig, () => {
+      stopServer(server);
+      process.exit(130);
+    });
+  }
+  let ready = false;
+  for (let i = 0; i < 60; i++) {
+    if (server.exitCode !== null) {
+      throw new Error(`Test server exited early with code ${server.exitCode} (is port ${port} busy?)`);
+    }
+    if (await fetch(base).then(r => r.ok).catch(() => false)) {
+      ready = true;
+      break;
+    }
+    await delay(250);
+  }
+  if (!ready) {
+    stopServer(server);
+    throw new Error(`Test server did not become ready at ${base} within 15s`);
+  }
 }
 
 try {
@@ -113,5 +144,5 @@ try {
     }
   }
 } finally {
-  server?.kill();
+  stopServer(server);
 }

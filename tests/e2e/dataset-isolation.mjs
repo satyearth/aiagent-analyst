@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
 const encoder = v => strToU8(v);
@@ -202,7 +203,7 @@ export async function verifyDatasetIsolation(page, base) {
 }
 
 export async function verifyIsolationRestart(chromium, base, launchOpts) {
-  const profile = await mkdtemp(resolve(".next", "isolation-restart-"));
+  const profile = await mkdtemp(join(tmpdir(), "analyst-isolation-restart-"));
   const launch = () => chromium.launchPersistentContext(profile, { ...launchOpts, serviceWorkers: "block" });
   let context;
   try {
@@ -248,6 +249,6 @@ export async function verifyIsolationRestart(chromium, base, launchOpts) {
     console.log("Browser restart recovery passed with strict isolation preserved.");
   } finally {
     await context?.close().catch(() => {});
-    await rm(profile, { recursive: true, force: true }).catch(() => {});
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
   }
 }

@@ -1,7 +1,7 @@
 import { currencyInName, words } from "@/lib/analytics/semantic-analysis";
 import { z } from "zod";
 import type { Dataset } from "@/lib/storage/catalog";
-import { database, ensureTable, identifier as id, literal, table, inspectWithMeta } from "@/lib/database/engine";
+import { database, ensureTable, identifier as id, literal, safeType, table, inspectWithMeta } from "@/lib/database/engine";
 import { compileSelect } from "@/lib/database/select";
 import { cleaningPlan, parsedNumber } from "@/lib/cleaning/cleaning";
 import { operations, castTypes } from "@/lib/cleaning/cleaning-options";
@@ -65,7 +65,7 @@ async function compile(conn:Connection, data:Dataset, source:string, step:Transf
     case "Reorder": return all([...new Set([...keys(),...names.map(id)])].join(", "));
     case "Cast":
       if(!castTypes.includes(step.value)) throw new Error("Choose a supported target type.");
-      return all(`* REPLACE(CAST(${column()} AS ${step.value}) AS ${column()})`);
+      return all(`* REPLACE(CAST(${column()} AS ${safeType(step.value)}) AS ${column()})`);
     case "Split":
       if(!step.value) throw new Error("Enter a delimiter.");
       if (!step.name.trim() || [step.name+"_1",step.name+"_2"].some(n=>names.some(c=>c.toLowerCase()===n.toLowerCase()))) throw new Error("Choose a unique split prefix.");
@@ -78,6 +78,8 @@ async function compile(conn:Connection, data:Dataset, source:string, step:Transf
     }
     case "Pivot": {
       const dim=column(), measure=field(step.second);
+      const measureCol=data.columns.find(c=>c.name===step.second);
+      if(!measureCol || !numberType.test(measureCol.type)) throw new Error("Choose a numeric measure for Pivot.");
       const distinct=await conn.query(`SELECT DISTINCT CAST(${dim} AS VARCHAR) FROM ${source} WHERE ${dim} IS NOT NULL ORDER BY 1 LIMIT 101`);
       if(!distinct.numRows || distinct.numRows>100) throw new Error("Pivot needs 1–100 distinct column labels.");
       const values=Array.from({length:distinct.numRows},(_,i)=>literal(String(distinct.getChildAt(0)!.get(i))));
@@ -120,7 +122,7 @@ async function compile(conn:Connection, data:Dataset, source:string, step:Transf
       const previous="lag("+x+") OVER (ORDER BY "+order+")";
       const expression=step.action==="Cumulative sum"
         ? "sum("+x+") OVER (ORDER BY "+order+" ROWS UNBOUNDED PRECEDING)"
-        : "100.0*("+x+"-"+previous+")/nullif("+previous+",0)";
+        : "100.0*("+x+"-"+previous+")/nullif(abs("+previous+"),0)";
       return add(expression)+" ORDER BY "+order;
     }
     case "Index": return add("row_number() OVER (ORDER BY "+[...new Set([...keys(),...names.map(id)])].join(", ")+")");
@@ -130,7 +132,8 @@ async function compile(conn:Connection, data:Dataset, source:string, step:Transf
     }
     case "Fill down": case "Fill up": {
       const down=step.action==="Fill down";
-      return all(`* REPLACE (${down?"last_value":"first_value"}(${column()} IGNORE NULLS) OVER (ORDER BY ${field(step.second)}, ${names.map(id).join(", ")} ROWS BETWEEN ${down?"UNBOUNDED PRECEDING AND CURRENT ROW":"CURRENT ROW AND UNBOUNDED FOLLOWING"}) AS ${column()})`);
+      const orderCols=[field(step.second),...names.filter(n=>n!==step.field && n!==step.second).map(id)].join(", ");
+      return all(`* REPLACE (${down?"last_value":"first_value"}(${column()} IGNORE NULLS) OVER (ORDER BY ${orderCols} ROWS BETWEEN ${down?"UNBOUNDED PRECEDING AND CURRENT ROW":"CURRENT ROW AND UNBOUNDED FOLLOWING"}) AS ${column()})`);
     }
     case "Append": case "Join": {
       const others=step.sources.map(key=>datasets.find(d=>d.id===key));
@@ -217,7 +220,7 @@ async function financialImpact(conn: Connection, root: Dataset, final: Dataset, 
   if (!measures.length) return { rows: [] };
   // Never add values from different currencies, even when the proposed fix only changes text.
   const fields = [...new Set(measures.flatMap(m => m.fields))];
-  const units = new Set(fields.map(currencyInName).filter(Boolean));
+  const units = new Set(fields.map(currencyInName).filter((code): code is string => Boolean(code)));
   const codes = root.columns.filter(c => /^currency$|\bcurrency\s*code\b/.test(words(c.name)));
   const blocked = { rows: [], warning: "Money totals are hidden. Check for mixed, missing or conflicting currencies." };
   if (codes.length > 1 || units.size > 1) return blocked;
@@ -233,7 +236,10 @@ async function financialImpact(conn: Connection, root: Dataset, final: Dataset, 
   if (textFields.length) {
     const markers = textFields.map(c => `regexp_extract(upper(${id(c.name)}), 'INR|USD|GBP|EUR|CAD|AUD|JPY|[$₹€£]')`);
     const result = await conn.query(`SELECT DISTINCT marker FROM (SELECT unnest([${markers.join(",")}]) AS marker FROM ${table(root.id)}) WHERE marker <> ''`);
-    for (let i = 0; i < result.numRows; i++) units.add(currencyInName(result.getChildAt(0)!.get(i)));
+    for (let i = 0; i < result.numRows; i++) {
+      const code = currencyInName(result.getChildAt(0)!.get(i));
+      if (code) units.add(code);
+    }
   }
   if (units.size > 1) return blocked;
   const project = (data: Dataset, relation: string) => {

@@ -151,7 +151,7 @@ export function SettingsView() {
               <p className="ws-card-sub">Save a ZIP backup of <strong>{project?.name ?? "your current folder"}</strong> or restore a previous backup.</p>
             </div>
             <div className="bn-actions">
-              <label><input type="checkbox" checked={includeChats} onChange={e=>setIncludeChats(e.target.checked)} /> Include conversations and snapshots linked entirely to current versions in this folder</label>
+              <label><input type="checkbox" checked={includeChats} onChange={e=>setIncludeChats(e.target.checked)} /> Include conversations and snapshots from this folder</label>
               <button type="button" className="ws-tool" disabled={busy || !project} onClick={() => void exportBackup()}>Download backup</button>
               <button type="button" className="ws-tool" disabled={busy} onClick={() => backupInput.current?.click()}>Restore backup</button>
               <input hidden aria-label="Restore backup file" ref={backupInput} type="file" accept=".zip,.analysislab.zip,.cleanlytics.zip" onChange={e => void importBackup(e.target.files?.[0])} />

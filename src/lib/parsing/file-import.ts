@@ -220,8 +220,8 @@ function mapRegionFormulas(
   }
   return {
     formulas: Object.keys(mapped).length ? mapped : undefined,
-    formulaCount: regionFormulaCount || meta.formulaCount,
-    missingCacheCount: meta.missingCacheCount,
+    formulaCount: regionFormulaCount,
+    missingCacheCount: regionFormulaCount > 0 ? meta.missingCacheCount : 0,
   };
 }
 
@@ -374,12 +374,16 @@ export async function inspectUploads(
       report?.(`Reading "${file.name}"…`);
       let sheets: WorkbookSheet[];
       let formulaMap: Map<string, SheetFormulaMeta> = new Map();
+      let fallbackWarning: string | undefined;
       try {
         const decoded = await readWorkbook(file, true, signal);
         sheets = decoded.sheets;
         formulaMap = decoded.formulas ?? formulaMap;
-      } catch {
+        fallbackWarning = (decoded as { warnings?: string[] }).warnings?.join(" ");
+      } catch (err) {
         signal?.throwIfAborted();
+        const msg = err instanceof Error ? err.message : "";
+        const preserveMsg = /exceeds|compression|512 MiB|20,000|1,048,576|16,384|5,000,000|safety limit/i.test(msg);
         tables.push({
           key: `${file.name}:error`,
           title: file.name,
@@ -388,7 +392,7 @@ export async function inspectUploads(
           blanks: 0,
           blankColumns: 0,
           duplicateHeaders: 0,
-          error: `Could not read "${file.name}". Check that it is a valid, unencrypted Excel (.xlsx) file.`,
+          error: preserveMsg ? msg : `Could not read "${file.name}". Check that it is a valid, unencrypted Excel (.xlsx) file.`,
           defaultSelected: false,
         });
         continue;
@@ -439,6 +443,9 @@ export async function inspectUploads(
             formulaMap.get(sheet.sheet),
             sheets.length,
           );
+          if (fallbackWarning) {
+            baseItem.summaryNote = baseItem.summaryNote ? `${baseItem.summaryNote} ${fallbackWarning}` : fallbackWarning;
+          }
           await inspect(baseItem);
         }
       }
@@ -461,10 +468,12 @@ export async function inspectUploads(
         continue;
       }
       try {
-        const { text } = decodeBytes(new Uint8Array(await file.arrayBuffer()));
+        const headLimit = 2 * 1024 * 1024;
+        const { text } = decodeBytes(new Uint8Array(await file.slice(0, headLimit).arrayBuffer()));
         signal?.throwIfAborted();
-        const delim = detectDelimitedMeta(text).delimiter;
+        const delim = ext === "tsv" ? "\t" : detectDelimitedMeta(text).delimiter;
         const rows = splitDelimitedRecords(text, delim, 250);
+        const truncated = file.size > headLimit || rows.length >= 250;
         const structure = detectWorksheetStructure(file.name, rows);
         const primary = structure.regions.find(r => r.role === "primary") ?? structure.regions[0];
         if (primary && primary.headerRow === 0) {
@@ -475,9 +484,11 @@ export async function inspectUploads(
           baseItem.headerRow = primary.headerRow;
           baseItem.autoHeaderRow = primary.headerRow;
           baseItem.dataStartRow = primary.dataStartRow;
-          baseItem.colStart = primary.colStart;
-          baseItem.colEnd = primary.colEnd;
-          baseItem.excludeRows = primary.excludedRows;
+          if (!truncated) {
+            baseItem.colStart = primary.colStart;
+            baseItem.colEnd = primary.colEnd;
+            baseItem.excludeRows = primary.excludedRows;
+          }
         }
       } catch (failure) {
         if (failure instanceof Error && failure.name === "AbortError") throw failure;

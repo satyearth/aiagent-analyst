@@ -12,6 +12,14 @@ import {
 import { ModelPicker } from "./model-picker";
 import { baseURL, defaults, names, type Provider, type Settings } from "@/lib/ai/provider";
 
+function normalizedEndpoint(config: Settings): string {
+  try {
+    return baseURL(config);
+  } catch {
+    return config.endpoint;
+  }
+}
+
 export function ProviderSettings() {
   const [saved, setSaved] = useState<Profile[]>([]);
   const [config, setConfig] = useState(defaults("OpenAI"));
@@ -19,17 +27,32 @@ export function ProviderSettings() {
   const [key, setKey] = useState("");
   const [password, setPassword] = useState("");
   const [status, setStatus] = useState("");
-  const [stored, setStored] = useState<{ endpoint: string; saved: boolean }>();
+  const [stored, setStored] = useState<{ provider: Provider; endpoint: string; saved: boolean }>();
+  const [bridgeUnavailable, setBridgeUnavailable] = useState<{ provider: Provider; endpoint: string }>();
   const [busy, setBusy] = useState<"initial" | "discover" | "test" | "save" | "delete" | "">("initial");
   const controller = useRef<AbortController | null>(null);
   const automatic = useRef<AbortController | null>(null);
   const edited = useRef(false);
   const { provider, vault, endpoint } = config;
+  const normEndpoint = normalizedEndpoint(config);
   const previous = saved.find((item) => item.provider === provider);
   const web = provider === "WebLLM";
   const initializing = busy === "initial";
-  const inStore = vault === "system" && stored?.endpoint === endpoint ? stored.saved : undefined;
-  const hasKey = inStore ?? (previous?.vault === vault && previous.endpoint === endpoint && previous.hasKey);
+  const isLocalHost =
+    typeof window !== "undefined" && ["localhost:3000", "127.0.0.1:3000"].includes(window.location.host);
+  const inStore =
+    vault === "system" && stored?.provider === provider && stored.endpoint === normEndpoint
+      ? stored.saved
+      : undefined;
+  const keyringUnreachable =
+    !web &&
+    vault === "system" &&
+    !initializing &&
+    (!isLocalHost ||
+      (bridgeUnavailable?.provider === provider && bridgeUnavailable.endpoint === normEndpoint));
+  const previousMatches =
+    previous && previous.vault === vault && normalizedEndpoint(previous) === normEndpoint;
+  const hasKey = inStore ?? (previousMatches && previous.hasKey);
 
   useEffect(() => {
     void profiles()
@@ -49,19 +72,31 @@ export function ProviderSettings() {
 
   useEffect(() => {
     if (vault !== "system" || initializing || !["localhost:3000", "127.0.0.1:3000"].includes(location.host)) return;
+    try {
+      baseURL({ ...defaults(provider), endpoint });
+    } catch {
+      return;
+    }
     const cancel = new AbortController();
     const timer = setTimeout(() => {
       void storedKey({ ...defaults(provider), endpoint }, cancel.signal)
         .then((found) => {
-          if (!cancel.signal.aborted) setStored({ endpoint, saved: found });
+          if (!cancel.signal.aborted) {
+            setBridgeUnavailable(undefined);
+            setStored({ provider, endpoint: normEndpoint, saved: found });
+          }
         })
-        .catch(() => {});
+        .catch(() => {
+          if (!cancel.signal.aborted) {
+            setBridgeUnavailable({ provider, endpoint: normEndpoint });
+          }
+        });
     }, provider === "Azure" ? 500 : 0);
     return () => {
       clearTimeout(timer);
       cancel.abort();
     };
-  }, [provider, vault, saved, endpoint, initializing]);
+  }, [provider, vault, saved, endpoint, normEndpoint, initializing]);
 
   function clearDiscovery() {
     automatic.current?.abort();
@@ -117,8 +152,10 @@ export function ProviderSettings() {
         signal.throwIfAborted();
         setStatus("Connection and plan validation succeeded");
       } else {
+        const deleteTarget =
+          previousMatches ? previous : inStore ? config : (previous ?? config);
         await configure(
-          action === "delete" ? (previous ?? config) : config,
+          action === "delete" ? deleteTarget : config,
           key,
           password,
           action === "delete",
@@ -205,6 +242,9 @@ export function ProviderSettings() {
                 <option value="system">OS keyring · npm run local</option>
                 <option value="browser">Encrypted browser vault</option>
               </select>
+              {provider === "Custom" && (
+                <small className="provider-hint">Custom endpoints use encrypted browser storage.</small>
+              )}
             </label>
             <label>
               API key
@@ -232,6 +272,7 @@ export function ProviderSettings() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
+                <small className="provider-hint">Minimum 12 characters</small>
               </label>
             )}
             <label>
@@ -259,6 +300,16 @@ export function ProviderSettings() {
           </>
         )}
       </fieldset>
+      {!web && inStore && !previous && (
+        <p className="provider-hint">
+          API key found in OS store. Choose a model and click Save and use to activate it in this browser profile.
+        </p>
+      )}
+      {keyringUnreachable && (
+        <p className="provider-note">
+          OS keyring bridge is unavailable in this session. Start with <code>npm run local</code> or switch Credential storage to Encrypted browser vault.
+        </p>
+      )}
       {!web && vault === "browser" && (
         <p>
           Requires browser-compatible APIs. Unlock after restart or inactivity. A compromised page can access
@@ -266,7 +317,7 @@ export function ProviderSettings() {
         </p>
       )}
       <div className="ws-bar">
-        <button className="ws-tool" disabled={!!busy} onClick={() => act("save")}>
+        <button className="ws-primary" disabled={!!busy} onClick={() => act("save")}>
           Save and use
         </button>
         {!web && (
@@ -291,7 +342,7 @@ export function ProviderSettings() {
           Use offline
         </button>
         {(previous || inStore) && (
-          <button className="ws-tool" disabled={!!busy} onClick={() => act("delete")}>
+          <button className="ws-tool ws-danger" disabled={!!busy} onClick={() => act("delete")}>
             Delete configuration
           </button>
         )}
@@ -299,7 +350,7 @@ export function ProviderSettings() {
           <button className="ws-tool" onClick={() => controller.current?.abort()}>Stop</button>
         )}
       </div>
-      <p role="status">{status}</p>
+      {status && <p role="status">{status}</p>}
     </section>
   );
 }

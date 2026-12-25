@@ -198,11 +198,13 @@ export function Tools({ data, siblings, onStudy, onTransform, close }: Props) {
           onSubmit={(e) => {
             e.preventDefault();
             const form = new FormData(e.currentTarget);
+            const rawRef = form.get("reference");
+            const rawSigma = form.get("sigma");
             onStudy({
               method,
               fields: form.getAll("field").map(String),
-              reference: Number(form.get("reference")),
-              sigma: Number(form.get("sigma")),
+              ...(rawRef !== null && String(rawRef).trim() !== "" ? { reference: Number(rawRef) } : {}),
+              ...(rawSigma !== null && String(rawSigma).trim() !== "" ? { sigma: Number(rawSigma) } : {}),
             });
           }}
         >

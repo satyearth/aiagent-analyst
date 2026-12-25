@@ -40,8 +40,9 @@ export async function downloadCleanedWorkbook(
   if (canExportWorkbook(data, activeSheets)) {
     const { multiSheetWorkbookExport } = await import("@/lib/exports/xlsx");
     const sheets = [];
-    for (const ds of activeSheets) {
+    for (const [idx, ds] of activeSheets.entries()) {
       opts.signal?.throwIfAborted();
+      opts.onProgress?.(`Preparing ${shortDatasetLabel(ds)} (${idx + 1} of ${activeSheets.length})…`);
       const res = await page(ds, { search: "", filters: [], sorting: [], offset: 0, limit: ds.rowCount });
       sheets.push({
         name: shortDatasetLabel(ds),
@@ -52,18 +53,24 @@ export async function downloadCleanedWorkbook(
         autoFilter: true,
       });
     }
-    const filename = `${baseName}-${activeSheets.some(s=>s.parentId)?'cleaned':'unchanged'}.xlsx`;
+    const suffix = opts.preferCleanedName || activeSheets.some(s => s.parentId) ? "cleaned" : "unchanged";
+    const filename = `${baseName}-${suffix}.xlsx`;
     download(multiSheetWorkbookExport(sheets, opts.signal), filename);
     return `${filename} (values & headers only)`;
   }
 
   const ac = new AbortController();
   const signal = opts.signal ?? ac.signal;
+  if (activeSheets.length > 1) {
+    opts.onProgress?.(`Workbook exceeds multi-sheet limit (200,000 cells); exporting "${shortDatasetLabel(data)}" only.`);
+  }
   const blob = await exportRows(data, "xlsx", signal, opts.onProgress ?? (() => {}));
   const suffix = opts.preferCleanedName || data.parentId ? "cleaned" : "unchanged";
   const filename = `${baseName}-${suffix}.xlsx`;
   download(blob, filename);
-  return filename;
+  return activeSheets.length > 1
+    ? `${filename} (single sheet exported — other sheets omitted because workbook exceeds 200,000 cells)`
+    : filename;
 }
 
 export function resolveOriginalDataset(data: Dataset, datasets: Dataset[] = []): Dataset {

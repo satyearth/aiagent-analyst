@@ -51,6 +51,7 @@ jobs:
       - run: npm ci
       - run: node --check scripts/local.mjs
       - run: npx tsc --noEmit
+      - run: npm run lint
       - run: npm run build
       - run: npm run test:unit
       - name: Windows Credential Manager round trip

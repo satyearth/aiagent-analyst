@@ -19,8 +19,8 @@ export function field(data: Dataset, name: string) {
   if (!data.columns.some(c=>c.name===name)) throw new Error("Choose a field in this dataset.");
   return identifier(name);
 }
-export function filterPredicate(col: string, filter: Filter) {
-  if(filter.mode==="missing") return col+" IS NULL";
+export function filterPredicate(col: string, filter: Filter, type?: string) {
+  if(filter.mode==="missing") return (!type || /VARCHAR|TEXT|STRING|CHAR/i.test(type)) ? `(${col} IS NULL OR trim(CAST(${col} AS VARCHAR))='')` : col+" IS NULL";
   const value=literal(filter.value);
   if(filter.mode==="equals") return "CAST("+col+" AS VARCHAR)="+value;
   if(filter.mode==="contains") return "contains(lower(CAST("+col+" AS VARCHAR)),lower("+value+"))";
@@ -29,10 +29,13 @@ export function filterPredicate(col: string, filter: Filter) {
     return finite(col)+(filter.mode==="at least"?">=":"<=")+n;
   }
   if(filter.mode!=="from"&&filter.mode!=="until")throw new Error("Unsupported filter.");
-  return "try_cast("+col+" AS DATE) "+(filter.mode==="from"?">=":"<=")+" CAST("+value+" AS DATE)";
+  return "try_cast("+col+" AS DATE) "+(filter.mode==="from"?">=":"<=")+" try_cast("+value+" AS DATE)";
 }
 export function where(data:Dataset,filters:Filter[]) {
-  const terms=filters.filter(f=>f.value!==""||f.mode==="missing").map(f=>filterPredicate(field(data,f.field),f));
+  const terms=filters.filter(f=>f.value!==""||f.mode==="missing").map(f=>{
+    const colType=data.columns.find(c=>c.name===f.field)?.type;
+    return filterPredicate(field(data,f.field),f,colType);
+  });
   return terms.length?" WHERE "+terms.join(" AND "):"";
 }
 export async function query(data:Dataset,sql:string,signal?:AbortSignal):Promise<Result> {
@@ -76,6 +79,7 @@ export async function statistics(data:Dataset,measure:string,second:string,filte
 }
 const measureToken = /\s+|"(?:""|[^"])*"|[A-Za-z_][A-Za-z_0-9]*|\d+(?:\.\d+)?|[+*/(),-]/gy;
 const measureFns = new Set(["sum", "avg", "count", "min", "max", "median", "stddev_samp", "abs", "round", "coalesce", "nullif"]);
+const aggMeasureFns = new Set(["sum", "avg", "count", "min", "max", "median", "stddev_samp"]);
 
 export function compileMeasureExpr(data: Dataset, source: string): string {
   const trimmed = source.trim();
@@ -89,14 +93,20 @@ export function compileMeasureExpr(data: Dataset, source: string): string {
   }
   if (!tokens.length || tokens.length > 64) throw new Error("Simplify the custom measure expression.");
   let depth = 0;
+  const fnStack: (string | null)[] = [];
   const out: string[] = [];
   for (let idx = 0; idx < tokens.length; idx++) {
     const t = tokens[idx];
     const lower = t.toLowerCase();
-    if (t === "(") { depth++; out.push(t); }
-    else if (t === ")") { if (--depth < 0) throw new Error("Unbalanced parentheses in measure."); out.push(t); }
+    if (t === "(") {
+      depth++;
+      const prevFn = idx > 0 && measureFns.has(tokens[idx - 1].toLowerCase()) ? tokens[idx - 1].toLowerCase() : null;
+      fnStack.push(prevFn);
+      out.push(t);
+    }
+    else if (t === ")") { if (--depth < 0) throw new Error("Unbalanced parentheses in measure."); fnStack.pop(); out.push(t); }
     else if (/^[+\-*/,]$/.test(t) || /^\d+(?:\.\d+)?$/.test(t)) { out.push(t); }
-    else if (lower === "distinct" && idx > 0 && tokens[idx - 1] === "(") { out.push("DISTINCT"); }
+    else if (lower === "distinct" && idx > 0 && tokens[idx - 1] === "(" && aggMeasureFns.has(fnStack.at(-1) ?? "")) { out.push("DISTINCT"); }
     else if (measureFns.has(lower) && tokens[idx + 1] === "(") { out.push(lower); }
     else if (t.startsWith('"')) {
       const colName = t.slice(1, -1).replaceAll('""', '"');
@@ -126,7 +136,7 @@ export async function aggregate(data:Dataset,m:Mapping,filters:Filter[],relation
     case "scatter": sql=`SELECT * FROM (SELECT x,y FROM (SELECT ${finite(x)} x,${y} y${from}) points WHERE x IS NOT NULL AND y IS NOT NULL) valid USING SAMPLE reservoir(1000 ROWS) REPEATABLE (42)`;break;
     case "box": sql=`SELECT ${x} AS category,min(${y}) AS low,quantile_cont(${y},0.25) AS q1,median(${y}) AS median,quantile_cont(${y},0.75) AS q3,max(${y}) AS high${from} GROUP BY 1 ORDER BY 1 LIMIT 100`;break;
     case "histogram": sql=`WITH points AS (SELECT ${y} v${from}), bounds AS (SELECT min(v) lo,max(v) hi FROM points)
-      SELECT CASE WHEN hi=lo THEN lo ELSE lo+least(11,floor((v-lo)/nullif(hi-lo,0)*12))*(hi-lo)/12 END AS bin_start,count(*) AS frequency FROM points CROSS JOIN bounds WHERE v IS NOT NULL GROUP BY 1 ORDER BY 1`;break;
+      SELECT CASE WHEN hi=lo OR NOT isfinite(hi-lo) THEN lo ELSE lo+least(11,floor((v-lo)/nullif(hi-lo,0)*12))*(hi-lo)/12 END AS bin_start,count(*) AS frequency FROM points CROSS JOIN bounds WHERE v IS NOT NULL GROUP BY 1 ORDER BY 1`;break;
     case "heatmap": sql=`SELECT ${x} AS category,${z} AS series,${metric} AS value${from} GROUP BY 1,2 ORDER BY 3 DESC NULLS LAST LIMIT 300`;break;
     default: sql=`SELECT ${x} AS category,${metric} AS value${from} GROUP BY 1 ORDER BY ${order} LIMIT 100`;
   }

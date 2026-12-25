@@ -15,9 +15,15 @@ export type Answer = {
   chart?: string;
 };
 
+const home = "local-workspace";
+
 export async function resolveSource(source: Attachment) {
   const data = await readDataset(source.id);
-  if (!data || data.projectId !== source.projectId || data.storageKey !== source.storageKey) {
+  if (
+    !data ||
+    (data.projectId ?? home) !== (source.projectId ?? home) ||
+    (data.storageKey ?? data.id) !== (source.storageKey ?? source.id)
+  ) {
     throw new Error("The attached version is unavailable. Attach the current version to continue.");
   }
   return data;
@@ -49,7 +55,9 @@ export async function analyze(
   }
   if (/^preview(?: data)?$/i.test(question)) {
     const { page } = await import("@/lib/database/engine");
+    signal.throwIfAborted();
     const preview = await page(data, { offset: 0, limit: 25, filters: [], search: "", sorting: [] });
+    signal.throwIfAborted();
     return {
       text: "First 25 rows of the attached version.",
       route: "preview",
@@ -58,7 +66,9 @@ export async function analyze(
   }
   if (/\b(clean|fix|duplicates?|quality)\b/i.test(question)) {
     const { computeDeepProfile } = await import("@/lib/cleaning/profiling");
+    signal.throwIfAborted();
     const profile = await computeDeepProfile(data);
+    signal.throwIfAborted();
     return {
       text:
         profile.duplicates +
@@ -86,8 +96,9 @@ export async function analyze(
       "@/lib/analytics/workbook-analytics"
     );
     const { projects, allDatasets } = await listAllCatalogWorkbooks();
-    const project = projects.find((p) => p.id === data.projectId);
-    const datasets = allDatasets.filter((d) => d.projectId === data.projectId);
+    const dataProjectId = data.projectId ?? home;
+    const project = projects.find((p) => p.id === dataProjectId);
+    const datasets = allDatasets.filter((d) => (d.projectId ?? home) === dataProjectId);
     const scope = activeProjectTables(data, datasets);
     const filters = (scope[0]?.beginnerDashboard ?? data.beginnerDashboard)?.filters;
     signal.throwIfAborted();
@@ -98,7 +109,9 @@ export async function analyze(
       undefined,
       filters,
     );
+    signal.throwIfAborted();
     await Promise.all(scope.map(resolveSource));
+    signal.throwIfAborted();
     const context = scope.map((d) => d.name + " · " + d.id.slice(0, 6)).join(", ");
     const report = /report/i.test(question);
     const detail = report || /dashboard/i.test(question);

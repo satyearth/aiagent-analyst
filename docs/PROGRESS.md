@@ -1,5 +1,30 @@
 # Analyst — Progress Log
 
+## 25 December 2026 · Full audit, security hardening, Windows & live NVIDIA verification
+
+Full multi-agent audit and repair pass on Windows (`Node v24.19.0`, `npm 11.17.0`, Edge headless) across architecture, UI/UX, all 17 AI providers, data/SQL engines, security/privacy, testing/CI, and documentation.
+
+### Key fixes verified
+
+- **Security & privacy**: Strict DuckDB type allowlist (`safeType` + `DuckDbTypeSchema`), streaming backup ZIP extraction rejecting `__proto__`/forged sizes/non-0-or-8 methods with SHA-256 checksums, bounded `chatArchive` schemas, `xlsx-fast-reader` OOXML dimension/padding DoS guards, CSV/TSV formula header and leading-whitespace neutralization (`resultCsv` and `csvSafeQuery`), `compileSelect` hardening (`DISTINCT`/window/alias/`concat` cap), DuckDB `autoinstall_known_extensions = false` + `lock_configuration = true`, CSP/`Permissions-Policy` headers in `next.config.ts`, `dev` bound to `127.0.0.1`, and in-app scrollable `<dialog data-review>` consent UI enforcing redacted field allowlists on proposed SQL.
+- **AI providers & credentials**: Hardened `src/app/api/analyst/route.ts` (`charset=utf-8`, bounded stream body, `baseURL` validation outside keyring `try`, keyless Ollama/LM Studio bypass, `AbortSignal` timeouts, Windows 1,280-char keyring check, safe upstream TLS/DNS/redirect classification, HTML captive-portal rejection); `provider.ts` (`GET /models` header purity, `xAI` `max_completion_tokens`, Azure `cognitiveservices`, Custom DNS suffix filtering, expanded `notChat`, independent 5 s error-body read timeout, NVIDIA NIM entitlement 404 detail, hardened `readPlan` `<think>`/brace/finish_reason/SSE error/Anthropic block handling); `client.ts` / WebLLM (`study` enum, separate download timeout, error propagation, fault-isolated `profiles()`).
+- **Storage, Windows & agent**: Atomic `clearAllWorkspaceData()` (OPFS deleted post-commit, preserves migration marker), `original()` `storageKey` check, `chats.ts` migration dedupe and corrupt-record isolation, removed fabricated `Unit Price = 25` in `sample-project.ts`, memoized `DatasetProvider` with shared `BroadcastChannel`, `scripts/local.mjs` prints `http://127.0.0.1:3000` with Windows tree-kill fallback and `EADDRINUSE` distinction, `scripts/keyring-smoke.mjs` `try/finally` cleanup, `scripts/prepare-assets.mjs` atomic downloads with timeout, and `offline.ts`/`execute.ts`/`analyze.ts` fixes.
+- **Data engine, analytics, charts & exports**: Bounded 2 MiB CSV head-slice preview (no truncated footer/column clipping), deterministic fuzzy duplicate row ordering, worker fatal error propagation, OOXML attribute-order and entity fixes, `cleaning.ts` `Split` remainder and JSON validation, `pipeline.ts`/`research.ts` negative-baseline growth sign (`abs(previous)`), `inference.ts` overflow-safe Welch `df` and clamped p-values, `profiling.ts` `NaN` range check and `EXISTS` NULL-safe fuzzy preview, `chart-option.ts` finite/single-pass extents, `xlsx.ts` OPC `.rels`/case-insensitive dedupe/`General` floats, `pdf.ts` map `geography` registration/`printable()`/image URL validation.
+- **UI/UX & cleanup**: Deleted unused `src/components/ui/icon.tsx` and redundant `docs/EXCEL-FIRST.md`; fixed `.bn-bullets`/`.bn-defs`, chat Markdown list/code styling, WCAG 1.4.11 field borders, `.provider-fields`/`.model-picker` label alignment, checkbox vertical alignment, `.vault-unlock` design tokens, `@media print` for `.report-page`, `320×568` split view stacking, drag-drop flicker, collapsed sidebar brand, tab focus restoration, and `ModelPicker` ranking/empty state. Updated `origin` to `https://github.com/satyearth/aiagent-analyst.git`, added `npm run lint` to CI Windows job, and refreshed README with synthetic screenshots.
+
+### Verification results (Windows)
+
+- `npx tsc --noEmit`: 0 errors. `npm run lint`: 0 errors, 0 warnings. `npm run build`: succeeded. `npm audit`: 0 vulnerabilities.
+- `npm run test:unit`: **64/64 passed** (including new `tests/unit/security-and-sql.test.mjs`).
+- `node scripts/keyring-smoke.mjs` and `npm run test:connection`: passed against real Windows Credential Manager across server restart.
+- **Live NVIDIA NIM (via Windows Credential Manager + `/api/analyst`)**: `GET /v1/models` 200 (17 filtered chat models, 126 ms); `nvidia/nemotron-3.5-lightning-30b-a3b` streamed plan 200 (`{"tool":"schema","sql":""}`, 14.4 s) and analytical SQL 200 (`SELECT "region", SUM("sales") FROM dataset GROUP BY "region";`, 27.9 s). `google/gemma-3-4b-it`/`12b-it` returned 404 (entitlement/model unavailable, safe diagnostic surfaced). `nemotron-3.5-bolt-e4b`, `qwen4-35b-a3b`, and `glm-5.3-flash` timed out on NVIDIA's shared serverless endpoint.
+- `node tests/run.mjs --all`: **all 15 browser suites passed** (0 unexpected external requests; 7 widths `320–1920` verified).
+- `npm run test:bench` (Windows, single synthetic XLSX run): `10,000 rows` (0.25 MB) — Upload->Preview `2,791 ms`, Grid `13 ms`, Clean scan `976 ms`, Dashboard `2,503 ms`; `100,000 rows` (2.47 MB) — Upload->Preview `3,122 ms`, Grid `5 ms`, Clean scan `4,445 ms`, Dashboard `3,030 ms`.
+
+### Still unverified
+
+- Authenticated live completions for non-NIM cloud providers, Ollama/LM Studio live servers, real WebGPU SmolLM2 inference, 1M-row run on this Windows host, physical touch devices, and screen readers.
+
 ## 24 December 2026 · Production and provider stabilization
 
 - The local launcher requires a production build matching the checked-out source, detects a busy port, and prints the same build ID shown in Settings. The test exercised a stale build, a duplicate launcher, 11 app routes and a server restart on Linux.

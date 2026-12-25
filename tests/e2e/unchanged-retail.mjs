@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import {readFile,mkdtemp,rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 export async function unchangedRetail(chromium,options,base){
-  const folder=await mkdtemp(join(".next","retail-"));
+  const folder=await mkdtemp(join(tmpdir(),"analyst-retail-"));
   const external=[];
   let context,page;
   async function open(){
@@ -66,6 +67,6 @@ export async function unchangedRetail(chromium,options,base){
     assert.deepEqual(external,[]);
   }finally{
     await context?.close();
-    await rm(folder,{recursive:true,force:true,maxRetries:3});
+    await rm(folder,{recursive:true,force:true,maxRetries:5,retryDelay:200}).catch(() => {});
   }
 }

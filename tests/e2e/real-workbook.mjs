@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
@@ -474,7 +475,7 @@ export async function verifyExcelSuite(chromium, launchOpts, base, subset) {
     const key=Object.fromEntries([...part.matchAll(/^  (\w+): (.+)$/gm)].map(([,k,v])=>[k,JSON.parse(v)]));
     const sizes=Array.from(part.match(/^Primary table rows: (.+)$/m)[1].matchAll(/: (\d+)/g),m=>Number(m[1]));
     if(key.latest_snapshot_date)sizes.splice(2,0,2);
-    const folder=await mkdtemp(join(".next","acceptance-"));
+    const folder=await mkdtemp(join(tmpdir(),"analyst-acceptance-"));
     const external=[];
     let context,page;
     async function open(path){

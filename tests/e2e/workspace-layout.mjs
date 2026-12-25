@@ -19,8 +19,8 @@ export async function verifyWorkspaceLayout(page, base) {
   await page.locator(".ss-cell").first().waitFor();
   await page.evaluate(() => document.fonts.ready);
 
-  for (const width of [1920, 1440, 1280, 1024, 768, 390]) {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+  for (const width of [1920, 1440, 1280, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : width === 390 ? 844 : 900 });
     const geometry = () => page.evaluate(() => {
       const strip = document.querySelector(".app-stage-strip");
       const box = (selector) => {

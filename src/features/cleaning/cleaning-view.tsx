@@ -280,6 +280,7 @@ export function CleaningView({ data }: { data: Dataset }) {
   const [savedNotice, setSavedNotice] = useState("");
   const [aiCleaningNotes, setAiCleaningNotes] = useState<{ column: string; operation: string; reason: string }[]>([]);
   const seededSig = useRef("");
+  const customDetailsRef = useRef<HTMLDetailsElement>(null);
   const aiState = useLocalAiState();
 
   const childVersion = useMemo(() => {
@@ -287,7 +288,9 @@ export function CleaningView({ data }: { data: Dataset }) {
       const target = datasets.find(d => d.id === redoTargetId);
       if (target) return target;
     }
-    return datasets.find(d => d.parentId === data.id);
+    return datasets
+      .filter(d => d.parentId === data.id)
+      .sort((a, b) => (b.step?.at ?? 0) - (a.step?.at ?? 0))[0];
   }, [datasets, data.id, redoTargetId]);
 
   // Automatically scan ALL selected worksheets across the workbook in parallel
@@ -717,7 +720,7 @@ export function CleaningView({ data }: { data: Dataset }) {
                   if(row!=null)jumpToCell(scan.dataset.id,row,issue.column);
                   else {
                     if(scan.dataset.id!==data.id)void select(scan.dataset.id);
-                    const details=document.querySelector<HTMLDetailsElement>(".sc-custom");
+                    const details=customDetailsRef.current;
                     if(details){details.open=true;details.querySelector("summary")?.focus();}
                   }
                 }}>
@@ -734,7 +737,7 @@ export function CleaningView({ data }: { data: Dataset }) {
             {decisions.length>0 && <p>{decisions.length} optional {decisions.length===1?"decision":"decisions"}. Open details to review them.</p>}
             {observations.length>0 && <p className="sc-choice-note">We’ll keep blanks and unusual values. They may be valid.</p>}
           </section>
-          <details className="sc-custom">
+          <details className="sc-custom" ref={customDetailsRef}>
             <summary>Inspect examples &amp; choose fixes</summary>
             <p className="sc-choice-note">This table · {shortDatasetLabel(activeScan.dataset)} · {activeScan.items.length} checks flagged</p>
             <button type="button" className="ws-tool" disabled={Boolean(busy) || (!connections.length && !Object.values(recommendedPlan()).some(ids=>ids.length))} onClick={selectVerified}>Select verified fixes &amp; links</button>

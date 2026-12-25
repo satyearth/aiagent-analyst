@@ -25,9 +25,40 @@ function attachment({ id, projectId, storageKey, name }: Dataset): Attachment {
   return { id, projectId, storageKey, name };
 }
 
+function readSession(key: string): string | null {
+  try {
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeSession(key: string, value: string): void {
+  try {
+    sessionStorage.setItem(key, value);
+  } catch {
+    // Ignore storage quota or privacy mode errors.
+  }
+}
+
+function removeSession(key: string): void {
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 const AnswerText = memo(function AnswerText({ text }: { text: string }) {
   return <Markdown skipHtml allowedElements={["p", "strong", "em", "ul", "ol", "li", "code", "pre"]}>{text}</Markdown>;
 });
+
+const WORKFLOW_ROUTES = [
+  ["preview", "Preview"],
+  ["clean", "Clean"],
+  ["dashboard", "Dashboard"],
+  ["report", "Report"],
+] as const;
 
 export function Workspace() {
   const dark = useWorkspaceTheme();
@@ -53,6 +84,10 @@ export function Workspace() {
   const [error, setError] = useState("");
   const [tools, setTools] = useState(false);
   const [pins, setPins] = useState(false);
+  const [chatDialog, setChatDialog] = useState<{ mode: "rename" | "delete"; title: string }>();
+  const chatDialogRef = useRef<HTMLDialogElement>(null);
+  const chatDialogFocus = useRef<HTMLElement>(null);
+  const catalogChannel = useRef<BroadcastChannel | null>(null);
   const [toggle, setToggle] = useState(false);
   const [mobile, setMobile] = useState(false);
   const showSidebar = mobile ? toggle : !toggle;
@@ -96,9 +131,9 @@ export function Workspace() {
         if (!live) return;
         setChats(saved.sort((a, b) => b.updated - a.updated));
         setLibrary(catalog.allDatasets);
-        const chat = saved.find((c) => c.id === sessionStorage.getItem("analyst.current")) ?? blankChat();
+        const chat = saved.find((c) => c.id === readSession("analyst.current")) ?? blankChat();
         setCurrent(chat);
-        setDraft(sessionStorage.getItem("analyst.draft." + chat.id) ?? "");
+        setDraft(readSession("analyst.draft." + chat.id) ?? "");
       })
       .catch(() => setError("Could not read browser storage. Check site permissions."));
     return () => {
@@ -107,8 +142,37 @@ export function Workspace() {
     };
   }, []);
   useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    let live = true;
+    const channel = new BroadcastChannel("cleanlytics-catalog");
+    catalogChannel.current = channel;
+    channel.onmessage = () => {
+      void listAllCatalogWorkbooks()
+        .then((catalog) => {
+          if (live) setLibrary(catalog.allDatasets);
+        })
+        .catch(() => {});
+    };
+    return () => {
+      live = false;
+      channel.close();
+      catalogChannel.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    const dlg = chatDialogRef.current;
+    if (!dlg) return;
+    if (chatDialog && !dlg.open) {
+      dlg.showModal();
+      chatDialogFocus.current?.focus();
+    } else if (!chatDialog && dlg.open) {
+      dlg.close();
+    }
+  }, [chatDialog]);
+  const turnCount = current?.turns.length ?? 0;
+  useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
-  }, [current]);
+  }, [current?.id, turnCount]);
 
   function stop() {
     running.current?.abort();
@@ -118,11 +182,11 @@ export function Workspace() {
 
   function select(chat: Chat) {
     stop();
-    sessionStorage.setItem("analyst.current", chat.id);
+    writeSession("analyst.current", chat.id);
     setCurrent(chat);
     setTools(false);
     setPins(false);
-    setDraft(sessionStorage.getItem("analyst.draft." + chat.id) ?? "");
+    setDraft(readSession("analyst.draft." + chat.id) ?? "");
     setRetry(undefined);
     setError("");
     if (matchMedia("(max-width: 760px)").matches) setToggle(false);
@@ -153,12 +217,12 @@ export function Workspace() {
       if (signal.aborted) return;
       if (saved.turns.length > current.turns.length || !saved.turns.some((t) => t.pinned)) setPins(false);
       if (remove || saved.turns.length > current.turns.length) {
-        sessionStorage.removeItem("analyst.draft." + saved.id);
+        removeSession("analyst.draft." + saved.id);
         setDraft("");
       }
       if (remove) select(blankChat());
       else {
-        sessionStorage.setItem("analyst.current", saved.id);
+        writeSession("analyst.current", saved.id);
         setCurrent(saved);
       }
     } catch (failure) {
@@ -188,6 +252,7 @@ export function Workspace() {
         const saved = await saveUploadBatch(items[0].file.name, items, undefined, true, signal);
         for (const item of saved.datasets) temporary.delete(item.id);
         setLibrary((previous) => [...saved.datasets, ...previous]);
+        catalogChannel.current?.postMessage("refresh");
         return {
           ...chat,
           active: saved.datasets[0].id,
@@ -275,6 +340,7 @@ export function Workspace() {
         const saved = await readDataset(child.id);
         if (!saved) throw new Error("Saved version unavailable.");
         setLibrary((previous) => [saved, ...previous]);
+        catalogChannel.current?.postMessage("refresh");
         return {
           ...chat,
           active: saved.id,
@@ -366,33 +432,26 @@ export function Workspace() {
         </label>
         <nav aria-label="History">
           {!matches.length && search.trim() && <small role="status">No matching chats</small>}
-          {matches.map((c) => (
-              <button key={c.id} aria-current={current?.id === c.id} onClick={() => select(c)}>
-                {c.title || c.attachments[0]?.name}
+          {matches.map((c) => {
+            const label = c.title || c.attachments[0]?.name || "Untitled chat";
+            return (
+              <button key={c.id} title={label} aria-current={current?.id === c.id} onClick={() => select(c)}>
+                {label}
               </button>
-            ))}
+            );
+          })}
         </nav>
         {current?.revision ? (
           <div className="chat-row">
             <button
               disabled={!!busy}
-              onClick={() => {
-                const title = prompt("Rename conversation", current.title)?.trim();
-                if (title) void run("Saving…", async (chat) => ({ ...chat, title }));
-              }}
+              onClick={() => setChatDialog({ mode: "rename", title: current.title || current.attachments[0]?.name || "" })}
             >
               Rename
             </button>
             <button
               disabled={!!busy}
-              onClick={() => {
-                if (
-                  confirm(
-                    "Delete this conversation and its results? Attached datasets will remain in My Files.",
-                  )
-                )
-                  void run("Deleting…", async (chat) => chat, true);
-              }}
+              onClick={() => setChatDialog({ mode: "delete", title: current.title || current.attachments[0]?.name || "Untitled chat" })}
             >
               Delete chat
             </button>
@@ -414,17 +473,25 @@ export function Workspace() {
           e.preventDefault();
           setDrag(true);
         }}
-        onDragLeave={() => setDrag(false)}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrag(false);
+        }}
         onDrop={(e) => {
           e.preventDefault();
           setDrag(false);
           attach(Array.from(e.dataTransfer.files));
         }}
       >
+        {drag && (
+          <div className="chat-drop-overlay" aria-hidden="true">
+            <span>Drop files to attach locally</span>
+          </div>
+        )}
         <header className="chat-row">
           <button ref={openSidebar} className="chat-expand" aria-controls="chat-sidebar" aria-expanded={showSidebar} aria-label="Open sidebar" onClick={() => sidebar(true)}>
             <Glyph name="collapse" />
           </button>
+          {toggle && !mobile && <Brand compact />}
           <select
             aria-label="Dataset"
             value={source?.id ?? ""}
@@ -448,21 +515,28 @@ export function Workspace() {
               </option>
             ))}
           </select>
-          <button aria-label="Toggle theme" onClick={() => saveTheme(dark ? "light" : "dark")}>
+          <button
+            aria-label="Toggle theme"
+            aria-pressed={dark}
+            title={dark ? "Switch to light theme" : "Switch to dark theme"}
+            onClick={() => saveTheme(dark ? "light" : "dark")}
+          >
             <Glyph name={dark ? "sun" : "moon"} />
           </button>
         </header>
         {stale && (
-          <p role="alert">
-            This dataset version is unavailable. Saved answers are snapshots. Attach another version to
-            continue.
-          </p>
+          <div className="chat-width">
+            <p role="alert">
+              This dataset version is unavailable. Saved answers are snapshots. Attach another version to
+              continue.
+            </p>
+          </div>
         )}
         {source && !stale && (
-          <div className="chat-tools">
-            {["preview", "clean", "dashboard", "report"].map((route) => (
+          <div className="chat-stage-bar">
+            {WORKFLOW_ROUTES.map(([route, label]) => (
               <button key={route} disabled={!!busy} onClick={() => openTool(route)}>
-                {route}
+                {label}
               </button>
             ))}
             <button disabled={!!busy || !active} onClick={() => setTools(true)}>
@@ -608,47 +682,49 @@ export function Workspace() {
                         />
                       </details>
                     ))}
-                    <button
-                      disabled={!!busy}
-                      onClick={() =>
-                        run("Saving…", async (chat) => ({
-                          ...chat,
-                          turns: chat.turns.map((turn, index) =>
-                            index === i ? { ...turn, pinned: !pinned } : turn,
-                          ),
-                        }))
-                      }
-                    >
-                      {pinned ? "Unpin" : "Pin"}
-                    </button>
-                    <button
-                      onClick={() =>
-                        navigator.clipboard
-                          .writeText(
-                            [
-                              answer.text,
-                              answer.scope,
-                              answer.result &&
-                                [answer.result.columns, ...answer.result.rows]
-                                  .map((row) => row.join("\t"))
-                                  .join("\n"),
-                            ]
-                              .filter(Boolean)
-                              .join("\n\n"),
-                          )
-                          .catch(() => setError("Clipboard permission required."))
-                      }
-                    >
-                      Copy
-                    </button>
-                    {evidence && origin.id === source?.id && origin.storageKey === source.storageKey && (
+                    <div className="chat-row chat-turn-actions">
                       <button
-                        disabled={!!busy || !!stale}
-                        onClick={() => ask(answer.figures ? answer.route! : question, request)}
+                        disabled={!!busy}
+                        onClick={() =>
+                          run("Saving…", async (chat) => ({
+                            ...chat,
+                            turns: chat.turns.map((turn, index) =>
+                              index === i ? { ...turn, pinned: !pinned } : turn,
+                            ),
+                          }))
+                        }
                       >
-                        {answer.figures ? "Refresh as new snapshot" : "Regenerate"}
+                        {pinned ? "Unpin" : "Pin"}
                       </button>
-                    )}
+                      <button
+                        onClick={() =>
+                          navigator.clipboard
+                            .writeText(
+                              [
+                                answer.text,
+                                answer.scope,
+                                answer.result &&
+                                  [answer.result.columns, ...answer.result.rows]
+                                    .map((row) => row.join("\t"))
+                                    .join("\n"),
+                              ]
+                                .filter(Boolean)
+                                .join("\n\n"),
+                            )
+                            .catch(() => setError("Clipboard permission required."))
+                        }
+                      >
+                        Copy
+                      </button>
+                      {evidence && origin.id === source?.id && origin.storageKey === source.storageKey && (
+                        <button
+                          disabled={!!busy || !!stale}
+                          onClick={() => ask(answer.figures ? answer.route! : question, request)}
+                        >
+                          {answer.figures ? "Refresh as new snapshot" : "Regenerate"}
+                        </button>
+                      )}
+                    </div>
                   </article>
                 ),
             )}
@@ -680,7 +756,10 @@ export function Workspace() {
               maxLength={8192}
               onChange={(e) => {
                 setDraft(e.target.value);
-                if (current?.revision) sessionStorage.setItem("analyst.draft." + current.id, e.target.value);
+                if (current) {
+                  if (e.target.value) writeSession("analyst.draft." + current.id, e.target.value);
+                  else removeSession("analyst.draft." + current.id);
+                }
               }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -759,6 +838,72 @@ export function Workspace() {
           </div>
         </div>
       </main>
+      <dialog
+        ref={chatDialogRef}
+        className="chat-action-dialog"
+        aria-labelledby="chat-action-dialog-title"
+        onClose={() => setChatDialog(undefined)}
+      >
+        {chatDialog && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (chatDialog.mode === "rename") {
+                const title = String(new FormData(e.currentTarget).get("title") ?? "").trim();
+                setChatDialog(undefined);
+                if (title) void run("Saving…", async (chat) => ({ ...chat, title }));
+              } else {
+                setChatDialog(undefined);
+                void run("Deleting…", async (chat) => chat, true);
+              }
+            }}
+          >
+            <h2 id="chat-action-dialog-title">
+              {chatDialog.mode === "rename" ? "Rename conversation" : "Delete conversation"}
+            </h2>
+            {chatDialog.mode === "rename" ? (
+              <label>
+                Title
+                <input
+                  name="title"
+                  defaultValue={chatDialog.title}
+                  maxLength={120}
+                  required
+                  ref={(el) => {
+                    chatDialogFocus.current = el;
+                  }}
+                />
+              </label>
+            ) : (
+              <p>
+                Delete &ldquo;{chatDialog.title}&rdquo; and its results? Attached datasets will remain in My Files.
+              </p>
+            )}
+            <div className="chat-row chat-dialog-actions">
+              <button
+                type="button"
+                className="ws-tool"
+                ref={
+                  chatDialog.mode === "delete"
+                    ? (el) => {
+                        chatDialogFocus.current = el;
+                      }
+                    : undefined
+                }
+                onClick={() => setChatDialog(undefined)}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className={chatDialog.mode === "delete" ? "ws-tool ws-danger" : "ws-primary"}
+              >
+                {chatDialog.mode === "rename" ? "Save name" : "Delete chat"}
+              </button>
+            </div>
+          </form>
+        )}
+      </dialog>
     </div>
   );
 }

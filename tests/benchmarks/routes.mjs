@@ -1,12 +1,15 @@
 import { chromium } from 'playwright-core';
 // One warm-up, then three fresh browser contexts per server. Start each
 // measurement at activation and stop at the first usable route landmark.
-const browser = await chromium.launch(process.env.BROWSER_EXECUTABLE
-    ? { executablePath: process.env.BROWSER_EXECUTABLE } : { channel: 'msedge' });
+const channel = process.env.BROWSER_CHANNEL === 'chromium' ? undefined : (process.env.BROWSER_CHANNEL || 'msedge');
+const browser = await chromium.launch({
+    ...(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : {}),
+    ...(channel ? { channel } : {}),
+});
 try {
     const ports = process.argv.slice(2);
     for (const port of ports.length ? ports : ['3131']) {
-        const base = port === '3000' ? 'http://localhost:3000' : 'http://127.0.0.1:' + port;
+        const base = 'http://127.0.0.1:' + port;
         const runs = [];
         for (let i = 0; i < 4; i++) {
             const p = await browser.newPage();

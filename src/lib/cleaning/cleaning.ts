@@ -1,6 +1,14 @@
+import { z } from "zod";
 import type { Dataset } from "@/lib/storage/catalog";
-import { database, ensureTable, identifier, literal, table } from "@/lib/database/engine";
+import { database, ensureTable, identifier, literal, safeType, table } from "@/lib/database/engine";
 import { castTypes, type Step } from "@/lib/cleaning/cleaning-options";
+
+const typedReplacement = (raw: string, colType: string) => {
+  const target = safeType(colType);
+  if (/VARCHAR|TEXT|STRING|CHAR/i.test(target)) return literal(raw);
+  if (raw === "") return `CAST(NULL AS ${target})`;
+  return `CAST(${literal(raw)} AS ${target})`;
+};
 
 export type { Operation, Step } from "@/lib/cleaning/cleaning-options";
 const numeric = /^(U?(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT)|FLOAT|DOUBLE|DECIMAL)/;
@@ -68,9 +76,13 @@ export async function profile(data: Dataset) {
 }
 
 function fuzzyRows(data:Dataset,source=table(data.id)){
-  let key="__analysislab_record";
+  let key="__analyst_record";
   while(data.columns.some(c=>c.name.toLowerCase()===key))key+="_";
-  return {key,sql:`SELECT *,row_number() OVER () AS ${identifier(key)} FROM ${source}`};
+  const hasRowId=data.columns.some(c=>c.name.toLowerCase()==="rowid");
+  const order=source===table(data.id)&&!hasRowId
+    ?"rowid"
+    :data.columns.map(c=>identifier(c.name)).join(", ");
+  return {key,sql:`SELECT *,row_number() OVER (ORDER BY ${order}) AS ${identifier(key)} FROM ${source}`};
 }
 export async function fuzzyCandidates(data:Dataset, field:string, threshold:number){
   if(!Number.isFinite(threshold)||threshold<=0||threshold>1)throw new Error("Choose a similarity above 0 and at most 1.");
@@ -124,7 +136,7 @@ export function cleaningPlan(data: Dataset, step: Step, relation = table(data.id
       break;
     case "Fill missing values":
       condition = absent;
-      expression = `CASE WHEN ${absent} THEN CAST(${value} AS ${column.type}) ELSE ${col} END`;
+      expression = `CASE WHEN ${absent} THEN ${typedReplacement(step.value, column.type)} ELSE ${col} END`;
       break;
     case "Fuzzy duplicate merge": {
       if(column.type !== "VARCHAR") throw new Error("Choose a text field for fuzzy matching.");
@@ -154,7 +166,11 @@ export function cleaningPlan(data: Dataset, step: Step, relation = table(data.id
     case "Fill missing (mode)": {
       const agg = step.op === "Fill missing (mean)" ? "avg" : step.op === "Fill missing (median)" ? "median" : "mode";
       if (agg !== "mode" && !numeric.test(column.type)) throw new Error("Choose a numeric column.");
-      expression = `CASE WHEN ${absent} THEN (SELECT ${agg}(${col} ORDER BY ${col}) FROM ${source} WHERE NOT (${absent})) ELSE ${col} END`;
+      const valFilter = agg !== "mode" ? `NOT (${absent}) AND isfinite(try_cast(${col} AS DOUBLE))` : `NOT (${absent})`;
+      const fillExpr = agg !== "mode"
+        ? `(SELECT CASE WHEN isfinite(CAST(${agg}(${col}) AS DOUBLE)) THEN ${agg}(${col}) END FROM ${source} WHERE ${valFilter})`
+        : `(SELECT ${agg}(${col} ORDER BY ${col}) FROM ${source} WHERE ${valFilter})`;
+      expression = `CASE WHEN ${absent} THEN ${fillExpr} ELSE ${col} END`;
       break;
     }
     case "Forward fill":
@@ -162,9 +178,9 @@ export function cleaningPlan(data: Dataset, step: Step, relation = table(data.id
       const order = data.columns.find(c => c.name === step.orderBy);
       if (!order) throw new Error("Choose an explicit ordering column.");
       const forward = step.op === "Forward fill";
-      let filled = "__analysislab_fill";
+      let filled = "__analyst_fill";
       while (data.columns.some(c => c.name.toLowerCase() === filled)) filled += "_";
-      const sort = [order, ...data.columns.filter(c => c !== order)].map(c => identifier(c.name)).join(", ");
+      const sort = [order, ...data.columns.filter(c => c !== order && c !== column)].map(c => identifier(c.name)).join(", ");
       const frame = forward ? "UNBOUNDED PRECEDING AND CURRENT ROW" : "CURRENT ROW AND UNBOUNDED FOLLOWING";
       source = `(SELECT *, ${forward ? "last_value" : "first_value"}(CASE WHEN ${absent} THEN NULL ELSE ${col} END IGNORE NULLS) OVER (ORDER BY ${sort} ROWS BETWEEN ${frame}) AS ${identifier(filled)} FROM ${source}) filled_rows`;
       expression = identifier(filled);
@@ -173,7 +189,7 @@ export function cleaningPlan(data: Dataset, step: Step, relation = table(data.id
     case "Conditional replacement": {
       const when = data.columns.find(c => c.name === step.orderBy);
       if (!when) throw new Error("Choose the condition column.");
-      expression = `CASE WHEN CAST(${identifier(when.name)} AS VARCHAR) = ${value} THEN CAST(${literal(step.replacement)} AS ${column.type}) ELSE ${col} END`;
+      expression = `CASE WHEN CAST(${identifier(when.name)} AS VARCHAR) = ${value} THEN ${typedReplacement(step.replacement, column.type)} ELSE ${col} END`;
       break;
     }
     case "Remove unwanted characters":
@@ -183,9 +199,11 @@ export function cleaningPlan(data: Dataset, step: Step, relation = table(data.id
       break;
     case "Standardize categories":
       if (step.value) {
-        const targets: string[] = JSON.parse(step.value);
+        const parsed = z.array(z.string()).safeParse((() => { try { return JSON.parse(step.value); } catch { return null; } })());
+        if (!parsed.success) throw new Error("Enter a valid list of category labels.");
+        const targets = parsed.data;
         const cases = targets.map(label => `WHEN lower(${literal(label)}) THEN ${literal(label)}`);
-        expression = `CASE lower(${trimmed(col)}) ${cases.join(" ")} ELSE ${col} END`;
+        expression = cases.length ? `CASE lower(${trimmed(col)}) ${cases.join(" ")} ELSE ${col} END` : col;
         break;
       }
       expression = `lower(regexp_replace(trim(${col}), '\\s+', ' ', 'g'))`;
@@ -238,21 +256,33 @@ export function cleaningPlan(data: Dataset, step: Step, relation = table(data.id
       expression = `list_aggr(list_transform(string_split(lower(${trimmed(col)}), ' '), w -> CASE WHEN length(w) > 0 THEN upper(w[1]) || w[2:] ELSE '' END), 'string_agg', ' ')`;
       break;
     case "Replace value":
-      expression = `CASE WHEN CAST(${col} AS VARCHAR) = ${value} THEN CAST(${literal(step.replacement)} AS ${column.type}) ELSE ${col} END`;
+      expression = `CASE WHEN CAST(${col} AS VARCHAR) = ${value} THEN ${typedReplacement(step.replacement, column.type)} ELSE ${col} END`;
       break;
     case "Split column": {
       if (!step.value) throw new Error("Enter a delimiter to split on.");
-      const p1 = identifier(column.name + "_1");
-      const p2 = identifier(column.name + "_2");
+      const n1 = column.name + "_1";
+      const n2 = column.name + "_2";
+      const others = data.columns.filter(c => c.name !== column.name).map(c => c.name.toLowerCase());
+      if (others.includes(n1.toLowerCase()) || others.includes(n2.toLowerCase())) {
+        throw new Error(`Split column names "${n1}" and "${n2}" conflict with existing columns.`);
+      }
+      const p1 = identifier(n1);
+      const p2 = identifier(n2);
+      const pos = `strpos(CAST(${col} AS VARCHAR), ${value})`;
+      const rest = `CASE WHEN ${pos} > 0 THEN substr(CAST(${col} AS VARCHAR), ${pos} + length(${value})) ELSE '' END`;
       projection = data.columns.flatMap(c => c.name !== column.name ? [identifier(c.name)] :
-        [`split_part(CAST(${col} AS VARCHAR), ${value}, 1) AS ${p1}`, `split_part(CAST(${col} AS VARCHAR), ${value}, 2) AS ${p2}`]).join(", ");
+        [`split_part(CAST(${col} AS VARCHAR), ${value}, 1) AS ${p1}`, `${rest} AS ${p2}`]).join(", ");
       condition = `${col} IS NOT NULL`;
       return { sql: `SELECT ${projection} FROM ${source}`, condition, col, expression: `split_part(CAST(${col} AS VARCHAR), ${value}, 1)`, source, dedup: false };
     }
     case "Merge columns": {
       const second = data.columns.find(c => c.name === step.replacement);
       if (!second) throw new Error("Choose a second column to merge.");
-      const mergedName = identifier(`${column.name}_${second.name}`);
+      const rawMerged = `${column.name}_${second.name}`;
+      if (data.columns.some(c => c.name.toLowerCase() === rawMerged.toLowerCase())) {
+        throw new Error(`Merged column name "${rawMerged}" already exists.`);
+      }
+      const mergedName = identifier(rawMerged);
       const expr = `concat_ws(${value}, CAST(${col} AS VARCHAR), CAST(${identifier(second.name)} AS VARCHAR))`;
       projection = data.columns.map(c => identifier(c.name)).join(", ") + `, ${expr} AS ${mergedName}`;
       return { sql: `SELECT ${projection} FROM ${source}`, condition: "true", col, expression: expr, source, dedup: false };
@@ -265,20 +295,22 @@ export function cleaningPlan(data: Dataset, step: Step, relation = table(data.id
       const z = step.method === "zscore";
       const k = step.threshold ?? (z ? 3 : 1.5);
       if (!Number.isFinite(k) || k <= 0) throw new Error("Enter a positive threshold.");
+      const finiteCol = `CASE WHEN isfinite(CAST(${col} AS DOUBLE)) THEN CAST(${col} AS DOUBLE) END`;
       const stat = (fn: string) => `(SELECT ${fn} FROM ${source})`;
-      const low = z ? stat(`avg(${col})`) : stat(`quantile_cont(${col}, 0.25)`);
-      const high = z ? low : stat(`quantile_cont(${col}, 0.75)`);
-      const spread = z ? stat(`stddev_samp(${col})`) : `(${high} - ${low})`;
+      const low = z ? stat(`avg(${finiteCol})`) : stat(`quantile_cont(${finiteCol}, 0.25)`);
+      const high = z ? low : stat(`quantile_cont(${finiteCol}, 0.75)`);
+      const spread = z ? stat(`stddev_samp(${finiteCol})`) : `(${high} - ${low})`;
       const lo = `(${low} - ${k} * ${spread})`, hi = `(${high} + ${k} * ${spread})`;
-      condition = `(${col} < ${lo} OR ${col} > ${hi}) IS TRUE`;
+      const validBounds = `(${spread} > 0 AND isfinite(${spread}) AND isfinite(${low}) AND isfinite(${high}))`;
+      condition = `(${validBounds} AND isfinite(CAST(${col} AS DOUBLE)) AND (${col} < ${lo} OR ${col} > ${hi})) IS TRUE`;
       if (step.op === "Remove outliers (IQR)") where = ` WHERE NOT (${condition})`;
-      if (step.op === "Cap outliers (IQR)") expression = `CASE WHEN ${col} < ${lo} THEN ${lo} WHEN ${col} > ${hi} THEN ${hi} ELSE ${col} END`;
-      if (step.op === "Replace outliers") expression = `CASE WHEN ${condition} THEN CAST(${literal(step.replacement)} AS ${column.type}) ELSE ${col} END`;
+      if (step.op === "Cap outliers (IQR)") expression = `CASE WHEN ${validBounds} AND isfinite(CAST(${col} AS DOUBLE)) AND ${col} < ${lo} THEN ${lo} WHEN ${validBounds} AND isfinite(CAST(${col} AS DOUBLE)) AND ${col} > ${hi} THEN ${hi} ELSE ${col} END`;
+      if (step.op === "Replace outliers") expression = `CASE WHEN ${condition} THEN ${typedReplacement(step.replacement, column.type)} ELSE ${col} END`;
       break;
     }
     case "Convert type":
       if (!castTypes.includes(step.value)) throw new Error("Choose a supported data type.");
-      expression = `CAST(${col} AS ${step.value})`;
+      expression = `CAST(${col} AS ${safeType(step.value)})`;
       break;
     case "Rename column":
       if (!step.value.trim() || data.columns.some(c => c.name !== column.name && c.name.toLowerCase() === step.value.trim().toLowerCase())) throw new Error("Enter a unique column name.");
@@ -313,16 +345,30 @@ export async function review(data: Dataset, step: Step) {
   const conn = await (await database()).connect();
   try {
     if (step.op === "Convert type") {
-      const invalid = await conn.query(`SELECT count(*) FROM ${source} WHERE ${col} IS NOT NULL AND try_cast(${col} AS ${step.value}) IS NULL`);
+      const targetType = safeType(step.value);
+      const invalid = await conn.query(`SELECT count(*) FROM ${source} WHERE ${col} IS NOT NULL AND try_cast(${col} AS ${targetType}) IS NULL`);
       const count = Number(invalid.getChildAt(0)!.get(0));
-      if (count) throw new Error(`${count} values cannot convert to ${step.value}.`);
+      if (count) throw new Error(`${count} values cannot convert to ${targetType}.`);
     }
-    const affectedQuery = dedup ? `SELECT ${data.rowCount}-count(*) FROM (${sql})` : `SELECT count(*) FROM ${source} WHERE ${condition}`;
+    const affectedQuery = step.op === "Rename column"
+      ? "SELECT 0"
+      : dedup
+        ? `SELECT ${data.rowCount}-count(*) FROM (${sql})`
+        : `SELECT count(*) FROM ${source} WHERE ${condition}`;
     const affected = Number((await conn.query(affectedQuery)).getChildAt(0)!.get(0));
     const removal = step.op === "Drop missing rows" || step.op === "Drop blank rows" || step.op === "Remove column" || step.op === "Remove outliers (IQR)";
-    const examples = customExamples ?? (dedup
-      ? `SELECT CAST(src AS VARCHAR), CAST(count(*) AS VARCHAR) || ' copies → 1' FROM ${source} src GROUP BY 1 HAVING count(*)>1`
-      : `SELECT CAST(${col} AS VARCHAR), ${removal ? "'Removed'" : `CAST(${expression} AS VARCHAR)`} FROM ${source} WHERE ${condition}`);
+    const dedupExamples = step.op === "Deduplicate by columns"
+      ? (() => {
+          const keyCols = step.keys?.length ? step.keys : [step.column];
+          const labelExpr = `concat_ws(' | ', ${keyCols.map(k => `coalesce(CAST(${identifier(k)} AS VARCHAR), 'NULL')`).join(", ")})`;
+          return `SELECT ${labelExpr}, CAST(count(*) AS VARCHAR) || ' copies → 1' FROM ${source} src GROUP BY ${keyCols.map(identifier).join(", ")} HAVING count(*)>1`;
+        })()
+      : `SELECT CAST(src AS VARCHAR), CAST(count(*) AS VARCHAR) || ' copies → 1' FROM ${source} src GROUP BY 1 HAVING count(*)>1`;
+    const examples = customExamples ?? (step.op === "Rename column"
+      ? `SELECT ${literal(step.column)}, ${literal(step.value.trim())}`
+      : dedup
+        ? dedupExamples
+        : `SELECT CAST(${col} AS VARCHAR), ${removal ? "'Removed'" : `CAST(${expression} AS VARCHAR)`} FROM ${source} WHERE ${condition}`);
     const rows = await conn.query(examples + " LIMIT 8");
     const expected = Number((await conn.query(`SELECT count(*) FROM (${sql})`)).getChildAt(0)!.get(0));
     return { affected, expected, rows: Array.from({ length: rows.numRows }, (_, i) => [0, 1].map(j => String(rows.getChildAt(j)!.get(i) ?? "NULL"))), sql };

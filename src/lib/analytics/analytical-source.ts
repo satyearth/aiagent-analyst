@@ -20,7 +20,7 @@ export async function analyticalSource(data: Dataset) {
     const header = currencyInName(c.name);
     if (header) markers.add(header);
     const result = await query(data, `SELECT regexp_extract(upper(${col}), 'INR|USD|GBP|EUR|CAD|AUD|JPY|[$₹€£]'),
-      count(${col}), count(${parsed}) FROM ${source} GROUP BY 1`);
+      count(nullif(trim(${col}), '')), count(${parsed}) FROM ${source} GROUP BY 1`);
     let valid = 0, invalid = 0;
     for (const [marker,n,ok] of result.rows) {
       const code = marker && currencyInName(marker);

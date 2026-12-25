@@ -200,7 +200,7 @@ async function scanQuality(data: Dataset) {
     if (!field || field.subtype === "identifier" || !/VARCHAR|TEXT|STRING/i.test(field.type)) continue;
     const col = identifier(field.name);
     const date = field.subtype === "date";
-    const pct = issue.suggestedOp === "Normalize percentage" || Boolean(signals?.[field.name]?.percentLikeCount);
+    const pct = issue.suggestedOp === "Normalize percentage" || Boolean(signals?.[field.name] && signals[field.name].percentLikeCount / Math.max(1, signals[field.name].nonNullCount) >= 0.7);
     const parsed = date ? parsedDate(col) : parsedNumber(col, pct);
     const text = `trim(CAST(${col} AS VARCHAR))`;
     const symbol = `regexp_extract(upper(${text}), 'INR|USD|GBP|EUR|CAD|AUD|JPY|[$₹€£]')`;
@@ -336,7 +336,7 @@ async function scanQuality(data: Dataset) {
             explanation:"Some values are ambiguous or incompatible. Kept the original column to avoid losing data.", choices:[] };
         }
         const isCurrency = Boolean(sig && (sig.currencyLikeCount > 0 || ["Salary", "Revenue", "Cost", "Profit", "Price"].includes(field?.role ?? "")));
-        const isPercent = issue.suggestedOp === "Normalize percentage" || Boolean(sig && sig.percentLikeCount > 0 && sig.percentLikeCount / Math.max(1, sig.nonNullCount) >= 0.7);
+        const isPercent = issue.suggestedOp === "Normalize percentage" || Boolean(sig && sig.percentLikeCount / Math.max(1, sig.nonNullCount) >= 0.7);
         const isDateText = field?.subtype === "date" && !/DATE|TIME/i.test(colInfo?.type ?? "");
         const choices: QualityFixChoice[] = [];
         if (isPercent) {

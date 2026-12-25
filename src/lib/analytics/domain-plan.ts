@@ -108,8 +108,16 @@ export async function planDomain(tables:Dataset[],filters:DashboardFilters|undef
   const metric=(title:string,v:unknown,note:string,src:Dataset=primary,unit?:string)=>{
     if(v==null || !Number.isFinite(Number(v)))return;
     const rawValue=Number(v);
-    const value=unit && unit!=="%" ? new Intl.NumberFormat("en-US",{style:"currency",currency:unit,minimumFractionDigits:0,maximumFractionDigits:2}).format(rawValue)
-      :fmt(rawValue)+(unit??"");
+    let value: string;
+    if (unit && unit !== "%") {
+      try {
+        value = new Intl.NumberFormat("en-US",{style:"currency",currency:unit,minimumFractionDigits:0,maximumFractionDigits:2}).format(rawValue);
+      } catch {
+        value = `${unit} ${fmt(rawValue)}`;
+      }
+    } else {
+      value = fmt(rawValue)+(unit??"");
+    }
     plan.kpis.push({title,value,rawValue,note,sourceTable:labelOf(src),sourceVersion:src.step?.label??"Original",calculation:note});
   };
   function plot(section:string,title:string,dimension:string,measure:string,rows:Rows,kind:"bar"|"line"="bar",src:Dataset=primary) {
@@ -172,7 +180,7 @@ export async function planDomain(tables:Dataset[],filters:DashboardFilters|undef
           metric("Total payroll",totals[1],(bonus?"Base pay + bonus · ":"Pay · ")+covered,pay,moneyCode(base));
           metric("Payroll records",totals[0],covered,pay);
           plan.definitions.push({term:"Payroll",meaning:"Pay records are totaled separately from attendance. Base salaries are never annualized."});
-          if(bonus)plot("Payroll","Payroll components","Component",moneyCode(base)??"Pay",await run(`SELECT 'Base pay',sum(${base}) FROM ${payroll} UNION ALL SELECT 'Bonus',sum(${bonus}) FROM ${payroll}`),"bar",pay);
+          if(bonus && totals[1]!=null)plot("Payroll","Payroll components","Component",moneyCode(base)??"Pay",await run(`SELECT 'Base pay',sum(${base}) FROM ${payroll} UNION ALL SELECT 'Bonus',sum(${bonus}) FROM ${payroll}`),"bar",pay);
         }
       }
     } else plan.limitations.push("Confirm the employee directory in Clean to include headcount and pay.");
@@ -190,7 +198,7 @@ export async function planDomain(tables:Dataset[],filters:DashboardFilters|undef
       const daily=await run(`SELECT ${day},count(*) FILTER(WHERE ${state}='absent') FROM ${from} GROUP BY 1 ORDER BY 1`);
       plot("Attendance","Absences by day","Date","Absences",daily,"line");
       const peak=[...daily].sort((a,b)=>Number(b[1])-Number(a[1]))[0];
-      if(peak)plan.insights.push(`${peak[0]} had ${peak[1]} absences, the highest daily count in this period. Review coverage on that date.`);
+      if(peak && Number(peak[1])>0)plan.insights.push(`${peak[0]} had ${peak[1]} absences, the highest daily count in this period. Review coverage on that date.`);
     }
     plan.insights.push(`${present} of ${all} attendance records show presence. Leave accounts for ${leave} records and is separate from absence.`);
     await evidence(from);

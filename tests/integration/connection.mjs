@@ -2,11 +2,14 @@
 // Needs a production build, a free port 3000 and an unlocked credential store.
 import assert from "node:assert/strict";
 import { fork, spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { buildId } from "../../scripts/build-id.mjs";
 import { once } from "node:events";
 import http from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { defaults, modelIds, readPlan } from "../../src/lib/ai/provider.ts";
+
+const localScript = fileURLToPath(new URL("../../scripts/local.mjs", import.meta.url));
 
 const secret = "synthetic-" + crypto.randomUUID();
 const env = {
@@ -53,22 +56,31 @@ function call(action, patch = {}, extra = {}, origin = "http://127.0.0.1:3000") 
 }
 
 async function start() {
-  server = fork("scripts/local.mjs", [], { env, silent: true, windowsHide: true });
+  server = fork(localScript, [], { env, silent: true, windowsHide: true });
   server.stdout.on("data", (chunk) => (logs += chunk));
   server.stderr.on("data", (chunk) => (logs += chunk));
   for (let i = 0; i < 120 && !logs.includes("Ready"); i++) {
     if (server.exitCode !== null) break;
     await delay(250);
   }
-  assert.ok(logs.includes("Ready"), "Local server did not start.");
+  assert.ok(logs.includes("Ready"), `Local server did not start.\n${logs}`);
 }
 async function stop() {
   if (!server || server.exitCode !== null || server.signalCode) return;
   const exited = once(server, "exit");
   if (process.platform === "win32") server.disconnect();
   else server.kill("SIGINT");
-  const [code] = await exited;
-  assert.equal(code, 0);
+  const timer = delay(10_000).then(() => "timeout");
+  const outcome = await Promise.race([exited.then(([code]) => code), timer]);
+  if (outcome === "timeout") {
+    if (process.platform === "win32" && server.pid) {
+      spawnSync("taskkill", ["/T", "/F", "/PID", String(server.pid)], { stdio: "ignore", windowsHide: true });
+    } else {
+      server.kill("SIGKILL");
+    }
+    throw new Error(`Local server did not exit within 10s.\n${logs}`);
+  }
+  assert.equal(outcome, 0);
   logs = logs.replaceAll("Ready", "");
 }
 const saved = async () => JSON.parse((await call("status")).text).saved;
@@ -76,7 +88,7 @@ const test = async (patch, extra) => call("plan", patch, { prompt: "test", ...ex
 
 try {
   await start();
-  const duplicate = spawnSync(process.execPath, ["scripts/local.mjs"], { encoding: "utf8", timeout: 10000 });
+  const duplicate = spawnSync(process.execPath, [localScript], { encoding: "utf8", timeout: 10000 });
   assert.equal(duplicate.status, 1);
   assert.match(duplicate.stderr, /Stop the previous server/);
   for (const route of ["", "settings", "files", "sources", "upload", "preview", "clean", "cleaned", "dashboard", "report", "workspace"]) {

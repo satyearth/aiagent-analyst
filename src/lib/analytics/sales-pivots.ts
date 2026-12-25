@@ -4,11 +4,13 @@ import { identifier } from "@/lib/database/engine";
 import type { WorkbookChartCard } from "./workbook-analytics";
 
 export function monthChange(rows: (string | null)[][], start: string, end: string, measure="sales") {
+  const sDay = start.slice(0, 10);
+  const eDay = end.slice(0, 10);
   const periods = rows.filter(([key]) => {
     if (!key) return false;
     const first = new Date(key + "-01T00:00:00Z");
     const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0));
-    return start <= key + "-01" && end >= last.toISOString().slice(0, 10);
+    return sDay <= key + "-01" && eDay >= last.toISOString().slice(0, 10);
   });
   for (let i = periods.length - 1; i > 0; i--) {
     const [month, current] = periods[i];
@@ -76,7 +78,7 @@ export async function salesPivots(data: Dataset, dimensions: string[], where: st
   const distribution = await query(data, `WITH valueset AS (
     SELECT unnest([0,1]) AS idx, unnest([${price},${amount}]) AS v FROM ${source}${where}
   ), bounds AS (
-    SELECT *, min(v) OVER (PARTITION BY idx) AS lo, max(v) OVER (PARTITION BY idx) AS hi FROM valueset WHERE v IS NOT NULL
+    SELECT *, min(v) OVER (PARTITION BY idx) AS lo, max(v) OVER (PARTITION BY idx) AS hi FROM valueset WHERE v IS NOT NULL AND isfinite(v)
   ) SELECT idx, least(7,floor(8*(v-lo)/(hi-lo))) AS bin, min(v), max(v),count(*) FROM bounds WHERE hi > lo GROUP BY 1,2 ORDER BY 1,2`);
   for (const [i,title] of ["Unit price",label].entries()) {
     const bins = distribution.rows.filter(r => Number(r[0]) === i);

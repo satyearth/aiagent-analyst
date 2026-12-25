@@ -15,11 +15,11 @@ function column(i: number) {
 
 function cell(value: string | null, ref: string, type: string, styleIdx?: number) {
   if (value === null) return "";
-  if (value.length > 32767) {
-    throw new Error("Excel cells support 32,767 characters. Use CSV, JSON or Parquet for this dataset.");
-  }
   const sAttr = typeof styleIdx === "number" ? ` s="${styleIdx}"` : "";
-  if (type === "BOOLEAN") return `<c r="${ref}"${sAttr} t="b"><v>${value === "true" ? 1 : 0}</v></c>`;
+  if (type === "BOOLEAN") {
+    const boolVal = value.toLowerCase() === "true" || value === "1" ? 1 : 0;
+    return `<c r="${ref}"${sAttr} t="b"><v>${boolVal}</v></c>`;
+  }
   if (
     /INT|DECIMAL|DOUBLE|FLOAT|REAL|NUMBER/.test(type) &&
     /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(value) &&
@@ -30,6 +30,9 @@ function cell(value: string | null, ref: string, type: string, styleIdx?: number
   const safe = value
     .replace(/_x[0-9a-f]{4}_/gi, m => "_x005F_" + m.slice(1))
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\r]/g, c => "_x" + c.charCodeAt(0).toString(16).padStart(4, "0") + "_");
+  if (safe.length > 32767) {
+    throw new Error("Excel cells support 32,767 characters. Use CSV, JSON or Parquet for this dataset.");
+  }
   return `<c r="${ref}"${sAttr} t="inlineStr"><is><t xml:space="preserve">${xml(safe)}</t></is></c>`;
 }
 
@@ -54,7 +57,7 @@ export async function workbookExport(
   }
   add(
     "[Content_Types].xml",
-    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-officedocument.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
   );
   add("_rels/.rels", `<Relationships xmlns="${pkg}"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`);
   add("xl/workbook.xml", `<workbook xmlns="${main}" xmlns:r="${rel}"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>`);
@@ -100,10 +103,10 @@ function sanitizeSheetName(raw: string, used: Set<string>): string {
   const base = (raw.replace(/[\\/?*[\]:]/g, " ").trim() || "Sheet").slice(0, 28);
   let candidate = base;
   let n = 2;
-  while (used.has(candidate)) {
+  while (used.has(candidate.toLowerCase())) {
     candidate = `${base.slice(0, 24)} (${n++})`;
   }
-  used.add(candidate);
+  used.add(candidate.toLowerCase());
   return candidate;
 }
 
@@ -133,7 +136,7 @@ export function multiSheetWorkbookExport(
   ].join("");
   add(
     "[Content_Types].xml",
-    `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.relationships+xml"/>${overrides}</Types>`,
+    `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>${overrides}</Types>`,
   );
   add("_rels/.rels", `<Relationships xmlns="${pkg}"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`);
 
@@ -154,7 +157,7 @@ export function multiSheetWorkbookExport(
       <cellXfs count="3">
         <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
         <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>
-        <xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+        <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
       </cellXfs>
     </styleSheet>`,
   );

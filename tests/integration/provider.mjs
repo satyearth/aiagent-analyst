@@ -61,27 +61,29 @@ export async function verifyProvider(page, base) {
   });
   await button("Show schema").waitFor({ timeout: 60000 });
   await page.getByLabel("Question", { exact: true }).fill("Describe my data");
-  const approve = () =>
-    page.once("dialog", async (dialog) => {
-      assert.ok(dialog.message().includes("api.openai.com") && !dialog.message().includes("email"));
-      await dialog.accept();
-    });
-  approve();
+  const approve = async () => {
+    const review = page.getByRole("dialog");
+    await review.waitFor();
+    const text = await review.innerText();
+    assert.ok(text.includes("api.openai.com") && !text.includes("email"));
+    await review.getByRole("button", { name: "Approve & plan", exact: true }).click();
+  };
   await button("Send question").click();
+  await approve();
   await page.getByLabel(/Unlock OpenAI/).fill(crypto.randomUUID());
   await button("Unlock").click();
   await page.getByText(/Could not unlock/).waitFor();
   assert.equal(calls, 1);
-  approve();
   await button("Send question").click();
+  await approve();
   await page.getByLabel(/Unlock OpenAI/).fill(password);
   await button("Unlock").click();
   await page.getByText(/2 rows · 2 columns/).waitFor();
   assert.equal(calls, 2);
   await page.getByLabel("Question", { exact: true }).fill("Delayed question");
-  approve();
   const sent = page.waitForRequest((request) => request.url().endsWith("/chat/completions"));
   await button("Send question").click();
+  await approve();
   await sent;
   await page.getByRole("button", { name: /New chat/ }).click();
   release();

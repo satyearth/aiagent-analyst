@@ -21,13 +21,19 @@ function parseCellAddress(ref: string): { row: number; col: number } | null {
   return { row: Number(m[2]), col: colLettersToNumber(m[1].toUpperCase()) };
 }
 
+const safeFromCodePoint = (cp: number) =>
+  Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "\uFFFD";
+
 function decodeXmlEntities(text: string): string {
+  if (!text.includes("&")) return text;
   return text
-    .replaceAll("&amp;", "&")
     .replaceAll("&lt;", "<")
     .replaceAll("&gt;", ">")
     .replaceAll("&quot;", '"')
-    .replaceAll("&apos;", "'");
+    .replaceAll("&apos;", "'")
+    .replace(/&#(\d+);/g, (_, code) => safeFromCodePoint(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => safeFromCodePoint(parseInt(hex, 16)))
+    .replaceAll("&amp;", "&");
 }
 
 /**
@@ -59,11 +65,14 @@ export async function extractXlsxFormulaMeta(file: Blob): Promise<Map<string, Sh
   if (!workbookXml) return result;
 
   const relTargets = new Map<string, string>();
-  for (const m of relsXml.matchAll(/<Relationship\b[^>]*\bId="([^"]+)"[^>]*\bTarget="([^"]+)"/gi)) {
-    const id = m[1];
-    let target = m[2].replace(/^\/+/, "");
+  for (const m of relsXml.matchAll(/<Relationship\b([^>]+)\/?>/gi)) {
+    const attrs = m[1];
+    const idMatch = attrs.match(/\bId="([^"]+)"/i);
+    const targetMatch = attrs.match(/\bTarget="([^"]+)"/i);
+    if (!idMatch || !targetMatch) continue;
+    let target = decodeXmlEntities(targetMatch[1]).replace(/^\/+/, "");
     if (!target.startsWith("xl/")) target = "xl/" + target.replace(/^\.?\//, "");
-    relTargets.set(id, target);
+    relTargets.set(idMatch[1], target);
   }
 
   const sheetFiles: { name: string; path: string }[] = [];
@@ -94,11 +103,16 @@ export async function extractXlsxFormulaMeta(file: Blob): Promise<Map<string, Sh
       const fStart = xml.indexOf("<f", cursor);
       if (fStart === -1) break;
       const nextChar = xml[fStart + 2];
-      if (nextChar !== ">" && nextChar !== " " && nextChar !== "\t" && nextChar !== "\r" && nextChar !== "\n") {
+      if (nextChar !== ">" && nextChar !== "/" && nextChar !== " " && nextChar !== "\t" && nextChar !== "\r" && nextChar !== "\n") {
         cursor = fStart + 2;
         continue;
       }
-      const cOpen = xml.lastIndexOf("<c", fStart);
+      let cOpen = xml.lastIndexOf("<c", fStart);
+      while (cOpen !== -1) {
+        const afterC = xml[cOpen + 2];
+        if (afterC === ">" || afterC === " " || afterC === "\t" || afterC === "\r" || afterC === "\n" || afterC === "/") break;
+        cOpen = xml.lastIndexOf("<c", cOpen - 1);
+      }
       const cClose = xml.indexOf("</c>", fStart);
       if (cOpen === -1 || cClose === -1) {
         cursor = fStart + 2;
@@ -106,11 +120,12 @@ export async function extractXlsxFormulaMeta(file: Blob): Promise<Map<string, Sh
       }
       const cellBlock = xml.slice(cOpen, cClose + 4);
       const fMatch = cellBlock.match(/<f\b[^>]*>([\s\S]*?)<\/f>/i);
-      if (fMatch) {
+      const selfCloseF = !fMatch && /<f\b[^>]*(?:\/\s*>)/i.test(cellBlock);
+      if (fMatch || selfCloseF) {
         formulaCount++;
         const hasCached = /<v\b[^>]*>[^<]+<\/v>/i.test(cellBlock) || /<is\b[^>]*>[\s\S]*?<t\b[^>]*>[^<]+<\/t>/i.test(cellBlock);
         if (!hasCached) missingCacheCount++;
-        if (formulaCount <= 2500) {
+        if (fMatch && formulaCount <= 2500) {
           const refMatch = cellBlock.match(/\br="([A-Z]+\d+)"/i);
           const addr = refMatch ? parseCellAddress(refMatch[1]) : null;
           if (addr) {

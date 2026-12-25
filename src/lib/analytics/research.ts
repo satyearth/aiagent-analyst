@@ -181,7 +181,9 @@ export async function study(
         SELECT count(x) n,count(*)-count(x) excluded,avg(x) AS mean,median(x) AS median,mode(x ORDER BY x) AS mode,
         min(x) minimum,max(x) maximum,max(x)-min(x) AS span,var_samp(x) AS sample_variance,stddev_samp(x) AS sample_sd,
         quantile_cont(x,.25) p25,quantile_cont(x,.75) p75,quantile_cont(x,.95) p95,
-        quantile_cont(x,.75)-quantile_cont(x,.25) iqr,skewness(x) skew,kurtosis(x) excess_kurtosis FROM sample`);
+        quantile_cont(x,.75)-quantile_cont(x,.25) iqr,
+        CASE WHEN isfinite(skewness(x)) THEN skewness(x) END skew,
+        CASE WHEN isfinite(kurtosis(x)) THEN kurtosis(x) END excess_kurtosis FROM sample`);
       return {
         text: "Finite values · sample statistics · continuous percentiles. Mode ties use the smallest value.",
         result: {
@@ -259,7 +261,9 @@ export async function study(
         SELECT category,amount${pareto ? ",100*sum(amount) OVER (ORDER BY amount DESC,category ROWS UNBOUNDED PRECEDING)/nullif(sum(amount) OVER (),0) cumulative_pct,min(amount) OVER () minimum" : ""}
         FROM groups ORDER BY amount DESC,category LIMIT 500`);
       if (pareto) {
-        if (Number(result.rows[0]?.[3]) < 0 || result.rows[0]?.[2] == null)
+        if (!result.rows.length)
+          throw new Error("No finite group values are available for Pareto analysis.");
+        if (Number(result.rows[0][3]) < 0 || result.rows[0][2] == null)
           throw new Error("Pareto requires nonnegative totals and a positive sum.");
         result.columns.pop();
         result.rows.forEach((row) => row.pop());
@@ -301,7 +305,7 @@ export async function study(
   const series =
     await execute(`WITH totals AS (SELECT date_trunc('${period}',${b}) AS period_start,sum(${a}) amount FROM ${source} WHERE ${b} IS NOT NULL GROUP BY 1),
     changes AS (SELECT *,lag(amount) OVER w previous_amount,date_diff('${period}',lag(period_start) OVER w,period_start) gap,avg(amount) OVER (ORDER BY period_start ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) rolling FROM totals WINDOW w AS (ORDER BY period_start))
-    SELECT period_start,amount,CASE WHEN gap=1 THEN 100*(amount-previous_amount)/nullif(previous_amount,0) END growth_pct,rolling,gap FROM changes ORDER BY period_start LIMIT 501`);
+    SELECT period_start,amount,CASE WHEN gap=1 THEN 100*(amount-previous_amount)/nullif(abs(previous_amount),0) END growth_pct,rolling,gap FROM changes ORDER BY period_start LIMIT 501`);
   if (series.rows.length > 500 || !series.rows.length)
     throw new Error("Choose a date range with 1–500 periods.");
   if (method === "Seasonality") {
