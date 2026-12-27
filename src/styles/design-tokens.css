@@ -1,61 +1,105 @@
-/* Shared by the public site and the workspace. */
+/* FigCraft Master Design System — Shared tokens for Analyst. */
 :where(.ws, .site) {
-  --bg: #f8f7f4;
+  /* Surfaces & neutral structure (Light) */
+  --bg: #faf9f6;
+  --sidebar: #f1f0eb;
   --surface: #ffffff;
-  --surface-alt: #f5f4f2;
-  --text: #191815;
-  --text-secondary: #57534e;
-  --soft: #675f57;
-  --subtle: #6d675f;
-  --line: #e7e5e1;
-  --line-strong: #dbdad7;
-  --accent: #3b6fc2;
-  --action: #141414;
-  --action-hover: #262523;
+  --surface-alt: #e6e6df;
+  --line: #e2e1da;
+  --line-strong: #dadad2;
+  --field-border: #888980;
+
+  /* Ink & typography */
+  --text: #242421;
+  --text-secondary: #474942;
+  --soft: #565b51;
+  --subtle: #686a62;
+
+  /* Botanical sage brand & actions */
+  --brand: #416b59;
+  --brand-mid: #608873;
+  --brand-pale: #89a894;
+  --brand-subtle: #e2ebe4;
+  --brand-fg: #355f4e;
+  --accent: #355f4e;
+  --action: #416b59;
+  --action-hover: #335846;
+  --action-pressed: #204836;
   --action-fg: #ffffff;
-  --brand: #ff4700;
-  --brand-subtle: #fff3ed;
-  --brand-fg: #b53500;
-  --tint: #f5f4f2;
-  --tint-blue: #eff6ff;
-  --banner: #f5f4f2;
-  --success: #027a48;
-  --success-bg: #ecfdf5;
-  --warning: #b54708;
-  --warning-bg: #fffbeb;
-  --danger: #b42318;
-  --danger-bg: #fef3f2;
-  --chart-1: #cb480d;
-  --chart-2: #3469ae;
-  --chart-3: #137e75;
-  --chart-4: #8054ac;
-  --chart-5: #99670a;
-  --chart-6: #447b38;
+  --focus: #256556;
+  --selected: #dfebe1;
+
+  /* Tints & banners */
+  --tint: #e2ebe4;
+  --tint-blue: #e2ebe4;
+  --banner: #f1f0eb;
+
+  /* Semantic feedback */
+  --success: #27654b;
+  --success-bg: #e3efe6;
+  --warning: #87501a;
+  --warning-bg: #f9efe2;
+  --danger: #a23626;
+  --danger-bg: #fbece6;
+  --danger-action: #a23626;
+  --danger-action-hover: #882b1e;
+  --danger-action-fg: #ffffff;
+  --code-keyword: #6f4a86;
+
+  /* Data visualization */
+  --data-series: #447862;
+  --data-muted: #718f7e;
+  --chart-1: #447862;
+  --chart-2: #718f7e;
+  --chart-3: #355f4e;
+  --chart-4: #6f4a86;
+  --chart-5: #87501a;
+  --chart-6: #4a7a96;
+
+  /* Radii */
   --radius: 12px;
+  --radius-lg: 16px;
+  --radius-composer: 20px;
   --radius-md: 10px;
   --radius-sm: 8px;
-  --radius-chip: 7px;
-  --radius-control: 8px;
-  --radius-action: 8px;
-  --radius-feature: 12px;
+  --radius-chip: 8px;
+  --radius-control: 10px;
+  --radius-action: 10px;
+  --radius-feature: 16px;
   --radius-pill: 999px;
-  --type-label: .8125rem;
-  --type-body: .875rem;
-  --type-caption: .75rem;
+
+  /* Typography scale */
+  --type-label: 0.875rem;
+  --type-body: 0.875rem;
+  --type-reading: 1rem;
+  --type-caption: 0.75rem;
+  --type-data: 0.8125rem;
   --type-heading: 1.125rem;
   --type-title: 1.75rem;
+  --type-welcome: clamp(2rem, 3.6vw, 2.875rem);
   --weight-medium: 500;
   --weight-semibold: 600;
   --weight-bold: 700;
   --leading-body: 1.5;
-  --leading-heading: 1.2;
-  --tracking-heading: -.03em;
-  --control-regular: 36px;
-  --control-compact: 32px;
-  --control-motion: 140ms ease;
-  --shadow-feature: 0 12px 32px rgba(20, 20, 20, 0.05);
-  --shadow-subtle: 0 1px 2px rgba(20, 20, 20, 0.03);
-  --shadow-overlay: 0 16px 40px rgba(15, 14, 12, 0.14);
+  --leading-reading: 1.55;
+  --leading-heading: 1.25;
+  --tracking-heading: -0.025em;
+  --tracking-welcome: -0.027em;
+
+  /* Controls & layout */
+  --control-regular: 40px;
+  --control-compact: 34px;
+  --control-touch: 44px;
+  --control-motion: 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  --sidebar-width: 272px;
+
+  /* Elevation (soft botanical green-charcoal tint) */
+  --shadow-subtle: 0 1px 2px rgba(34, 44, 35, 0.04);
+  --shadow-composer: 0 4px 16px -2px rgba(34, 44, 35, 0.06), 0 1px 3px rgba(34, 44, 35, 0.035);
+  --shadow-feature: 0 10px 28px -6px rgba(34, 44, 35, 0.08), 0 2px 6px rgba(34, 44, 35, 0.04);
+  --shadow-overlay: 0 20px 48px -12px rgba(24, 28, 24, 0.18), 0 4px 12px rgba(24, 28, 24, 0.06);
+
+  /* Spacing */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -65,62 +109,73 @@
   --page-width: 1200px;
   --gutter: 24px;
   --page-size: min(var(--page-width), 100% - 2 * var(--gutter));
-  --control-height: 36px;
+  --control-height: 38px;
   --icon-size: 16px;
   --toolbar-height: 60px;
+  --scrim: rgba(24, 28, 24, 0.38);
   color-scheme: light;
 }
 
-:where(html[data-initial-dark]) :is(.ws,.site),
+:where(html[data-initial-dark]) :is(.ws, .site),
 :where(.ws, .site)[data-dark="true"] {
   color-scheme: dark;
-  --bg: #121210;
-  --surface: #1c1b19;
-  --surface-alt: #282724;
-  --text: #fafaf9;
-  --text-secondary: #d6d3cd;
-  --soft: #a8a29b;
-  --subtle: #a09890;
-  --line: #383631;
-  --line-strong: #504d48;
-  --accent: #7aa7e8;
-  --action: #fafaf9;
-  --action-hover: #e7e5e1;
-  --action-fg: #141414;
-  --brand: #ff4700;
-  --brand-subtle: #331308;
-  --brand-fg: #ff7538;
-  --tint: #1f1f1f;
-  --tint-blue: #1a2638;
-  --banner: #1a1917;
-  --success: #6ce9a6;
-  --success-bg: #0a291d;
-  --warning: #fec84b;
-  --warning-bg: #2e1d0b;
-  --danger: #fda29b;
-  --danger-bg: #361311;
-  --shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.25);
-  --shadow-feature: 0 16px 40px rgba(0, 0, 0, 0.35);
-  --shadow-overlay: 0 18px 44px rgba(0, 0, 0, 0.55);
+  --bg: #1d1e1b;
+  --sidebar: #171815;
+  --surface: #272824;
+  --surface-alt: #2c2e29;
+  --line: #383934;
+  --line-strong: #494b44;
+  --field-border: #82867c;
+
+  --text: #f4f3ed;
+  --text-secondary: #d4d5cc;
+  --soft: #c3c6ba;
+  --subtle: #adaea6;
+
+  --brand: #a3ceb6;
+  --brand-mid: #88b79b;
+  --brand-pale: #6d9b83;
+  --brand-subtle: #303f35;
+  --brand-fg: #b4d7bf;
+  --accent: #b4d7bf;
+  --action: #a3ceb6;
+  --action-hover: #bce1ca;
+  --action-pressed: #8dc4a4;
+  --action-fg: #162d22;
+  --focus: #9be4c3;
+  --selected: #304339;
+
+  --tint: #303f35;
+  --tint-blue: #303f35;
+  --banner: #171815;
+
+  --success: #9ddab8;
+  --success-bg: #243b30;
+  --warning: #f5bd81;
+  --warning-bg: #3b2d1c;
+  --danger: #ffad98;
+  --danger-bg: #412922;
+  --danger-action: #d9634c;
+  --danger-action-hover: #c4513c;
+  --danger-action-fg: #1a1210;
+  --code-keyword: #d6b6f1;
+
+  --data-series: #93cba9;
+  --data-muted: #658976;
+  --chart-1: #93cba9;
+  --chart-2: #658976;
+  --chart-3: #b4d7bf;
+  --chart-4: #d6b6f1;
+  --chart-5: #f5bd81;
+  --chart-6: #82b5d4;
+
+  --shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-composer: 0 6px 20px -4px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.25);
+  --shadow-feature: 0 16px 40px -8px rgba(0, 0, 0, 0.48);
+  --shadow-overlay: 0 24px 56px -12px rgba(0, 0, 0, 0.62);
+  --scrim: rgba(10, 12, 10, 0.62);
 }
 
 .ws {
   --control-height: var(--control-regular);
-  --focus: #b73b0b;
-  --field-border: #948c83;
-  --danger-action: #b42318;
-  --danger-action-hover: #912018;
-  --danger-action-fg: #fff;
-  --scrim: rgb(15 14 12 / .55);
-}
-
-.ws[data-dark="true"] {
-  --focus: #ff8756;
-  --field-border: #817971;
-  --chart-1: #ff6830;
-  --chart-2: #6ea1e5;
-  --chart-3: #5cc1ba;
-  --chart-4: #a38ce0;
-  --chart-5: #e5b869;
-  --chart-6: #32d583;
 }

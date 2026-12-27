@@ -64,7 +64,7 @@ export async function verifyRealWorkbook(page, base) {
 
   // 1. Homepage -> Upload -> Data Source selection (/sources) -> Upload (/upload)
   await page.goto(base + "/");
-  await page.getByRole("heading", { level: 1, name: "Your Personal AI Data Analyst.", exact: true }).waitFor();
+  await page.getByRole("heading", { level: 1, name: "What would you like to analyze?", exact: true }).waitFor();
   await captureStage(page, "homepage");
   await page.getByRole("link", { name: "Open Excel workspace", exact: true }).first().click();
   await page.waitForURL("**/upload");

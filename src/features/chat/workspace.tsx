@@ -12,7 +12,7 @@ import { execute } from "@/lib/agent/execute";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { Brand } from "@/components/ui/brand";
+import { Brand, BrandWaveform } from "@/components/ui/brand";
 import { Glyph } from "@/components/ui/glyph";
 import { ChatResult } from "./result";
 import { useDatasets } from "@/providers/dataset-provider";
@@ -47,6 +47,24 @@ function removeSession(key: string): void {
   } catch {
     // Ignore storage errors.
   }
+}
+
+function groupChatsByDate(items: Chat[]) {
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const sevenDaysAgo = startOfToday - 6 * 86400000;
+  const groups: { label: string; chats: Chat[] }[] = [
+    { label: "Today", chats: [] },
+    { label: "Previous 7 days", chats: [] },
+    { label: "Earlier", chats: [] },
+  ];
+  for (const chat of items) {
+    const t = chat.updated ?? 0;
+    if (t >= startOfToday) groups[0].chats.push(chat);
+    else if (t >= sevenDaysAgo) groups[1].chats.push(chat);
+    else groups[2].chats.push(chat);
+  }
+  return groups.filter((g) => g.chats.length > 0);
 }
 
 const AnswerText = memo(function AnswerText({ text }: { text: string }) {
@@ -96,9 +114,23 @@ export function Workspace() {
   const [drag, setDrag] = useState(false);
   const running = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const source = current?.attachments.find((item) => item.id === current.active);
+  const groupedMatches = useMemo(() => groupChatsByDate(matches), [matches]);
+
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        if (!showSidebar) sidebar(true);
+        requestAnimationFrame(() => searchInput.current?.focus());
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  });
 
   useEffect(() => {
     const screen = matchMedia("(max-width: 760px)");
@@ -411,60 +443,102 @@ export function Workspace() {
         Skip to question
       </a>
       <aside id="chat-sidebar" aria-label="Conversation sidebar">
-        <div className="chat-row">
+        <div className="chat-sidebar-head">
           <Brand />
-          <button ref={closeSidebar} aria-label="Close sidebar" onClick={() => sidebar(false)}>
+          <button
+            ref={closeSidebar}
+            type="button"
+            className="chat-icon-btn"
+            aria-label="Close sidebar"
+            title="Collapse sidebar"
+            onClick={() => sidebar(false)}
+          >
             <Glyph name="collapse" />
           </button>
         </div>
-        <button className="chat-new" disabled={!current} onClick={() => select(blankChat())}>
-          <span>+</span>New chat
+        <button type="button" className="chat-new" disabled={!current} onClick={() => select(blankChat())}>
+          <Glyph name="edit" />
+          New chat
         </button>
         <label className="chat-search">
           <Glyph name="search" />
           <input
+            ref={searchInput}
             type="search"
             placeholder="Search chats"
             aria-label="Search chats"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+          {!search && <kbd className="chat-kbd" aria-hidden="true">Ctrl K</kbd>}
         </label>
+        <Link href="/files" className="chat-sidebar-nav-link">
+          <Glyph name="database" />
+          My Files
+        </Link>
         <nav aria-label="History">
-          {!matches.length && search.trim() && <small role="status">No matching chats</small>}
-          {matches.map((c) => {
-            const label = c.title || c.attachments[0]?.name || "Untitled chat";
-            return (
-              <button key={c.id} title={label} aria-current={current?.id === c.id} onClick={() => select(c)}>
-                {label}
-              </button>
-            );
-          })}
+          {!matches.length && search.trim() && (
+            <small className="chat-history-empty" role="status">No matching chats</small>
+          )}
+          {groupedMatches.map((group) => (
+            <div key={group.label}>
+              <div className="chat-group-label">{group.label}</div>
+              {group.chats.map((c) => {
+                const label = c.title || c.attachments[0]?.name || "Untitled chat";
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    title={label}
+                    aria-current={current?.id === c.id}
+                    onClick={() => select(c)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
         {current?.revision ? (
-          <div className="chat-row">
+          <div className="chat-history-actions">
             <button
+              type="button"
               disabled={!!busy}
               onClick={() => setChatDialog({ mode: "rename", title: current.title || current.attachments[0]?.name || "" })}
             >
+              <Glyph name="rename" />
               Rename
             </button>
             <button
+              type="button"
               disabled={!!busy}
               onClick={() => setChatDialog({ mode: "delete", title: current.title || current.attachments[0]?.name || "Untitled chat" })}
             >
+              <Glyph name="trash" />
               Delete chat
             </button>
           </div>
         ) : null}
-        <Link href="/files">
-          <Glyph name="database" />
-          My Files
-        </Link>
-        <Link href="/settings">
-          <Glyph name="menu" />
-          Settings
-        </Link>
+        <div className="chat-sidebar-foot">
+          <Link href="/settings#providers" className="chat-sidebar-nav-link">
+            <Glyph name="key" />
+            Provider &amp; API
+          </Link>
+          <Link href="/settings" className="chat-sidebar-nav-link">
+            <Glyph name="settings" />
+            Settings
+          </Link>
+          <div className="chat-workspace-badge">
+            <span className="chat-workspace-avatar" aria-hidden="true">
+              <Glyph name="shield" />
+            </span>
+            <div className="chat-workspace-meta">
+              <strong>Local workspace</strong>
+              <span>Runs in your browser</span>
+            </div>
+          </div>
+        </div>
       </aside>
       <button className="chat-scrim" aria-label="Dismiss sidebar" onClick={() => sidebar(false)} />
       <main
@@ -487,42 +561,65 @@ export function Workspace() {
             <span>Drop files to attach locally</span>
           </div>
         )}
-        <header className="chat-row">
-          <button ref={openSidebar} className="chat-expand" aria-controls="chat-sidebar" aria-expanded={showSidebar} aria-label="Open sidebar" onClick={() => sidebar(true)}>
-            <Glyph name="collapse" />
-          </button>
-          {toggle && !mobile && <Brand compact />}
-          <select
-            aria-label="Dataset"
-            value={source?.id ?? ""}
-            disabled={!!busy || !ready || !current}
-            onChange={(e) => {
-              const item = library.find((d) => d.id === e.target.value);
-              if (item)
-                void run("Attaching…", async (chat) => ({
-                  ...chat,
-                  active: item.id,
-                  attachments: [...chat.attachments.filter((a) => a.id !== item.id), attachment(item)],
-                }));
-            }}
-          >
-            <option value="" disabled>
-              Attach saved data
-            </option>
-            {library.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name} · {d.rowCount} rows · {d.id.slice(0, 6)}
+        <header className="chat-topbar">
+          <div className="chat-topbar-left">
+            <button
+              ref={openSidebar}
+              type="button"
+              className="chat-expand chat-icon-btn"
+              aria-controls="chat-sidebar"
+              aria-expanded={showSidebar}
+              aria-label="Open sidebar"
+              onClick={() => sidebar(true)}
+            >
+              <Glyph name="collapse" />
+            </button>
+            {(toggle || mobile) && <Brand />}
+          </div>
+          <div className="chat-topbar-right">
+            <select
+              className="chat-dataset-select"
+              aria-label="Dataset"
+              value={source?.id ?? ""}
+              disabled={!!busy || !ready || !current}
+              onChange={(e) => {
+                const item = library.find((d) => d.id === e.target.value);
+                if (item)
+                  void run("Attaching…", async (chat) => ({
+                    ...chat,
+                    active: item.id,
+                    attachments: [...chat.attachments.filter((a) => a.id !== item.id), attachment(item)],
+                  }));
+              }}
+            >
+              <option value="" disabled>
+                Attach saved data
               </option>
-            ))}
-          </select>
-          <button
-            aria-label="Toggle theme"
-            aria-pressed={dark}
-            title={dark ? "Switch to light theme" : "Switch to dark theme"}
-            onClick={() => saveTheme(dark ? "light" : "dark")}
-          >
-            <Glyph name={dark ? "sun" : "moon"} />
-          </button>
+              {library.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name} · {d.rowCount} rows · {d.id.slice(0, 6)}
+                </option>
+              ))}
+            </select>
+            <Link
+              href="/settings#providers"
+              className="chat-icon-btn chat-topbar-key"
+              aria-label="Provider & API"
+              title="Provider & API"
+            >
+              <Glyph name="key" />
+            </Link>
+            <button
+              type="button"
+              className="chat-icon-btn"
+              aria-label="Toggle theme"
+              aria-pressed={dark}
+              title={dark ? "Switch to light theme" : "Switch to dark theme"}
+              onClick={() => saveTheme(dark ? "light" : "dark")}
+            >
+              <Glyph name={dark ? "sun" : "moon"} />
+            </button>
+          </div>
         </header>
         {stale && (
           <div className="chat-width">
@@ -582,14 +679,28 @@ export function Workspace() {
         )}
         <div className="chat-scroll">
           <div className="chat-width" role="log">
+            {!empty && current?.title && (
+              <div className="chat-thread-title">
+                <h2>{current.title}</h2>
+                {source && (
+                  <button type="button" className="chat-icon-btn" title="Preview dataset" aria-label="Preview dataset" disabled={!!busy} onClick={() => openTool("preview")}>
+                    <Glyph name="table" />
+                  </button>
+                )}
+              </div>
+            )}
             {current?.turns.map(
               ({ question, answer, source: origin, study: request, pinned, evidence }, i) =>
                 pins && !pinned ? null : (
                   <article key={current.id + "-" + i}>
                     <p className="chat-question">{question}</p>
-                    <small>
-                      {origin.name} · {origin.id.slice(0, 6)}
-                    </small>
+                    <div className="chat-assistant-head">
+                      <Glyph name="barChart" />
+                      <span>Analyst</span>
+                      <span className="chat-assistant-meta">
+                        {origin.name} · {origin.id.slice(0, 6)}
+                      </span>
+                    </div>
                     <AnswerText text={answer.text} />
                     {request && (
                       <p>
@@ -598,7 +709,7 @@ export function Workspace() {
                     )}
                     {answer.scope && <p>Workbook scope · {answer.scope}</p>}
                     {answer.route && origin.id === source?.id && origin.storageKey === source.storageKey && (
-                      <button disabled={!!busy} onClick={() => openTool(answer.route!)}>
+                      <button type="button" className="chat-route-cta" disabled={!!busy} onClick={() => openTool(answer.route!)}>
                         Open {answer.route}
                       </button>
                     )}
@@ -684,6 +795,7 @@ export function Workspace() {
                     ))}
                     <div className="chat-row chat-turn-actions">
                       <button
+                        type="button"
                         disabled={!!busy}
                         onClick={() =>
                           run("Saving…", async (chat) => ({
@@ -694,9 +806,11 @@ export function Workspace() {
                           }))
                         }
                       >
+                        <Glyph name="pin" />
                         {pinned ? "Unpin" : "Pin"}
                       </button>
                       <button
+                        type="button"
                         onClick={() =>
                           navigator.clipboard
                             .writeText(
@@ -714,13 +828,16 @@ export function Workspace() {
                             .catch(() => setError("Clipboard permission required."))
                         }
                       >
+                        <Glyph name="copy" />
                         Copy
                       </button>
                       {evidence && origin.id === source?.id && origin.storageKey === source.storageKey && (
                         <button
+                          type="button"
                           disabled={!!busy || !!stale}
                           onClick={() => ask(answer.figures ? answer.route! : question, request)}
                         >
+                          <Glyph name="refresh" />
                           {answer.figures ? "Refresh as new snapshot" : "Regenerate"}
                         </button>
                       )}
@@ -728,19 +845,38 @@ export function Workspace() {
                   </article>
                 ),
             )}
+            {busy && !empty && (
+              <div className="chat-progress-card" role="status" aria-live="polite">
+                <div className="chat-assistant-head">
+                  <Glyph name="barChart" />
+                  <span>{busy}</span>
+                </div>
+                <div className="chat-progress-bar" aria-hidden="true" />
+                <div className="chat-skeleton-line" aria-hidden="true" />
+                <div className="chat-skeleton-line" aria-hidden="true" />
+              </div>
+            )}
             <div ref={end} />
           </div>
         </div>
         <div className="chat-width chat-bottom" data-empty={empty}>
           {empty && (
-            <h1>
-              Your Personal <span>AI</span> Data Analyst.
-            </h1>
+            <div className="chat-hero">
+              <BrandWaveform />
+              <h1 className="chat-welcome-title">What would you like to analyze?</h1>
+              {source && active && !stale && (
+                <span className="chat-active-pill">
+                  <Glyph name="table" />
+                  {active.name} · {active.rowCount.toLocaleString()} rows
+                </span>
+              )}
+            </div>
           )}
           {error && (
             <p role="alert">
-              {error}
-              {retry && <button onClick={() => ask(retry.question, retry.research)}>Retry</button>}
+              <Glyph name="alert" />
+              <span>{error}</span>
+              {retry && <button type="button" onClick={() => ask(retry.question, retry.research)}>Retry</button>}
             </p>
           )}
           <div className="chat-composer" data-drag={drag}>
@@ -748,9 +884,7 @@ export function Workspace() {
               id="question"
               aria-label="Question"
               ref={composer}
-              placeholder={
-                drag ? "Drop files here" : source ? "Ask about your data…" : "Attach data to start analyzing…"
-              }
+              placeholder={drag ? "Drop files here" : "Ask a question about your data..."}
               value={draft}
               disabled={!!busy}
               maxLength={8192}
@@ -768,7 +902,7 @@ export function Workspace() {
                 }
               }}
             />
-            <div className="chat-row">
+            <div className="chat-composer-bar">
               <input
                 type="file"
                 multiple
@@ -780,63 +914,91 @@ export function Workspace() {
                   e.target.value = "";
                 }}
               />
-              <button disabled={!!busy || !ready || !current} onClick={() => input.current?.click()}>
-                <Glyph name="upload" />
-                Attach
-              </button>
-              <select
-                aria-label="Analysis model"
-                disabled={!!busy}
-                value={profile?.provider ?? ""}
-                onChange={(e) => {
-                  if (e.target.value === "settings") return router.push("/settings#providers");
-                  choose(e.target.value);
-                  setProvider(e.target.value);
-                }}
+              <button
+                type="button"
+                className="chat-attach-btn"
+                disabled={!!busy || !ready || !current}
+                onClick={() => input.current?.click()}
               >
-                <option value="">Offline</option>
-                {available.map((item) => (
-                  <option key={item.provider} value={item.provider}>
-                    {item.provider} {item.model}
-                  </option>
-                ))}
-                <option value="settings">Configure models…</option>
-              </select>
-              {busy ? (
-                <>
-                  <small role="status">{busy}</small>
-                  <button onClick={stop}>Stop</button>
-                </>
-              ) : (
-                <button
-                  className="chat-send"
-                  aria-label="Send question"
-                  disabled={!source || stale || !draft.trim()}
-                  onClick={() => ask(draft)}
+                <Glyph name="upload" />
+                <span>Attach</span>
+              </button>
+              <div className="chat-composer-end">
+                <select
+                  aria-label="Analysis model"
+                  disabled={!!busy}
+                  value={profile?.provider ?? ""}
+                  onChange={(e) => {
+                    if (e.target.value === "settings") return router.push("/settings#providers");
+                    choose(e.target.value);
+                    setProvider(e.target.value);
+                  }}
                 >
-                  <Glyph name="arrowRight" />
-                </button>
-              )}
+                  <option value="">Offline</option>
+                  {available.map((item) => (
+                    <option key={item.provider} value={item.provider}>
+                      {item.provider} {item.model}
+                    </option>
+                  ))}
+                  <option value="settings">Configure models…</option>
+                </select>
+                {busy ? (
+                  <>
+                    {empty && <small role="status">{busy}</small>}
+                    <button type="button" className="chat-stop-btn" onClick={stop}>Stop</button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="chat-send"
+                    aria-label="Send question"
+                    disabled={!source || stale || !draft.trim()}
+                    onClick={() => ask(draft)}
+                  >
+                    <Glyph name="arrowUp" />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
           <div className="chat-tools">
             {source ? (
-              ["Summarize", "Show schema", "Check quality"].map((q) => (
-                <button disabled={!!busy} key={q} onClick={(event) => ask(event.currentTarget.textContent)}>
-                  {q}
+              ([
+                ["Summarize", "table"],
+                ["Show schema", "barChart"],
+                ["Check quality", "trendingUp"],
+              ] as const).map(([label, icon]) => (
+                <button
+                  type="button"
+                  className="chat-chip"
+                  disabled={!!busy}
+                  key={label}
+                  onClick={() => ask(label)}
+                >
+                  <Glyph name={icon} />
+                  <span>{label}</span>
+                  <span className="chat-chip-chevron" aria-hidden="true"><Glyph name="chevron" /></span>
                 </button>
               ))
             ) : (
               <>
-                <Link href="/upload">
+                <Link href="/upload" className="chat-chip">
                   <Glyph name="spreadsheet" />
-                  Open Excel workspace
+                  <span>Open Excel workspace</span>
+                  <span className="chat-chip-chevron" aria-hidden="true"><Glyph name="chevron" /></span>
                 </Link>
-                <Link href="/sources">Data sources</Link>
+                <Link href="/sources" className="chat-chip">
+                  <Glyph name="database" />
+                  <span>Data sources</span>
+                  <span className="chat-chip-chevron" aria-hidden="true"><Glyph name="chevron" /></span>
+                </Link>
               </>
             )}
           </div>
         </div>
+        <footer className="chat-disclaimer">
+          Analyst can make mistakes. Verify important results.
+        </footer>
       </main>
       <dialog
         ref={chatDialogRef}

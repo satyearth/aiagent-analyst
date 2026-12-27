@@ -1,20 +1,22 @@
 import type { EChartsOption } from "echarts";
 
-const fallbackChartFont = '"Geist", system-ui, -apple-system, sans-serif';
+const fallbackChartFont = '"Inter", system-ui, -apple-system, sans-serif';
 
 export function chartFont() {
   const font = typeof document === "undefined" ? "" : getComputedStyle(document.documentElement).getPropertyValue("--font-sans").trim();
   return font ? `${font}, ${fallbackChartFont}` : fallbackChartFont;
 }
-export const chartPalette = ["#3469ae","#cb480d","#137e75","#8054ac","#99670a","#447b38"];
-const paletteTokens = ["--chart-2", "--chart-1", "--chart-3", "--chart-4", "--chart-5", "--chart-6"];
+
+/* FigCraft botanical sage chart palette with complementary accessible series */
+export const chartPalette = ["#447862", "#718f7e", "#355f4e", "#6f4a86", "#87501a", "#4a7a96"];
+const paletteTokens = ["--chart-1", "--chart-2", "--chart-3", "--chart-4", "--chart-5", "--chart-6"];
 
 export const paperChart = {
-  text: "#141414",
-  muted: "#675f57",
-  line: "#e7e5e1",
+  text: "#242421",
+  muted: "#565b51",
+  line: "#e2e1da",
   surface: "#ffffff",
-  tint: "#f5f4f2",
+  tint: "#e2ebe4",
   palette: chartPalette,
 };
 export type ChartTheme = typeof paperChart;
@@ -25,7 +27,7 @@ export function workspaceChart(element: HTMLElement): ChartTheme {
   const customText = tile?.style.color || styles.getPropertyValue("--db-text").trim();
   return {
     text: customText || styles.getPropertyValue("--text").trim() || paperChart.text,
-    muted: customText || styles.getPropertyValue("--soft").trim() || paperChart.muted,
+    muted: customText || styles.getPropertyValue("--subtle").trim() || styles.getPropertyValue("--soft").trim() || paperChart.muted,
     line: styles.getPropertyValue("--line").trim() || paperChart.line,
     surface:
       tile?.style.backgroundColor ||
@@ -90,6 +92,6 @@ export function chartAxis(theme: ChartTheme, category = false) {
     axisTick: { show: false },
     axisLine: { show: false },
     axisLabel: { color: theme.muted, fontSize: 12, fontFamily: chartFont(), hideOverlap: true, margin: 8 },
-    splitLine: { show: !category, lineStyle: { color: theme.line, type: "dashed" as const } },
+    splitLine: { show: !category, lineStyle: { color: theme.line, type: "solid" as const } },
   };
 }

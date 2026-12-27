@@ -52,7 +52,7 @@ export async function verifyAnalyst(page, base) {
   assert.equal(await page.getByText("465", { exact: true }).count(), 0);
   await button("Toggle theme").click();
   await page.waitForFunction(
-    () => getComputedStyle(document.querySelector(".chat-shell header select")).backgroundColor === "rgb(28, 27, 25)",
+    () => getComputedStyle(document.querySelector(".chat-shell header select")).backgroundColor === "rgb(39, 40, 36)",
   );
   await capture("dark");
   await page.setViewportSize({ width: 390, height: 844 });

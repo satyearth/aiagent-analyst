@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from "react";
+import { Glyph } from "@/components/ui/glyph";
 import {
   configure,
   discover,
@@ -25,6 +26,7 @@ export function ProviderSettings() {
   const [config, setConfig] = useState(defaults("OpenAI"));
   const [models, setModels] = useState<string[]>([]);
   const [key, setKey] = useState("");
+  const [showKey, setShowKey] = useState(false);
   const [password, setPassword] = useState("");
   const [status, setStatus] = useState("");
   const [stored, setStored] = useState<{ provider: Provider; endpoint: string; saved: boolean }>();
@@ -246,23 +248,36 @@ export function ProviderSettings() {
                 <small className="provider-hint">Custom endpoints use encrypted browser storage.</small>
               )}
             </label>
-            <label>
-              API key
-              <input
-                autoComplete="new-password"
-                type="password"
-                value={key}
-                placeholder={hasKey ? "Saved · type to replace" : "If required"}
-                onChange={(e) => {
-                  clearDiscovery();
-                  edited.current = true;
-                  setKey(e.target.value);
-                }}
-                onBlur={(e) => {
-                  if (!e.relatedTarget?.closest("button,select")) autoDiscover();
-                }}
-              />
-            </label>
+            <div className="provider-key-field">
+              <label htmlFor="provider-api-key">API key</label>
+              <div className="provider-key-control">
+                <input
+                  id="provider-api-key"
+                  autoComplete="new-password"
+                  type={showKey ? "text" : "password"}
+                  value={key}
+                  placeholder={hasKey ? "Saved · type to replace" : "If required"}
+                  onChange={(e) => {
+                    clearDiscovery();
+                    edited.current = true;
+                    setKey(e.target.value);
+                  }}
+                  onBlur={(e) => {
+                    if (!e.relatedTarget?.closest("button,select")) autoDiscover();
+                  }}
+                />
+                <button
+                  type="button"
+                  className="provider-key-toggle"
+                  aria-label={showKey ? "Hide secret" : "Reveal secret"}
+                  title={showKey ? "Hide API key" : "Show API key"}
+                  aria-pressed={showKey}
+                  onClick={() => setShowKey((prev) => !prev)}
+                >
+                  <Glyph name={showKey ? "eyeOff" : "eye"} />
+                </button>
+              </div>
+            </div>
             {vault === "browser" && key && (
               <label>
                 Vault passphrase

@@ -1,5 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="8" fill="#141414"/>
-  <text x="16" y="22" text-anchor="middle" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#fafaf9">A</text>
-  <circle cx="24" cy="20" r="2" fill="#ff4700"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <rect width="32" height="32" rx="8" fill="#faf9f6"/>
+  <rect x="6" y="16" width="4.5" height="10" rx="2.25" fill="#89a894"/>
+  <rect x="13.75" y="6" width="4.5" height="20" rx="2.25" fill="#416b59"/>
+  <rect x="21.5" y="11" width="4.5" height="15" rx="2.25" fill="#608873"/>
 </svg>

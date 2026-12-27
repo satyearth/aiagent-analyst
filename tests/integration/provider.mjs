@@ -87,7 +87,7 @@ export async function verifyProvider(page, base) {
   await sent;
   await page.getByRole("button", { name: /New chat/ }).click();
   release();
-  await page.getByText("Your Personal AI Data Analyst.").waitFor();
+  await page.getByText("What would you like to analyze?").waitFor();
   assert.equal(await page.getByLabel("Question", { exact: true }).inputValue(), "");
   await page.reload();
   await page.getByRole("navigation").getByText("Describe my data").click();

@@ -1,5 +1,24 @@
 # Analyst — Progress Log
 
+## 28 December 2026 · FigCraft design system redesign
+
+Redesigned the Analyst frontend from the read-only `AI-Agents-Design-System.figcraft` master file (`00 — Shared Design System`, `01 — Shared Components`, `02 — Analyst`, `05 — Settings and Providers`, `06 — Dialogs and System States`, `07 — Responsive Layouts`).
+
+### Changes
+
+- **Design tokens & typography**: Updated `src/styles/design-tokens.css`, `src/styles/globals.css`, and `src/app/layout.tsx` to the botanical sage and warm stone palette (`#faf9f6`, `#f1f0eb`, `#416b59` light; `#1d1e1b`, `#171815`, `#272824`, `#a3ceb6` dark), self-hosted **Inter**, **Source Serif 4**, and **JetBrains Mono**.
+- **Brand marks & icons**: Exported the 3-bar ascending brand mark and 10-bar welcome waveform emblem into `src/components/ui/brand.tsx` and `src/app/icon.svg`, and expanded outline icons in `src/lib/utils/icons.ts`.
+- **Chat workspace**: Updated `src/features/chat/workspace.tsx` and `src/features/chat/chat.css` with a 272 px collapsible sidebar, date-grouped conversation history, `Ctrl K` search shortcut, forest-green `New chat` button, local workspace badge (no fabricated account), elevated composer card with circular send button, quick-action chips (full-width chevron rows on mobile), and animated analyzing state.
+- **Charts, manual routes & settings**: Updated `src/lib/charts/chart-theme.ts` to the botanical sage chart palette with solid hairline gridlines; replaced remaining legacy palette values in `src/styles/app.css`; refined modals, upload dropzone, segmented tabs, loading cards, and added a secret-reveal toggle (`Reveal secret` / `Hide secret`) in `src/features/settings/provider-settings.tsx`.
+- **Tests**: Updated assertions in `tests/e2e/analyst.mjs` (dark surface color `rgb(39, 40, 36)`), `tests/e2e/real-workbook.mjs`, and `tests/integration/provider.mjs` (welcome headline `What would you like to analyze?`).
+
+### Verification
+
+- `npx tsc --noEmit`: 0 errors. `npm run lint`: 0 errors, 0 warnings. `npm run build`: succeeded.
+- `npm run test:unit`: **64/64 passed**.
+- `node tests/run.mjs --all`: **15/15 browser suites passed** (0 unexpected external requests).
+- Visually verified recaptured light, dark, chart, map, settings, model picker, preview, and mobile (`390 px`) screenshots after fixing mobile header overlap, `Search chats` input border override, single-line sidebar actions, and dark-mode right scrollbar gutter.
+
 ## 25 December 2026 · Full audit, security hardening, Windows & live NVIDIA verification
 
 Full multi-agent audit and repair pass on Windows (`Node v24.19.0`, `npm 11.17.0`, Edge headless) across architecture, UI/UX, all 17 AI providers, data/SQL engines, security/privacy, testing/CI, and documentation.

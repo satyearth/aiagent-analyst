@@ -2,30 +2,86 @@
 @import "./design-tokens.css";
 
 :root {
-  font-family: var(--font-sans), "Geist", system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans), "Inter", system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -moz-osx-font-smoothing: grayscale;
 }
 
 code, pre, .mono {
-  font-family: var(--font-mono), "Geist Mono", ui-monospace, monospace;
+  font-family: var(--font-mono), "JetBrains Mono", ui-monospace, monospace;
 }
 
-html { scroll-behavior: smooth; scrollbar-gutter: stable; }
-html[data-initial-dark] { color-scheme: dark; background: #121210; }
-:where(a, button, input, select, textarea, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.skip { position: fixed; inset: -5rem auto auto 1rem; z-index: 90; background: var(--surface); color: var(--text); padding: 8px 12px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); font-size: .8125rem; }
-.skip:focus { top: .5rem; }
+.serif-display {
+  font-family: var(--font-serif), "Source Serif 4", Georgia, serif;
+}
 
-/* Pure Typographic Wordmark */
-.brand { display: inline-flex; align-items: baseline; gap: 6px; text-decoration: none; color: var(--text); }
-.brand-wordmark { font-size: 1.0625rem; font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
-.brand-sub { font-size: 0.72rem; font-weight: 500; color: var(--soft); letter-spacing: 0; }
+html { scroll-behavior: smooth; }
+html:has(.app-shell) { scrollbar-gutter: stable; }
+html:has(.ws[data-dark="true"]) { color-scheme: dark; background: #1d1e1b; }
+html[data-initial-dark] { color-scheme: dark; background: #1d1e1b; }
+:where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--focus, var(--accent));
+  outline-offset: 2px;
+}
+
+.skip {
+  position: fixed;
+  inset: -5rem auto auto 1rem;
+  z-index: 90;
+  background: var(--surface);
+  color: var(--text);
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-feature);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.skip:focus { top: 0.75rem; }
+
+/* Analyst Brand Mark (FigCraft 3-bar ascending equalizer + Inter SemiBold wordmark) */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: var(--text);
+  flex-shrink: 0;
+}
+.brand-mark {
+  display: block;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+.brand-wordmark {
+  font-size: 1.375rem;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  color: var(--text);
+}
+.brand-sub {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--subtle);
+  letter-spacing: 0;
+}
+
+/* Welcome hero 10-bar waveform mark */
+.brand-waveform {
+  display: block;
+  width: 84px;
+  height: 52px;
+  margin-inline: auto;
+  flex-shrink: 0;
+}
 
 .site .button {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
-  border: 1px solid var(--line); border-radius: var(--radius-sm); min-height: var(--control-height); padding: var(--space-1) var(--space-3);
-  font-size: .8125rem; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  border: 1px solid var(--line); border-radius: var(--radius-control); min-height: var(--control-height); padding: var(--space-1) var(--space-3);
+  font-size: 0.875rem; font-weight: 600; white-space: nowrap; cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 .site :is(.launch, .primary) { color: var(--action-fg); background: var(--action); border-color: var(--action); }
 .site :is(.launch, .primary):hover { background: var(--action-hover); border-color: var(--action-hover); }
@@ -35,8 +91,9 @@ html[data-initial-dark] { color-scheme: dark; background: #121210; }
 .site .site-theme-button:hover { color: var(--text); }
 .site-theme-button svg { width: 16px; height: 16px; }
 
-:where(.site, .ws) ::selection { background: var(--brand-subtle); color: var(--text); }
-:where(.site, .ws) { accent-color: var(--action); scrollbar-color: var(--field-border, var(--soft)) transparent; }
+:where(.site, .ws) ::selection { background: var(--selected, var(--brand-subtle)); color: var(--text); }
+:where(.site, .ws) { accent-color: var(--action); scrollbar-color: var(--line-strong) transparent; }
+
 @media (max-width: 720px) {
   :where(.site, .ws) { --gutter: 16px; --type-title: 1.5rem; }
 }
