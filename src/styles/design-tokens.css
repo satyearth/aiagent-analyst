@@ -29,10 +29,9 @@
   --focus: #256556;
   --selected: #dfebe1;
 
-  /* Tints & banners */
+  /* Tints */
   --tint: #e2ebe4;
   --tint-blue: #e2ebe4;
-  --banner: #f1f0eb;
 
   /* Semantic feedback */
   --success: #27654b;
@@ -48,7 +47,6 @@
 
   /* Data visualization */
   --data-series: #447862;
-  --data-muted: #718f7e;
   --chart-1: #447862;
   --chart-2: #718f7e;
   --chart-3: #355f4e;
@@ -64,24 +62,18 @@
   --radius-sm: 8px;
   --radius-chip: 8px;
   --radius-control: 10px;
-  --radius-action: 10px;
-  --radius-feature: 16px;
   --radius-pill: 999px;
 
   /* Typography scale */
   --type-label: 0.875rem;
   --type-body: 0.875rem;
-  --type-reading: 1rem;
   --type-caption: 0.75rem;
-  --type-data: 0.8125rem;
-  --type-heading: 1.125rem;
   --type-title: 1.75rem;
   --type-welcome: clamp(2rem, 3.6vw, 2.875rem);
   --weight-medium: 500;
   --weight-semibold: 600;
   --weight-bold: 700;
   --leading-body: 1.5;
-  --leading-reading: 1.55;
   --leading-heading: 1.25;
   --tracking-heading: -0.025em;
   --tracking-welcome: -0.027em;
@@ -89,7 +81,6 @@
   /* Controls & layout */
   --control-regular: 40px;
   --control-compact: 34px;
-  --control-touch: 44px;
   --control-motion: 150ms cubic-bezier(0.22, 1, 0.36, 1);
   --sidebar-width: 272px;
 
@@ -111,7 +102,6 @@
   --page-size: min(var(--page-width), 100% - 2 * var(--gutter));
   --control-height: 38px;
   --icon-size: 16px;
-  --toolbar-height: 60px;
   --scrim: rgba(24, 28, 24, 0.38);
   color-scheme: light;
 }
@@ -147,7 +137,6 @@
 
   --tint: #303f35;
   --tint-blue: #303f35;
-  --banner: #171815;
 
   --success: #9ddab8;
   --success-bg: #243b30;
@@ -161,7 +150,6 @@
   --code-keyword: #d6b6f1;
 
   --data-series: #93cba9;
-  --data-muted: #658976;
   --chart-1: #93cba9;
   --chart-2: #658976;
   --chart-3: #b4d7bf;

@@ -19,6 +19,14 @@ Redesigned the Analyst frontend from the read-only `AI-Agents-Design-System.figc
 - `node tests/run.mjs --all`: **15/15 browser suites passed** (0 unexpected external requests).
 - Visually verified recaptured light, dark, chart, map, settings, model picker, preview, and mobile (`390 px`) screenshots after fixing mobile header overlap, `Search chats` input border override, single-line sidebar actions, and dark-mode right scrollbar gutter.
 
+### Finalization
+
+- Removed unused icons from `src/lib/utils/icons.ts` (`cloud`, `plus`, `chevronDown`, `arrowLeft`, `sliders`, `moreHorizontal`, `arrowDown`, `layers`, `stop`) and unused CSS tokens from `src/styles/design-tokens.css` (`--banner`, `--data-muted`, `--radius-action`, `--radius-feature`, `--type-reading`, `--type-data`, `--type-heading`, `--leading-reading`, `--control-touch`, `--toolbar-height`).
+- Updated Impeccable to `v4.13.21` and removed the untracked `.gemini/` hook folder created in the repo root.
+- Replaced outdated screenshots with fresh captures of the redesigned app in `docs/screenshots/` (`welcome.png`, `conversation.png`, `analysis.png`, `settings.png`, `dark.png`, `mobile.png`), removing the old `workspace.png`.
+- Updated `README.md` with the current default branch (`master`), design system summary, and screenshot links.
+- Verified `npx tsc --noEmit`, `npm run lint`, `npm run build`, `npm run test:unit` (64/64), and `npm audit` (0 vulnerabilities).
+
 ## 25 December 2026 · Full audit, security hardening, Windows & live NVIDIA verification
 
 Full multi-agent audit and repair pass on Windows (`Node v24.19.0`, `npm 11.17.0`, Edge headless) across architecture, UI/UX, all 17 AI providers, data/SQL engines, security/privacy, testing/CI, and documentation.

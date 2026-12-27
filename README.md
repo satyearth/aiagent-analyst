@@ -11,14 +11,21 @@ Source repository: [github.com/satyearth/aiagent-analyst](https://github.com/sat
 - **Cleaning and transformations**: Standardize text, dates, and types; deduplicate; handle missing values and outliers; filter, sort, group, pivot, join, rank, normalize, compute cumulative sums and percentage changes with before/after review.
 - **SQL, statistics, and business analytics**: Execute read-only SELECT queries in DuckDB-Wasm (capped at 500 output rows in chat), run 26 statistical and business studies (descriptive stats, inference, regression, A/B testing, Pareto, churn, seasonality, rolling forecasts), and use the guided Excel workflow (`Upload -> Preview -> Clean -> Dashboard -> Report`).
 - **Visualizations and exports**: Render interactive Apache ECharts visuals (including offline coordinate maps using bundled Natural Earth land polygons), filter dashboards and reports consistently, and export formula-safe CSV/TSV, XLSX, JSON, Parquet, PNG, PDF, and project ZIP backups.
+- **Responsive light and dark interface**: Built on the FigCraft warm-stone and botanical sage design system with **Inter**, **Source Serif 4**, and **JetBrains Mono**, collapsible sidebar (`Ctrl K` search), keyboard-accessible controls, and desktop/tablet/mobile layouts.
 
 ## Screenshots
 
-![Analyst chat workspace](docs/screenshots/workspace.png)
+![Analyst welcome screen](docs/screenshots/welcome.png)
 
-![Query result and table in Analyst](docs/screenshots/analysis.png)
+![Conversation with chart and table](docs/screenshots/conversation.png)
+
+![Dashboard analysis results](docs/screenshots/analysis.png)
 
 ![AI provider and storage settings](docs/screenshots/settings.png)
+
+![Dark mode workspace](docs/screenshots/dark.png)
+
+![Mobile layout](docs/screenshots/mobile.png)
 
 ## Installation
 
@@ -27,7 +34,6 @@ Prerequisites: Node.js 24 with npm, and a current Chromium-based browser (Chrome
 ```sh
 git clone https://github.com/satyearth/aiagent-analyst.git
 cd aiagent-analyst
-git checkout feature/analyst-ai-agent
 npm ci
 npm run build
 ```
@@ -44,9 +50,9 @@ Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Keep the same browser profi
 
 - **Without OS keyring access**: run `npm start` (production loopback server on `127.0.0.1:3000`).
 - **Development**: run `npm run dev` (binds `127.0.0.1:3000`).
-- **Updating**: stop the running server before pulling changes, run `npm ci && npm run build`, then start `npm run local`. The launcher verifies the build matches the checked-out source and prints the build ID shown under Settings -> Privacy.
-- **Excel workflow**: open **Open Excel workspace** from the home screen (or `/sources`) to follow `Upload -> Preview -> Clean -> Dashboard -> Report`. Download the original workbook to preserve formatting and formulas; regenerated Excel exports contain values.
-- **Chat prompts**: attach a file and try `Show schema`, `Check quality`, `Summarize`, `total revenue by region`, `dashboard`, `report`, or a read-only `SELECT ... FROM dataset` query.
+- **Updating**: stop the running server before pulling changes, run `npm ci && npm run build`, then start `npm run local`. The launcher verifies the build matches the checked-out source and prints the build ID shown under Settings.
+- **Excel workflow**: select **Open Excel workspace** from the home screen (or `/sources`) to follow `Upload -> Preview -> Clean -> Dashboard -> Report`. Download the original workbook to preserve formatting and formulas; regenerated Excel exports contain values.
+- **Chat prompts**: attach a file and try `Show schema`, `Check quality`, `Summarize`, `chart total revenue by month`, `dashboard`, `report`, or a read-only `SELECT ... FROM dataset` query.
 
 ### Verification commands
 
